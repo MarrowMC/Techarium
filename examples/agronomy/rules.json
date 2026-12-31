@@ -1,0 +1,23 @@
+{
+  "id": "techarium:agronomy",
+  "agronomy": {
+    "allow_grades": true,
+    "botanical_pollination": true,
+    "legume_nitrogen": true,
+    "soil_depletion": true,
+    "weeds": true,
+    "weed_spread": true,
+    "plant_hazards": true,
+    "blight_spread": true,
+    "grade_select_cost": 4,
+    "grade_max": 3,
+    "soil_drain_per_harvest": 25,
+    "soil_fallow_recovery": 5,
+    "crop_rotation_penalty": 20,
+    "weed_interval_ticks": 800,
+    "mulch_suppression": 75,
+    "drought_stress_ticks": 1200,
+    "lethal_stress": 4,
+    "overripe_rot_ticks": 4800
+  }
+}

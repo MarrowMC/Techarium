@@ -1,0 +1,286 @@
+namespace farm
+
+pub const CUSTOM_SANDWICH_ID: str = "techarium:custom_sandwich"
+
+@derive(Copy, Eq)
+pub enum SandwichRole { None, Bread, Filling, Sauce }
+
+pub struct SandwichPart {
+    pub role: SandwichRole
+    pub label: str
+    pub nutrition: u32
+    pub nutrients: u8
+}
+
+pub struct SandwichSpec {
+    pub name: str
+    pub nutrition: u32
+    pub saturation_pct: u32
+    pub nutrient_mask: u8
+    pub bread: str
+    pub fillings: Vec<str>
+    pub sauces: Vec<str>
+    pub summary: str
+}
+
+priv fn none_part() -> SandwichPart {
+    SandwichPart { role: .None, label: "", nutrition: 0u32, nutrients: 0u8 }
+}
+
+priv fn bread_part(label: str, nutrition: u32, nutrients: u8) -> SandwichPart {
+    SandwichPart { role: .Bread, label: label.clone(), nutrition, nutrients }
+}
+
+priv fn sauce_part(label: str, nutrition: u32, nutrients: u8) -> SandwichPart {
+    SandwichPart { role: .Sauce, label: label.clone(), nutrition, nutrients }
+}
+
+priv fn filling_part(label: str, nutrition: u32, nutrients: u8) -> SandwichPart {
+    SandwichPart { role: .Filling, label: label.clone(), nutrition, nutrients }
+}
+
+priv fn is_bread_id(item_id: str) -> bool {
+    match item_id {
+        "minecraft:bread" | "techarium:pav" | "techarium:naan" | "techarium:garlic_naan"
+        | "techarium:roti" | "techarium:paratha" | "techarium:baguette" | "techarium:mantou"
+        | "techarium:gua_bao_bun" | "techarium:corn_tortilla" | "techarium:flour_tortilla"
+        | "techarium:tortilla" | "techarium:pita" | "techarium:brioche"
+        | "techarium:focaccia" | "techarium:injera" => true
+        _ => false
+    }
+}
+
+priv fn is_sauce_id(item_id: str) -> bool {
+    match item_id {
+        "techarium:tomato_sauce" | "techarium:peanut_butter" | "techarium:berry_preserves"
+        | "techarium:orchard_preserves" | "techarium:butter" | "techarium:cream"
+        | "techarium:ghee" | "techarium:yogurt" | "techarium:cream_cheese" | "techarium:labneh"
+        | "techarium:green_chutney" | "techarium:tamarind_chutney" | "techarium:garlic_chutney"
+        | "techarium:mango_chutney" | "techarium:chili_oil" | "techarium:doubanjiang"
+        | "techarium:douchi" | "techarium:furu" | "techarium:soy_sauce" | "techarium:tahini"
+        | "techarium:sesame_paste" | "techarium:hummus" | "techarium:guacamole"
+        | "techarium:baba_ganoush" | "techarium:tzatziki" | "techarium:pesto"
+        | "techarium:marinara" | "techarium:salsa_roja" | "techarium:salsa_verde"
+        | "techarium:pico_de_gallo" | "techarium:mustard_spread" | "techarium:mustard"
+        | "techarium:mayo" | "techarium:spicy_mayo" | "techarium:bbq_sauce"
+        | "techarium:peanut_sauce" | "techarium:oyster_sauce" | "techarium:teriyaki_sauce"
+        | "techarium:harissa" | "techarium:gochujang" | "techarium:hoisin"
+        | "minecraft:honey_bottle" => true
+        _ => false
+    }
+}
+
+priv fn is_filling_id(item_id: str) -> bool {
+    match item_id {
+        "minecraft:cooked_beef" | "minecraft:cooked_porkchop" | "minecraft:cooked_chicken"
+        | "minecraft:cooked_mutton" | "minecraft:cooked_rabbit" | "minecraft:cooked_cod"
+        | "minecraft:cooked_salmon" | "minecraft:baked_potato" | "minecraft:dried_kelp"
+        | "techarium:cheese" | "techarium:paneer" | "techarium:tofu" | "techarium:curds"
+        | "techarium:mozzarella" | "techarium:feta" | "techarium:parmesan"
+        | "techarium:tomato_slices" | "techarium:tomato" | "techarium:onion"
+        | "techarium:pepper" | "techarium:herbs" | "techarium:pickles" | "techarium:do_chua"
+        | "techarium:sauerkraut" | "techarium:radish_kimchi" | "techarium:fish_fillet"
+        | "techarium:fries" | "techarium:truffle_omelette" | "techarium:lettuce"
+        | "techarium:cucumber" | "techarium:spinach" | "techarium:avocado"
+        | "techarium:bok_choy" | "techarium:cabbage" | "techarium:cauliflower"
+        | "techarium:okra" | "techarium:zucchini" | "techarium:daikon"
+        | "techarium:sweet_potato" | "techarium:shiitake" | "techarium:oyster_mushroom"
+        | "techarium:kimchi" | "techarium:pickled_mustard" | "techarium:char_siu"
+        | "techarium:crispy_falafel" | "techarium:falafel" | "techarium:medu_vada"
+        | "techarium:vada" | "techarium:eggplant" | "techarium:mango" | "techarium:pineapple"
+        | "techarium:plantain" | "minecraft:carrot" | "minecraft:beetroot"
+        | "minecraft:apple" | "techarium:kiwi" | "techarium:strawberry"
+        | "techarium:pear" | "techarium:peach" => true
+        _ => false
+    }
+}
+
+priv fn sauce_nutrients(item_id: str) -> u8 {
+    match item_id {
+        "techarium:butter" | "techarium:cream" | "techarium:ghee"
+        | "techarium:yogurt" | "techarium:cream_cheese" | "techarium:labneh"
+        | "techarium:tzatziki" | "techarium:mayo" | "techarium:spicy_mayo" => NUTRIENT_DAIRY_OIL
+        "techarium:tomato_sauce" | "techarium:marinara" | "techarium:hummus"
+        | "techarium:baba_ganoush" | "techarium:guacamole" | "techarium:pesto"
+        | "techarium:salsa_roja" | "techarium:salsa_verde"
+        | "techarium:pico_de_gallo" => NUTRIENT_VEGETABLE
+        "techarium:berry_preserves" | "techarium:orchard_preserves" => NUTRIENT_FRUIT
+        "techarium:mango_chutney" => NUTRIENT_FRUIT | NUTRIENT_SPICE_FERMENT
+        "techarium:peanut_butter" | "techarium:peanut_sauce"
+        | "techarium:tahini" | "techarium:sesame_paste" => NUTRIENT_PROTEIN
+        _ => NUTRIENT_SPICE_FERMENT
+    }
+}
+
+priv fn filling_nutrients(item_id: str) -> u8 {
+    match item_id {
+        "minecraft:cooked_beef" | "minecraft:cooked_porkchop" | "minecraft:cooked_chicken"
+        | "minecraft:cooked_mutton" | "minecraft:cooked_rabbit" | "minecraft:cooked_cod"
+        | "minecraft:cooked_salmon" | "techarium:fish_fillet" | "techarium:char_siu"
+        | "techarium:cheese" | "techarium:paneer" | "techarium:tofu"
+        | "techarium:mozzarella" | "techarium:feta" | "techarium:parmesan"
+        | "techarium:curds" | "techarium:truffle_omelette" | "techarium:crispy_falafel"
+        | "techarium:falafel" | "techarium:medu_vada" | "techarium:vada" => NUTRIENT_PROTEIN
+        "minecraft:apple" | "techarium:kiwi" | "techarium:strawberry"
+        | "techarium:pear" | "techarium:peach" | "techarium:mango"
+        | "techarium:pineapple" | "techarium:plantain" => NUTRIENT_FRUIT
+        "techarium:kimchi" | "techarium:radish_kimchi" | "techarium:pickles"
+        | "techarium:do_chua" | "techarium:sauerkraut"
+        | "techarium:pickled_mustard" => NUTRIENT_VEGETABLE | NUTRIENT_SPICE_FERMENT
+        _ => NUTRIENT_VEGETABLE
+    }
+}
+
+priv fn filling_nutrition(item_id: str) -> u32 {
+    match item_id {
+        "minecraft:cooked_beef" | "minecraft:cooked_porkchop" | "minecraft:cooked_chicken"
+        | "minecraft:cooked_mutton" | "minecraft:cooked_rabbit" | "minecraft:cooked_cod"
+        | "minecraft:cooked_salmon" | "techarium:fish_fillet" | "techarium:char_siu" => 4u32
+        "techarium:cheese" | "techarium:paneer" | "techarium:tofu"
+        | "techarium:mozzarella" | "techarium:feta" | "techarium:parmesan"
+        | "techarium:crispy_falafel" | "techarium:falafel" | "techarium:medu_vada"
+        | "techarium:vada" | "techarium:truffle_omelette" | "techarium:fries" => 3u32
+        _ => 2u32
+    }
+}
+
+priv fn has_sauce_suffix(path: str) -> bool {
+    for suffix in ["_sauce", "_chutney", "_paste", "_oil", "_butter", "_jam", "_preserves", "_dip", "_salsa", "_mustard", "_mayo"] {
+        if path.ends_with(suffix) { return true }
+    }
+    false
+}
+
+priv fn recipe_mask_or(members: Vec<str>, fallback: u8) -> u8 {
+    if members.is_empty() { fallback } else { nutrient_mask(members) }
+}
+
+priv fn recipe_nutrients_for(item_id: str, book: RecipeBook, fallback: u8) -> u8 {
+    for i in 0..book.recipes.len() {
+        let r: view Recipe = book.recipes[i]
+        if r.output == item_id && !r.nutrients.is_empty() {
+            return nutrient_mask(r.nutrients)
+        }
+    }
+    fallback
+}
+
+/// Sort one item into bread, sauce, filling, or inedible.
+pub fn classify_sandwich_item(item_id: str, book: RecipeBook) -> SandwichPart {
+    if item_id == CUSTOM_SANDWICH_ID || item_id.is_empty() { return none_part() }
+    if is_bread_id(item_id) {
+        return bread_part(short_name(item_id), 5u32, recipe_nutrients_for(item_id, book, NUTRIENT_GRAIN))
+    }
+    if is_sauce_id(item_id) {
+        return sauce_part(short_name(item_id), 1u32, recipe_nutrients_for(item_id, book, sauce_nutrients(item_id)))
+    }
+    if is_filling_id(item_id) {
+        return filling_part(short_name(item_id), filling_nutrition(item_id), recipe_nutrients_for(item_id, book, filling_nutrients(item_id)))
+    }
+    for i in 0..book.recipes.len() {
+        let r: view Recipe = book.recipes[i]
+        if r.output != item_id { continue }
+        if r.course == "bread" {
+            let nutrition = if r.nutrition == 0u32 { 4u32 } else { r.nutrition }
+            return bread_part(short_name(item_id), nutrition, recipe_mask_or(r.nutrients, NUTRIENT_GRAIN))
+        }
+        if r.course == "staple" && (has_sauce_suffix(short_name(r.id)) || has_sauce_suffix(short_name(r.output))) {
+            let nutrition = if r.nutrition == 0u32 { 1u32 } else { r.nutrition }
+            return sauce_part(short_name(item_id), nutrition, recipe_mask_or(r.nutrients, NUTRIENT_SPICE_FERMENT))
+        }
+        if r.nutrition > 0u32 && (r.course == "snack" || r.course == "roast_grill" || r.course == "stir_fry") {
+            return filling_part(short_name(item_id), r.nutrition, recipe_mask_or(r.nutrients, NUTRIENT_PROTEIN))
+        }
+    }
+    none_part()
+}
+
+priv fn title_words(snake: str) -> str {
+    let words = snake.split("_")
+    let out = Vec.new<str>()
+    for w in words {
+        if w.is_empty() { continue }
+        let cap = std.text.ascii_upper_str(w[0..1].clone())
+        cap.push(w[1..w.len()])
+        out.push(move cap)
+    }
+    std.text.join(out, " ")
+}
+
+priv fn sandwich_name(bread: str, first_filling: str) -> str {
+    let meal = title_words(first_filling)
+    meal.push(" ")
+    meal.push(title_words(short_name(bread)))
+    meal.push(" Sandwich")
+    if meal.len() > 48u64 { meal[0..48].clone() } else { move meal }
+}
+
+/// Combine one bread with fillings and sauces into a balanced meal.
+pub fn evaluate_sandwich(items: Vec<str>, book: RecipeBook) -> Option<SandwichSpec> {
+    let breads = Vec.new<str>()
+    let fillings = Vec.new<str>()
+    let sauces = Vec.new<str>()
+    let mask = 0u8
+    let bread_base = 0u32
+    for item in items {
+        let part = classify_sandwich_item(item, book)
+        if part.role is .None { return .None }
+        if part.role is .Bread {
+            breads.push(item.clone())
+            bread_base = part.nutrition
+        } else if part.role is .Sauce {
+            sauces.push(item.clone())
+        } else {
+            fillings.push(item.clone())
+        }
+        mask = mask | part.nutrients
+    }
+    if breads.len() != 1u64 || fillings.is_empty() || fillings.len() > 4u64 || sauces.len() > 2u64 {
+        return .None
+    }
+    let count = 0u32
+    for k in 0..fillings.len() {
+        let part = classify_sandwich_item(fillings[k].clone(), book)
+        let share = if k >= 3u64 { (part.nutrition + 1u32) / 2u32 } else { part.nutrition }
+        count += share
+    }
+    for s in sauces {
+        let part = classify_sandwich_item(s, book)
+        count += part.nutrition
+    }
+    let groups = nutrient_count(mask)
+    let synergy = if groups > 2u32 { std.num.min(3u32, groups - 2u32) } else { 0u32 }
+    let fed = std.num.max(4u32, std.num.min(20u32, bread_base + count + synergy))
+    let full = std.num.max(45u32, std.num.min(95u32, 45u32 + groups * 8u32 + sauces.len().to_u32() * 4u32))
+    let labels = Vec.new<str>()
+    for f in fillings {
+        labels.push(title_words(short_name(f)))
+    }
+    for s in sauces {
+        labels.push(title_words(short_name(s)))
+    }
+    let summary = std.text.join(labels, ", ")
+    let capped = if summary.len() > 120u64 { summary[0..120].clone() } else { summary.clone() }
+    .Some(SandwichSpec {
+        name: sandwich_name(breads[0].clone(), short_name(fillings[0].clone())),
+        nutrition: fed, saturation_pct: full, nutrient_mask: mask,
+        bread: breads[0].clone(), fillings: move fillings, sauces: move sauces, summary: move capped,
+    })
+}
+
+/// Encode a shareable tag. Returns empty when the summary is unsafe.
+pub fn encode_sandwich_tag(spec: SandwichSpec) -> str {
+    if spec.summary.contains("|") || has_control_char(spec.summary) { return "" }
+    "v1|${spec.nutrient_mask}|${spec.summary}"
+}
+
+/// Decode a shareable tag back into its mask and summary.
+pub fn decode_sandwich_tag(raw: str) -> Option<(u8, str)> {
+    let parts = raw.split("|")
+    if parts.len() != 3u64 || parts[0] != "v1" { return .None }
+    let parsed: Option<u64> = try std.num.parse_u64(parts[1].clone())
+    let .Some(value) = parsed else { return .None }
+    if value > 255u64 { return .None }
+    if has_control_char(parts[2]) { return .None }
+    .Some((value.to_u8(), parts[2].clone()))
+}

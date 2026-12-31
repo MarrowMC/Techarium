@@ -1,0 +1,495 @@
+namespace items
+
+// Item manifest: the staged block/item records, their acquisition routes
+// and the pure manifest compiler. All file reads live in build.blood; all
+// survival data comes from tools/catalog.
+
+priv struct CatRecord {
+    pub id: str
+    pub name: str
+    pub acquisition: str
+    pub nutrition: u64
+    pub container: str
+    pub enabled: bool
+    pub returns: Vec<CatReturn>
+    pub tab: str
+    pub cuisine: str
+    pub course: str
+    pub nutrients: Vec<str>
+    pub saturation: u64
+    pub consume_ticks: u64
+    pub effects: Vec<str>
+    pub compost_bps: u64
+}
+
+priv struct CatManifest {
+    pub blocks: Vec<CatRecord>
+    pub items: Vec<CatRecord>
+}
+
+priv struct CatFood {
+    pub nutrition: u64
+    pub container: str
+    pub tab: str
+    pub cuisine: str
+    pub course: str
+    pub nutrients: Vec<str>
+    pub saturation: u64
+    pub consume_ticks: u64
+    pub effects: Vec<str>
+    pub compost_bps: u64
+}
+
+priv struct CatMeta {
+    pub wanted: Set<str>
+    pub names: Map<str, str>
+    pub food: Map<str, CatFood>
+    pub inactive: Set<str>
+}
+
+priv struct CatPaths {
+    pub paths: Map<str, Vec<str>>
+    pub alternatives: Map<str, Vec<str>>
+    pub returns: Map<str, Vec<CatReturn>>
+}
+
+priv struct CatReturn {
+    pub recipe: str
+    pub vessel: str
+}
+
+priv struct CatDetails {
+    pub text: str
+    pub vessels: Vec<catalog.VesselGain>
+}
+
+priv fn cat_metadata(crops: Vec<catalog.CropDef>, kitchen: Vec<catalog.KitchenDef>, table: std.OrderedMap<str, catalog.CraftRec>) -> CatMeta fails { kit.ToolError } {
+    let names: Map<str, str> = cat_materials()
+    for name in catalog.craft_block_names() {
+        match catalog.craft_blocks().lookup(name) {
+            .Some(label) => names.insert("techarium:$name", label),
+            .None => assert false
+        }
+    }
+    for name in catalog.craft_tool_names() {
+        match catalog.craft_tools().lookup(name) {
+            .Some(label) => names.insert("techarium:$name", label),
+            .None => assert false
+        }
+    }
+    for k in cat_extra_names().keys() {
+        match cat_extra_names().lookup(k) {
+            .Some(label) => names.insert("techarium:$k", label),
+            .None => assert false
+        }
+    }
+    let wanted: Set<str> = Set.new<str>()
+    for name in catalog.craft_builtin_names() {
+        wanted.insert(name.clone())
+    }
+    let food: Map<str, CatFood> = Map.new<str, CatFood>()
+    let inactive: Set<str> = Set.new<str>()
+    for recipe in table.values() {
+        wanted.insert(catalog.craft_result_id(recipe))
+        for item in catalog.craft_ingredients(recipe) {
+            if item.starts_with("techarium:") {
+                wanted.insert(item.clone())
+            }
+        }
+    }
+    for crop in crops {
+        wanted.insert(crop.planting_item.clone())
+        wanted.insert(crop.produce.clone())
+        if cat_local_path(crop.produce)? == cat_local_path(crop.id)? {
+            let key: str = crop.produce.clone()
+            if names.lookup(key).is_none() {
+                names.insert(key, crop.name.clone())
+            }
+        }
+        if !crop.enabled {
+            inactive.insert(crop.planting_item.clone())
+            inactive.insert(crop.produce.clone())
+        }
+    }
+    for recipe in kitchen {
+        for row in recipe.inputs {
+            for item in cat_input_choices(row) {
+                wanted.insert(item.clone())
+            }
+            match row.returns {
+                .Some(v) => wanted.insert(v.clone()),
+                .None => {}
+            }
+        }
+        for item in catalog.recipe_products(recipe) {
+            wanted.insert(item.clone())
+        }
+        match recipe.container {
+            "" => {},
+            c => wanted.insert(c.clone())
+        }
+        if recipe.output.starts_with("techarium:") {
+            let key: str = recipe.output.clone()
+            if names.lookup(key).is_none() {
+                names.insert(key, recipe.name.clone())
+            }
+            let props: CatFood = CatFood {
+                nutrition: if recipe.nutrition < 0i64 { 0u64 } else { recipe.nutrition.to_u64() },
+                container: recipe.container.clone(),
+                tab: "",
+                cuisine: recipe.cuisine.clone(),
+                course: recipe.course.clone(),
+                nutrients: recipe.nutrients.clone(),
+                saturation: recipe.saturation,
+                consume_ticks: recipe.consume_ticks,
+                effects: recipe.effects.clone(),
+                compost_bps: 0u64
+            }
+            match food.lookup(recipe.output) {
+                .Some(prev) => {
+                    if prev.nutrition != props.nutrition || prev.container != props.container { fail kit.tool_err("Recipes disagree about nutrition or container for ${recipe.output}") }
+                    if prev.cuisine == "" && props.cuisine != "" { prev.cuisine = props.cuisine.clone() }
+                    if prev.course == "" && props.course != "" { prev.course = props.course.clone() }
+                    if prev.nutrients.len() == 0u64 && props.nutrients.len() > 0u64 { prev.nutrients = props.nutrients.clone() }
+                    if prev.saturation == 0u64 && props.saturation != 0u64 { prev.saturation = props.saturation }
+                    if prev.consume_ticks == 0u64 && props.consume_ticks != 0u64 { prev.consume_ticks = props.consume_ticks }
+                    if prev.effects.len() == 0u64 && props.effects.len() > 0u64 { prev.effects = props.effects.clone() }
+                    food.insert(recipe.output.clone(), move prev)
+                },
+                .None => food.insert(recipe.output.clone(), move props)
+            }
+        }
+    }
+    let tech_wanted: Set<str> = Set.new<str>()
+    for item in wanted.items_view() {
+        if item.starts_with("techarium:") {
+            tech_wanted.insert(item.clone())
+        }
+    }
+    CatMeta { wanted: move tech_wanted, names: move names, food: move food, inactive: move inactive }
+}
+
+priv fn cat_input_choices(row: catalog.IngredientSlot) -> Vec<str> {
+    let out: Vec<str> = [row.item.clone()]
+    for s in row.substitutes {
+        out.push(s.clone())
+    }
+    out
+}
+
+priv fn cat_station_details(recipe: catalog.KitchenDef, names: Map<str, str>) -> CatDetails {
+    let returned: Vec<catalog.VesselGain> = catalog.vessels(recipe)
+    let bill: Vec<str> = []
+    for row in recipe.inputs {
+        let choices: Vec<str> = []
+        for item in cat_input_choices(row) {
+            choices.push(catalog.craft_label(item, names))
+        }
+        let joined: str = catalog.craft_join(choices, " or ")
+        if row.substitutes.len() > 0u64 {
+            bill.push("${row.count} × (${joined})")
+        } else {
+            bill.push("${row.count} × $joined")
+        }
+    }
+    let station: str = catalog.craft_label("techarium:${recipe.station}", names)
+    let text: str = "Make ${recipe.count} at the $station with ${catalog.craft_join(bill, " + ")}."
+    if returned.len() > 0u64 {
+        let gains: Vec<str> = []
+        for g in returned {
+            gains.push("${g.count} × ${catalog.craft_label(g.vessel, names)}")
+        }
+        text.push(" You also get ${catalog.craft_join(gains, ", ")}.")
+    }
+    CatDetails { text: move text, vessels: move returned }
+}
+
+priv fn cat_push_path(mut paths: Map<str, Vec<str>>, item: str, text: str) {
+    match paths.remove(item) {
+        .Some(existing) => {
+            existing.push(text.clone())
+            paths.insert(item.clone(), move existing)
+        },
+        .None => paths.insert(item.clone(), [text.clone()])
+    }
+}
+
+priv fn cat_add_alts(mut alts: Map<str, Vec<str>>, item: str, choices: Vec<str>, available: Set<str>) {
+    let key: str = item.clone()
+    let had: bool = match alts.lookup(key) { .Some(_) => true, .None => false }
+    let current: Vec<str> = match alts.remove(key) { .Some(v) => move v, .None => [] }
+    for other in choices {
+        if other == item || (!available.contains(other) && !other.starts_with("minecraft:")) {
+            continue
+        }
+        if !current.contains(other) {
+            current.push(other.clone())
+        }
+    }
+    if had || current.len() > 0u64 {
+        alts.insert(move key, move current)
+    }
+}
+
+priv fn cat_sources(crops: Vec<catalog.CropDef>, kitchen: Vec<catalog.KitchenDef>, table: std.OrderedMap<str, catalog.CraftRec>, external: Set<str>, available: Set<str>, names: Map<str, str>) -> CatPaths {
+    let paths: Map<str, Vec<str>> = Map.new<str, Vec<str>>()
+    let alternatives: Map<str, Vec<str>> = Map.new<str, Vec<str>>()
+    let returns: Map<str, Vec<CatReturn>> = Map.new<str, Vec<CatReturn>>()
+    for item in external.items_view() {
+        cat_push_path(mut paths, item, "Obtain through the pack's external supply.")
+    }
+    for recipe in table.values() {
+        cat_push_path(mut paths, catalog.craft_result_id(recipe).clone(), catalog.craft_describe(recipe, names).clone())
+    }
+    for crop in crops {
+        if crop.enabled {
+            let seed: str = catalog.craft_label(crop.planting_item, names)
+            cat_push_path(mut paths, crop.produce, "Harvest mature ${crop.name} grown from $seed.")
+        }
+    }
+    for recipe in kitchen {
+        let details: CatDetails = cat_station_details(recipe, names)
+        cat_push_path(mut paths, recipe.output, details.text)
+        let station: str = catalog.craft_label("techarium:${recipe.station}", names)
+        for product in recipe.byproducts {
+            cat_push_path(mut paths, product.item, "Recover ${product.count} when making ${recipe.name} at the $station.")
+        }
+        for g in details.vessels {
+            cat_push_path(mut paths, g.vessel, "Recover ${g.count} after making ${recipe.name}.")
+        }
+        for row in recipe.inputs {
+            let choices: Vec<str> = cat_input_choices(row)
+            for item in choices {
+                cat_add_alts(mut alternatives, item, choices, available)
+                match row.returns {
+                    .Some(vessel) => match returns.remove(item) {
+                        .Some(existing) => {
+                            existing.push(CatReturn { recipe: recipe.id.clone(), vessel: vessel.clone() })
+                            returns.insert(item.clone(), move existing)
+                        },
+                        .None => returns.insert(item.clone(), [CatReturn { recipe: recipe.id.clone(), vessel: vessel.clone() }])
+                    },
+                    .None => {}
+                }
+            }
+        }
+    }
+    CatPaths { paths: move paths, alternatives: move alternatives, returns: move returns }
+}
+
+priv fn cat_handheld_suffix(path: str) -> bool {
+    path.ends_with("_sandwich") || path.ends_with("_toast") || path.ends_with("_tea") || path.ends_with("_coffee") || path.ends_with("_latte") || path.ends_with("_juice") || path.ends_with("_cider") || path.ends_with("_pie") || path.ends_with("_tart") || path.ends_with("_cake")
+}
+
+priv fn cat_pantry_basic(path: str) -> bool {
+    path == "flour" || path == "dough" || path == "cream" || path == "butter" || path == "curds" || path == "cheese" || path == "tomato_slices" || path == "tomato_sauce" || path == "peanut_butter" || path == "berry_preserves" || path == "orchard_preserves" || path == "fish_fillet" || path == "noodles"
+}
+
+priv fn cat_seed_suffix(path: str) -> bool {
+    path.ends_with("_seeds") || path.ends_with("_cutting") || path.ends_with("_sapling") || path.ends_with("_spores") || path.ends_with("_runner")
+}
+
+priv fn cat_tab_for(path: str, is_block: bool, nutrition: u64, container: str, course: str, is_crop: bool) -> str {
+    if is_block || catalog.craft_is_tool(path) || is_crop || cat_seed_suffix(path) {
+        return "main"
+    }
+    if course == "staple" { return "pantry" }
+    if course == "sandwich" || course == "drink" || course == "sweet" || path == "custom_sandwich" {
+        return "handheld"
+    }
+    if (container == "minecraft:glass_bottle" && nutrition > 0u64) || cat_handheld_suffix(path) {
+        return "handheld"
+    }
+    if nutrition > 0u64 && !cat_pantry_basic(path) { return "kitchen" }
+    "pantry"
+}
+
+priv fn cat_compost_for(tab: str, nutrition: u64, is_produce: bool, is_planting: bool) -> u64 {
+    if is_planting && !is_produce {
+        return 3000u64
+    }
+    if is_produce {
+        return 6500u64
+    }
+    if nutrition > 0u64 && (tab == "kitchen" || tab == "handheld") {
+        return 8500u64
+    }
+    0u64
+}
+
+priv fn cat_record_value(rec: CatRecord, is_block: bool) -> std.json.Value {
+    let out: std.json.ObjectBuilder = std.json.object()
+    out.push("acquisition", kit.json_str(rec.acquisition))
+    if !is_block {
+        out.push("container", kit.json_str(rec.container))
+        out.push("enabled", kit.json_bool(rec.enabled))
+    } else if !rec.enabled {
+        out.push("enabled", kit.json_bool(false))
+    }
+    out.push("id", kit.json_str(rec.id))
+    if !is_block && rec.returns.len() > 0u64 {
+        let ro: std.json.ObjectBuilder = std.json.object()
+        let sorted: Vec<CatReturn> = rec.returns.clone()
+        sorted.sort_by(|a: CatReturn, b: CatReturn| -> Ordering { if a.recipe == b.recipe { .Equal } else if a.recipe < b.recipe { .Less } else { .Greater } })
+        for r in sorted {
+            ro.push(r.recipe, kit.json_str(r.vessel))
+        }
+        out.push("ingredient_returns", ro.finish())
+    }
+    out.push("name", kit.json_str(rec.name))
+    if !is_block { out.push("nutrition", kit.json_u64(rec.nutrition)) }
+    if rec.tab != "" { out.push("tab", kit.json_str(rec.tab)) }
+    if rec.cuisine != "" { out.push("cuisine", kit.json_str(rec.cuisine)) }
+    if rec.course != "" { out.push("course", kit.json_str(rec.course)) }
+    if rec.nutrients.len() > 0u64 {
+        let nl: Vec<std.json.Value> = []
+        for n in rec.nutrients { nl.push(kit.json_str(n)) }
+        out.push("nutrients", kit.json_list(move nl))
+    }
+    if rec.saturation > 0u64 { out.push("saturation", kit.json_u64(rec.saturation)) }
+    if rec.consume_ticks > 0u64 { out.push("consume_ticks", kit.json_u64(rec.consume_ticks)) }
+    if rec.effects.len() > 0u64 {
+        let el: Vec<std.json.Value> = []
+        for e in rec.effects { el.push(kit.json_str(e)) }
+        out.push("effects", kit.json_list(move el))
+    }
+    if rec.compost_bps > 0u64 { out.push("compost_bps", kit.json_u64(rec.compost_bps)) }
+    out.finish()
+}
+
+priv fn cat_compile(crops: Vec<catalog.CropDef>, kitchen: Vec<catalog.KitchenDef>, external: Set<str>, rules: std.json.Value, overrides: Map<str, str>, routes: catalog.SurvivalRoutes, base_crops: Vec<catalog.CropDef>) -> CatManifest fails { kit.ToolError } {
+    let table: std.OrderedMap<str, catalog.CraftRec> = routes.table
+    let active: Vec<catalog.KitchenDef> = routes.active
+    let available: Set<str> = routes.available
+    let products: Set<str> = catalog.station_products(kitchen)
+    let active_products: Set<str> = catalog.station_products(active)
+    let inactive_products: Set<str> = Set.new<str>()
+    for p in products.items_view() {
+        if !active_products.contains(p) {
+            inactive_products.insert(p.clone())
+        }
+    }
+    let meta: CatMeta = cat_metadata(crops, kitchen, table)?
+    let wanted: Set<str> = meta.wanted
+    let names: Map<str, str> = meta.names
+    let food: Map<str, CatFood> = meta.food
+    let inactive: Set<str> = meta.inactive
+    let allow_kitchen: bool = catalog.rules_flag(rules, "allow_kitchen", true)
+    let blocked: Set<str> = catalog.disabled_items(rules)
+    for d in catalog.deferred_hardware(kitchen, rules).items_view() {
+        blocked.insert(d.clone())
+    }
+    let milking: bool = catalog.cow_compost(rules, available)
+    for item in wanted.items_view() {
+        let key: str = item.replace(":", ".").replace("/", ".")
+        for prefix in ["block.", "item."] {
+            match overrides.lookup("${prefix}${key}") {
+                .Some(v) => names.insert(item.clone(), v),
+                .None => {}
+            }
+        }
+    }
+    let routed: CatPaths = cat_sources(crops, kitchen, table, external, available, names)
+    let paths: Map<str, Vec<str>> = routed.paths
+    let alternatives: Map<str, Vec<str>> = routed.alternatives
+    let returns: Map<str, Vec<CatReturn>> = routed.returns
+    let produce_set: Set<str> = Set.new<str>()
+    let planting_set: Set<str> = Set.new<str>()
+    for c in crops { produce_set.insert(c.produce.clone()) }
+    for c in crops { planting_set.insert(c.planting_item.clone()) }
+    if milking {
+        let estate: std.json.Value = catalog.rules_child(rules, "estate")
+        let feed: str = if catalog.rules_flag(estate, "allow_plain_feed", true) { "Wheat" } else { catalog.craft_label("techarium:animal_feed", names) }
+        let count: u64 = catalog.rules_count(estate, "feed_per_animal", 1u64)
+        cat_push_path(mut paths, "techarium:compost", "Milk a cow by a watered trough with an empty bucket and $count × $feed in the pantry.")
+    }
+    let blocks: Vec<CatRecord> = []
+    let items: Vec<CatRecord> = []
+    let missing: Vec<str> = []
+    for item in catalog.craft_sorted(wanted.items()) {
+        let name: str = cat_local_path(item)?
+        let plist: Vec<str> = match paths.lookup(item) {
+            .Some(v) => v,
+            .None => []
+        }
+        let is_block: bool = catalog.craft_is_block(name)
+        if !available.contains(item) {
+            if blocked.contains(item) {
+                plist = ["This activity is disabled in the selected pack."]
+            } else if inactive.contains(item) {
+                plist = ["This crop is disabled in the selected pack."]
+            } else if inactive_products.contains(item) {
+                let reason: str = if allow_kitchen { "This activity" } else { "Kitchen processing" }
+                plist = ["$reason is disabled in the selected pack."]
+            } else if (name == "animal_feed" || name == "fish_feed" || name == "compost") && !products.contains(item) {
+                plist = ["This supply is unavailable in the selected pack."]
+            } else {
+                match alternatives.lookup(item) {
+                    .Some(alts) => if alts.len() > 0u64 {
+                        let labels: Vec<str> = []
+                        let srt: Vec<str> = alts
+                        srt.sort()
+                        for a in srt {
+                            labels.push(catalog.craft_label(a, names))
+                        }
+                        plist = ["Unavailable in this pack. Substitute ${catalog.craft_join(labels, " or ")} where allowed."]
+                    } else {
+                        missing.push(item.clone())
+                    },
+                    .None => missing.push(item.clone())
+                }
+            }
+        }
+        let rec: CatRecord = CatRecord {
+            id: item.clone(),
+            name: catalog.craft_label(item, names),
+            acquisition: catalog.craft_join(plist, " "),
+            nutrition: 0u64,
+            container: "",
+            enabled: available.contains(item),
+            returns: match returns.lookup(item) { .Some(v) => v, .None => [] },
+            tab: "",
+            cuisine: "",
+            course: "",
+            nutrients: [],
+            saturation: 0u64,
+            consume_ticks: 0u64,
+            effects: [],
+            compost_bps: 0u64
+        }
+        if is_block {
+            rec.tab = "main"
+            blocks.push(rec)
+        } else {
+            let default_container: str = if name == "milk_bottle" || name == "honey_jar" { "minecraft:glass_bottle" } else { "" }
+            match food.lookup(item) {
+                .Some(f) => {
+                    rec.nutrition = f.nutrition
+                    rec.container = f.container.clone()
+                    rec.cuisine = f.cuisine.clone()
+                    rec.course = f.course.clone()
+                    rec.nutrients = f.nutrients.clone()
+                    rec.saturation = f.saturation
+                    rec.consume_ticks = f.consume_ticks
+                    rec.effects = f.effects.clone()
+                },
+                .None => {
+                    match cat_raw_hunger().lookup(name) { .Some(h) => rec.nutrition = h, .None => rec.nutrition = 0u64 }
+                    rec.container = default_container
+                }
+            }
+            if item == "techarium:custom_sandwich" {
+                rec.acquisition = "Assemble any bread, 1 to 4 fillings, and optional sauces on a crafting table."
+                rec.nutrition = 6u64
+                rec.enabled = allow_kitchen
+            }
+            rec.tab = cat_tab_for(name.clone(), false, rec.nutrition, rec.container.clone(), rec.course.clone(), produce_set.contains(item.clone()) || planting_set.contains(item.clone()))
+            rec.compost_bps = cat_compost_for(rec.tab.clone(), rec.nutrition, produce_set.contains(item.clone()), planting_set.contains(item.clone()))
+            items.push(rec)
+        }
+    }
+    if missing.len() > 0u64 {
+        fail kit.tool_err("No acquisition route for ${catalog.craft_join(missing, ", ")}. Supply a recipe or declare external_inputs.")
+    }
+    CatManifest { blocks: move blocks, items: move items }
+}

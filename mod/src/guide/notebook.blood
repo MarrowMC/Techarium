@@ -1,0 +1,195 @@
+namespace techarium
+
+// Shared Gridlines rails for the Field Notes dialog:
+// Cloth header spans y..y+29 so 15px controls sit cleanly inside it with zero bleed.
+// Paper fills [r.x + 8 .. r.x + r.w - 8], content locks to [r.x + 16 .. r.x + r.w - 16].
+priv fn draw_checklist_row(editor: GuideEditor, x: f32, row_w: f32, i: u64, y: f32) -> GuideEdit needs { marrow.Ui } {
+    let .Some(item) = editor.draft.row(i) else { return .Idle }
+    let row = marrow.rect(x, y, row_w, 17.0f32)
+    let hit = marrow.Ui.sense("guide.material.$i", .Button, item.name, row)
+    if editor.cursor == i {
+        ui_rim_box(row, UI_SLOT_SEL_BG, UI_SLOT_SEL_RIM)
+    } else if hit.hovered {
+        guide_fill(row.x, row.y, row.w, row.h, UI_PAPER_EDGE)
+    }
+    let mark = if item.ready { "[x]" } else { "[ ]" }
+    let line = "$mark  ${item.quantity} × ${item.name}"
+    guide_clip("guide.material.label.$i", line, row.x + 6.0f32, y + 5.0f32, row.w - 10.0f32,
+        if item.ready { UI_EM_TEXT } else { UI_INK })
+    if hit.clicked { return .Toggle(i) }
+    .Idle
+}
+
+priv fn guide_checklist(editor: GuideEditor, book: GuideBook, r: echo.Bounds) -> GuideEdit needs { marrow.Ui } {
+    let total = editor.draft.row_count()
+    let x = r.x + 16.0f32
+    let right = r.x + r.w - 16.0f32
+    let w = right - x
+    let head_y = r.y + 88.0f32
+    let top = r.y + 102.0f32
+    let bottom_limit = r.y + r.h - 48.0f32
+    let status = editor.draft.recipe_status(book.library.reader.snapshot())
+    let label = match status {
+        .Changed => guide_caption(book, "changed"),
+        .Unavailable => guide_caption(book, "list_missing"),
+        .Manual => guide_caption(book, "pin_hint"),
+        .Available => "${guide_caption(book, "checklist")} (${editor.draft.ready_count()} / $total)",
+    }
+    let update = status is .Changed
+    guide_clip("guide.notes.list", label, x, head_y, w - (if update { 62.0f32 } else { 0.0f32 }), UI_INK)
+    if update && guide_button("guide.notes.update", guide_caption(book, "update"), marrow.rect(right - 56.0f32, head_y - 4.0f32, 56.0f32, 15.0f32)) {
+        return .Update
+    }
+    if total == 0 { return .Idle }
+    let pitch = 18.0f32
+    let visible = std.num.max(1u64, std.f32.floor((bottom_limit - top) / pitch).to_u64())
+    let start = editor.cursor / visible * visible
+    let end = std.num.min(total, start + visible)
+    let scrollable = total > visible
+    let row_w = if scrollable { w - 19.0f32 } else { w }
+    for i in start..end {
+        let y = top + (i - start).to_f32() * pitch
+        let tapped = draw_checklist_row(editor, x, row_w, i, y)
+        if !(tapped is .Idle) { return move tapped }
+    }
+    if scrollable {
+        let sx = right - 15.0f32
+        let list_h = visible.to_f32() * pitch - 1.0f32
+        let track_y = top + 17.0f32
+        let track_h = std.num.max(4.0f32, list_h - 34.0f32)
+        let knob = std.num.max(6.0f32, std.f32.floor(track_h * visible.to_f32() / total.to_f32()))
+        let max_start = std.num.max(1u64, total - visible)
+        let pos = std.f32.floor((track_h - knob) * start.to_f32() / max_start.to_f32())
+        ui_scrollbar(sx, track_y, track_h, knob, pos)
+        let up_rect = marrow.rect(sx, top, 15.0f32, 15.0f32)
+        if start > 0 {
+            if guide_button("guide.materials.up", "^", up_rect) { return .Highlight(start - 1) }
+        } else {
+            ui_button_face(up_rect, UI_BTN_DISABLED)
+            guide_print("guide.materials.up.dim", "^", guide_center_x(up_rect, "^"), up_rect.y + 4.0f32, UI_INK_FAINT)
+        }
+        let down_rect = marrow.rect(sx, top + list_h - 15.0f32, 15.0f32, 15.0f32)
+        if end < total {
+            if guide_button("guide.materials.down", "v", down_rect) { return .Highlight(end) }
+        } else {
+            ui_button_face(down_rect, UI_BTN_DISABLED)
+            guide_print("guide.materials.down.dim", "v", guide_center_x(down_rect, "v"), down_rect.y + 4.0f32, UI_INK_FAINT)
+        }
+    }
+    .Idle
+}
+
+priv fn draw_notes_header(mut editor: GuideEditor, book: GuideBook, hdr_left: f32, hdr_right: f32, top: f32) -> GuideEdit needs { marrow.Ui } {
+    let total = editor.projects.entries().len()
+    let saved = editor.projects.index(editor.draft.anchor)
+    guide_sprout(hdr_left + 2.0f32, top)
+    guide_print("guide.notes.heading", guide_caption(book, "client_notes"), hdr_left + 20.0f32, top + 4.0f32, UI_LIGHT_TEXT)
+    if total == 0 { return .Idle }
+    let current = if saved is .Some(i) { "${i + 1}" } else { "-" }
+    let counter = "$current / $total"
+    let mid = marrow.rect(hdr_right - 79.0f32, top, 40.0f32, 15.0f32)
+    guide_clip("guide.notes.n", counter, guide_center_x(mid, counter), top + 4.0f32, mid.w, UI_LIGHT_TEXT)
+    if guide_button("guide.notes.prev", "<", marrow.rect(hdr_right - 98.0f32, top, 15.0f32, 15.0f32)) {
+        return .Select(step_index(saved, total, false))
+    }
+    if guide_button("guide.notes.next", ">", marrow.rect(hdr_right - 35.0f32, top, 15.0f32, 15.0f32)) {
+        return .Select(step_index(saved, total, true))
+    }
+    .Idle
+}
+
+priv fn draw_notes_editor(mut editor: GuideEditor, book: GuideBook, r: echo.Bounds, x: f32, right: f32, cw: f32) -> (GuideEdit, bool) needs { marrow.Ui } {
+    let page = book.library.reader.page(editor.draft.anchor)
+    let heading = if page is .Some(p) { p.title.clone() } else { guide_caption(book, "missing_page") }
+    guide_clip("guide.notes.title", heading, x, r.y + 37.0f32, cw, UI_INK)
+    guide_clip("guide.notes.id", editor.draft.anchor.id, x, r.y + 49.0f32, cw, UI_INK_FAINT)
+    let input = marrow.Ui.text_edit(editor.input, editor.draft.note, guide_caption(book, "notes_hint"), echo.NOTE_LIMIT.to_u32(),
+        marrow.rect(x, r.y + 63.0f32, cw, 17.0f32), marrow.EDIT_FLAG_NO_HISTORY)
+    editor.editing = input.focused
+    if input.changed {
+        editor.draft.note = move input.value
+        editor.feedback = ""
+        editor.confirm = false
+    }
+    let list = guide_checklist(editor, book, r)
+    (move list, input.submitted)
+}
+
+priv fn draw_notes_footer(mut editor: GuideEditor, book: GuideBook, x: f32, right: f32, cw: f32, bottom: f32, submitted: bool) -> GuideEdit needs { marrow.Ui } {
+    let saved = editor.projects.index(editor.draft.anchor)
+    let page = book.library.reader.page(editor.draft.anchor)
+    let info = if !editor.feedback.is_empty() { editor.feedback.clone() } else { guide_caption(book, "notes_keys") }
+    guide_clip("guide.notes.feedback", info, x, bottom - 13.0f32, cw, UI_INK_MUTED)
+    let action = GuideEdit.Idle
+    if guide_button("guide.notes.back", guide_caption(book, "back"), marrow.rect(x, bottom, 50.0f32, 17.0f32)) { action = .Back }
+    if saved.is_some() {
+        let remove = if editor.confirm { guide_caption(book, "confirm") } else { guide_caption(book, "unpin") }
+        if guide_button("guide.notes.delete", remove, marrow.rect(x + 54.0f32, bottom, 56.0f32, 17.0f32)) { action = .Forget }
+    }
+    if page.is_some() && guide_button("guide.notes.read", guide_caption(book, "open"), marrow.rect(right - 110.0f32, bottom, 50.0f32, 17.0f32)) {
+        action = .Open
+    }
+    if guide_cta("guide.notes.save", guide_caption(book, "save"), marrow.rect(right - 56.0f32, bottom, 56.0f32, 17.0f32)) || submitted {
+        action = .Save
+    }
+    move action
+}
+
+priv fn guide_note_form(mut editor: GuideEditor, book: GuideBook) -> GuideEdit needs { marrow.Ui } {
+    let (sw, sh) = marrow.Ui.viewport()
+    let panel = echo.Panel {
+        width: 368.0f32, height: 252.0f32, min_width: 284.0f32, min_height: 194.0f32,
+        horizontal: .Center, vertical: .Center
+    }
+    let .Some(r) = panel.place(sw, sh, echo.Insets { left: 5.0f32, right: 5.0f32, top: 5.0f32, bottom: 5.0f32 }) else {
+        if guide_notice(guide_caption(book, "small")) { return .Close }
+        return .Idle
+    }
+    ui_backdrop(sw, sh, r.x + 2.0f32, r.y + 3.0f32, r.w, r.h)
+    guide_fill(r.x, r.y, r.w, r.h, UI_CLOTH_INK)
+    guide_plate(marrow.rect(r.x + 1.0f32, r.y + 1.0f32, r.w - 2.0f32, r.h - 2.0f32), UI_CLOTH_BODY, UI_CLOTH_HI, UI_CLOTH_DARK)
+    guide_fill(r.x + 3.0f32, r.y + 3.0f32, 4.0f32, 1.0f32, UI_BRASS)
+    guide_fill(r.x + r.w - 7.0f32, r.y + 3.0f32, 4.0f32, 1.0f32, UI_BRASS)
+    guide_fill(r.x + 3.0f32, r.y + r.h - 4.0f32, 4.0f32, 1.0f32, UI_BRASS)
+    guide_fill(r.x + r.w - 7.0f32, r.y + r.h - 4.0f32, 4.0f32, 1.0f32, UI_BRASS)
+    // Cream paper inset cleanly below the 29px header band so header buttons never bleed.
+    guide_fill(r.x + 8.0f32, r.y + 29.0f32, r.w - 16.0f32, r.h - 37.0f32, UI_PAPER)
+    guide_fill(r.x + 8.0f32, r.y + 29.0f32, r.w - 16.0f32, 1.0f32, UI_PAPER_HI)
+    let hdr_left = r.x + 8.0f32
+    let hdr_right = r.x + r.w - 8.0f32
+    let top = r.y + 7.0f32
+    let x = r.x + 16.0f32
+    let right = r.x + r.w - 16.0f32
+    let cw = right - x
+    let action = draw_notes_header(mut editor, book, hdr_left, hdr_right, top)
+    if guide_icon_button("guide.notes.close", "Close", marrow.rect(hdr_right - 15.0f32, top, 15.0f32, 15.0f32), false) { return .Close }
+    if !(action is .Idle) { return move action }
+    let (list, submitted) = draw_notes_editor(mut editor, book, r, x, right, cw)
+    if !(list is .Idle) { return move list }
+    let bottom = r.y + r.h - 33.0f32
+    draw_notes_footer(mut editor, book, x, right, cw, bottom, submitted)
+}
+
+// Load the current client scope once when opening, never on an idle frame.
+priv fn guide_notes_frame(mut book: GuideBook) -> GuideAction needs { marrow.Core, marrow.Ui, marrow.Save } {
+    if book.notebook is .Opening { book.notebook = guide_note_begin(book) }
+    let key = std.mem.replace(mut book.edit, GuideEdit.Idle)
+    if book.notebook is .Error(message) {
+        if guide_notice(message) { book.notebook = .Closed; book.accept_clicks = false }
+        return .Idle
+    }
+    let .Editing(editor) = std.mem.replace(mut book.notebook, GuideNotebook.Closed) else { return .Idle }
+    let click = guide_note_form(mut editor, book)
+    let action = if !(key is .Idle) { key } else if editor.shown { click } else { GuideEdit.Idle }
+    if action is .Close { return .Close }
+    if action is .Back || (action is .Open && book.library.reader.page(editor.draft.anchor).is_some()) {
+        marrow.Ui.set_focus(0)
+        if action is .Open { guide_target(mut book, editor.draft.anchor) }
+        book.accept_clicks = false
+        return .Idle
+    }
+    guide_note_change(mut editor, book, action)
+    editor.shown = true
+    book.notebook = .Editing(move editor)
+    .Idle
+}

@@ -1,0 +1,116 @@
+namespace farm
+
+// A stored plot releases its land. A restore must reserve the parcel anew
+// before any effect. Other in-progress transfers also hold reservations.
+priv fn Ledger.free_parcel(db: Ledger, index: u64) -> Result<(), str> {
+    let p: view Plot = db.plots[index]
+    for i in 0..db.plots.len() {
+        if i == index { continue }
+        let other: view Plot = db.plots[i]
+        if p.id == other.id { return .Err("Ambiguous plot identity") }
+        if other.dim == p.dim && !other.custody.stored() && p.area.overlaps(other.area) {
+            return .Err("The original parcel overlaps ${other.name}")
+        }
+    }
+    .Ok(())
+}
+
+/// Preview only. Every transition is checked against the actual ledger, the
+/// current garden, fresh provider permissions and all verified farm objects.
+pub fn Ledger.preview_miniature(
+    db: Ledger, index: u64, book: Almanac, terms: TransferTerms,
+    direction: TransferDirection, survey: MiniatureSurvey
+) -> Result<TransferPlan, str> {
+    if db.schema != 1 || index >= db.plots.len() { return .Err("No such plot in this ledger") }
+    let p: view Plot = db.plots[index]
+    p.miniature_terms(book, terms)?
+    if !survey.complete { return .Err("The complete farm footprint has not been verified") }
+    if survey.terrain.area != p.area || survey.terrain.columns.len() != p.area.count()
+        || survey.cells.is_empty() || survey.cells.len() > TRANSFER_CELL_LIMIT {
+        return .Err("The transfer survey does not cover this plot")
+    }
+    p.custody.validate(p.id, p.owner)?
+    p.settled_contents()?
+    db.free_parcel(index)?
+    if direction == .Compress {
+        if !p.custody.physical() { return .Err("A physical farm is required") }
+    } else {
+        if !p.custody.miniature(terms) { return .Err("Restore needs the active recorded installation") }
+        p.check_restore(book, survey)?
+    }
+    let _ = p.miniature_field(survey.terrain, book)?
+    p.check_footprint(book, survey)?
+    let .Ok(serial) = try p.custody.serial().checked_add(1) else { return .Err("Transfer serial exhausted") }
+    let plan = TransferPlan {
+        plot: p.id.clone(), owner: p.owner.clone(), serial, direction,
+        schema: MINIATURE_SCHEMA, tick: p.garden.tick,
+        snapshot: p.capture_image(survey.terrain, terms), cells: survey.cells.clone()
+    }
+    let _ = p.custody.preview(terms, plan)?
+    .Ok(move plan)
+}
+
+/// Call under the ledger's single-writer lock with a second live inspection.
+/// save must persist the new plot AND its parcel reservation atomically.
+pub fn Ledger.begin_miniature(
+    mut db: Ledger, index: u64, book: Almanac, terms: TransferTerms,
+    confirmed: TransferPlan, fresh: MiniatureSurvey, save: Plot -> Result<(), str>
+) -> Result<u64, str> from { save } {
+    if db.schema != 1 || index >= db.plots.len() { return .Err("No such plot in this ledger") }
+    db.plots[index].miniature_terms(book, terms)?
+    if confirmed.serial == db.plots[index].custody.serial() {
+        // Returning an existing operation ID does not issue another effect.
+        return db.plots[index].custody.preview(terms, confirmed)
+    }
+    let checked = db.preview_miniature(index, book, terms, confirmed.direction, fresh)?
+    if checked != confirmed { return .Err("The preview changed. Inspect the farm again") }
+    let draft = db.plots[index].clone()
+    let serial = draft.custody.begin(terms, checked)?
+    save(draft)?
+    db.plots[index] = move draft
+    .Ok(serial)
+}
+
+priv fn Plot.frozen_garden(p: Plot) -> Result<MiniatureImage, str> {
+    if !p.pending.is_empty() { return .Err("Physical writes are pending on a frozen farm") }
+    let image = p.miniature_image()?
+    if std.json.encode(image.garden) != std.json.encode(p.garden) {
+        return .Err("Frozen farm changed. Reconcile the authoritative record")
+    }
+    .Ok(move image)
+}
+
+/// Invoke on the record actually read back from durable storage, before
+/// acknowledging Preserve. Never substitute the original in-memory draft.
+pub fn Plot.miniature_readback(saved: Plot) -> Result<TransferOutcome, str> {
+    saved.custody.validate(saved.id, saved.owner)?
+    if saved.custody.stage() != .Preserve { return .Err("No preservation readback pending") }
+    let _ = saved.frozen_garden()?
+    .Ok(.Stored(std.json.encode(saved.custody)))
+}
+
+/// One durable intent and one durable receipt. Provider loss permits receipt
+/// lookup, undo and release only. The dispatch callback must never edit on a
+/// probe. An ambiguous publication requires a reload before the next call.
+pub fn Plot.service_miniature(
+    mut p: Plot, book: Almanac, terms: TransferTerms,
+    dispatch: TransferEffect -> Result<TransferOutcome, str>,
+    save: Plot -> Result<(), str>
+) -> Result<TransferStage, str> from { dispatch, save } {
+    let image = p.frozen_garden()?
+    let stage = p.custody.stage()
+    let undo = stage == .Undo || stage == .Release
+    let approved = p.miniature_terms(book, terms).is_ok() && p.custody.installation() is .Some(h) && h == terms.host
+    let live = approved && p.miniature_field(image.terrain, book).is_ok()
+    let effect = if undo || live { p.custody.request(terms)? } else { p.custody.reconcile(terms)? }
+    let outcome = dispatch(effect)?
+    if outcome is .Verified(_, _, proof) {
+        if !undo && !live { return .Err("Activation requires the active approved provider") }
+        if proof != terms { return .Err("Provider changed during handoff") }
+    }
+    let draft = p.clone()
+    draft.custody.ack(effect, outcome)?
+    save(draft)?
+    p = move draft
+    .Ok(p.custody.stage())
+}

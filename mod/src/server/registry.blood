@@ -1,0 +1,69 @@
+namespace techarium
+
+// StackHandle keys are the full xxh64 of each item id. The item registry is
+// static over a world session. Index it once, including items from other mods.
+priv fn item_names() -> Option<Map<u64, str>> needs { marrow.Data } {
+    let registry = std.hash.xxh64("minecraft:item", 0u64)
+    let probe: [u8; 0] = []
+    let size = marrow.Data.registry_ids(registry, mut probe)
+    if size <= 0 || size > 16_777_216 { return .None }
+    let bytes = Vec.filled<u8>(size.to_u64(), 0u8)
+    if marrow.Data.registry_ids(registry, mut bytes.view_of_mut()) != size { return .None }
+    let raw = bytes.view_of()
+    let names = Map.new<u64, str>()
+    let start = 0u64
+    for end in 0..raw.len() {
+        if raw[end] != '\n' { continue }
+        let .Ok(id) = try std.text.from_utf8_slice(raw[start..end]) else { return .None }
+        if farm.hand_item_valid(id) {
+            let key = std.hash.xxh64(id, 0u64)
+            if names.contains(key) { return .None }
+            names.insert(key, move id)
+        }
+        start = end + 1
+    }
+    if start != raw.len() || !registered(names, "techarium:surveyor") || !registered(names, "minecraft:potato") { return .None }
+    .Some(move names)
+}
+
+priv fn registered(names: Map<u64, str>, id: str) -> bool {
+    let .Some(item) = names.lookup(std.hash.xxh64(id, 0u64)) else { return false }
+    item == id
+}
+
+// A missing addon suspends only the plants and recipes which use it. Orders
+// retain their saved formula and can resume when the original addon returns.
+fn bind_registry(mut s: Server) -> bool needs { marrow.Core, marrow.Data } {
+    if s.items.len() != 0 { return true }
+    let .Some(names) = item_names() else {
+        if s.clock % 600 == 1 { marrow.Core.log(.Warn, "Techarium is waiting for the Minecraft item registry.") }
+        return false
+    }
+    for i in 0..s.book.crops.crops.len() {
+        if farm.check_crop_references(s.book.crops.crops[i], { id => registered(names, id) }) is .Err(problem) {
+            s.book.crops.crops[i].enabled = false
+            marrow.Core.log(.Warn, "Techarium paused a crop. $problem")
+        }
+    }
+    // Keep registry pauses out of the paged offers as well as planting.
+    let stock = Vec.new<u64>()
+    for index in s.book.market {
+        if s.book.crops.crops[index].enabled { stock.push(index) }
+    }
+    s.book.market = move stock
+    let i = s.book.recipes.recipes.len()
+    while i > 0 {
+        i -= 1
+        if farm.check_recipe_references(s.book.recipes.recipes[i], { id => registered(names, id) }) is .Err(problem) {
+            let _ = try s.book.recipes.recipes.remove(i)
+            marrow.Core.log(.Warn, "Techarium paused a recipe. $problem")
+        }
+    }
+    let fuel = s.book.rules.charge_item.clone()
+    if !fuel.is_empty() && !registered(names, fuel) {
+        s.book.rules.allow_automation = false
+        marrow.Core.log(.Warn, "Techarium paused automation. Missing charge item $fuel.")
+    }
+    s.items = move names
+    true
+}

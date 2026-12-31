@@ -1,0 +1,459 @@
+namespace catalog
+
+// Survival crafting logic over the data tables in crafting_tables.blood:
+// recipe constructors, the full recipe book, advancement and document
+// emitters, and the human-readable book text.
+
+priv fn craft_qualify(item: str) -> str {
+    if item.contains(":") {
+        item.clone()
+    } else {
+        "minecraft:$item"
+    }
+}
+
+priv fn craft_shaped(count: u64, pattern: Vec<str>, pairs: Vec<CraftPair>) -> CraftRec {
+    assert 1u64 <= pattern.len() && pattern.len() <= 3u64
+    assert 1u64 <= pattern[0].len() && pattern[0].len() <= 3u64
+    let key: Map<str, str> = Map.new<str, str>()
+    let order: Vec<str> = []
+    for p in pairs {
+        key.insert(p.sym.clone(), p.item.clone())
+        order.push(p.sym.clone())
+    }
+    CraftRec {
+        path: "",
+        name: "",
+        kind: "shaped",
+        pattern: pattern.clone(),
+        key: move key,
+        order: order,
+        loose: [],
+        count: count,
+        category: ""
+    }
+}
+
+priv fn craft_loose(count: u64, ingredients: Vec<str>) -> CraftRec {
+    assert 1u64 <= ingredients.len() && ingredients.len() <= 9u64
+    CraftRec {
+        path: "",
+        name: "",
+        kind: "shapeless",
+        pattern: [],
+        key: Map.new<str, str>(),
+        order: [],
+        loose: ingredients.clone(),
+        count: count,
+        category: ""
+    }
+}
+
+priv fn craft_pair(sym: str, item: str) -> CraftPair {
+    CraftPair { sym: sym.clone(), item: craft_qualify(item) }
+}
+
+priv fn craft_key(pairs: Vec<(str, str)>) -> Vec<CraftPair> {
+    let out: Vec<CraftPair> = []
+    for p in pairs {
+        out.push(craft_pair(p.0, p.1))
+    }
+    out
+}
+
+priv fn craft_combo_wr(items: Vec<str>, k: u64) -> Vec<Vec<str>> {
+    let out: Vec<Vec<str>> = []
+    if k == 0u64 {
+        out.push([])
+        return out
+    }
+    let idx: Vec<u64> = Vec.filled<u64>(k, 0u64)
+    loop {
+        let combo: Vec<str> = Vec.with_capacity<str>(k)
+        for j in idx {
+            combo.push(items[j].clone())
+        }
+        out.push(combo)
+        let p: i64 = k.to_i64() - 1i64
+        while p >= 0i64 {
+            if idx[p.to_u64()] + 1u64 < items.len() {
+                break
+            }
+            p -= 1i64
+        }
+        if p < 0i64 {
+            break
+        }
+        let v: u64 = idx[p.to_u64()] + 1u64
+        let q: u64 = p.to_u64()
+        while q < k {
+            idx[q] = v
+            q += 1u64
+        }
+    }
+    out
+}
+
+pub fn craft_nursery_bills(habit: str) -> Vec<Vec<str>> {
+    let out: Vec<Vec<str>> = []
+    let base: Vec<str> = craft_nursery_base(habit)
+    let dyes: Vec<str> = craft_dyes()
+    let count: u64 = 0u64
+    while count < 5u64 {
+        for colors in craft_combo_wr(dyes, count) {
+            let bill: Vec<str> = [craft_qualify(base[0]), craft_qualify(base[1]), craft_qualify("bone_meal")]
+            for c in colors {
+                bill.push(craft_qualify(c))
+            }
+            out.push(bill)
+        }
+        count += 1u64
+    }
+    out
+}
+
+pub fn craft_result_id(rec: CraftRec) -> str {
+    "techarium:${rec.name}"
+}
+
+pub fn craft_ingredients(rec: CraftRec) -> Vec<str> {
+    if rec.kind == "shapeless" {
+        rec.loose.clone()
+    } else {
+        let out: Vec<str> = []
+        for row in rec.pattern {
+            let i: u64 = 0u64
+            while i < row.len() {
+                let sym: str = kit.slice_str(row, i, i + 1u64)
+                if sym != " " {
+                    match rec.key.lookup(sym) {
+                        .Some(item) => out.push(item),
+                        .None => assert false
+                    }
+                }
+                i += 1u64
+            }
+        }
+        out
+    }
+}
+
+priv struct CraftAmt {
+    pub item: str
+    pub n: u64
+}
+
+priv fn craft_amounts(stock: Vec<str>) -> Vec<CraftAmt> {
+    let out: Vec<CraftAmt> = []
+    for item in stock {
+        let found: bool = false
+        let i: u64 = 0u64
+        while i < out.len() {
+            if out[i].item == item {
+                out[i].n += 1u64
+                found = true
+                break
+            }
+            i += 1u64
+        }
+        if !found {
+            out.push(CraftAmt { item: item.clone(), n: 1u64 })
+        }
+    }
+    out
+}
+
+pub fn craft_label(item: str, names: Map<str, str>) -> str {
+    match names.lookup(item.clone()) {
+        .Some(n) => n,
+        .None => words(item)
+    }
+}
+
+pub fn craft_describe(rec: CraftRec, names: Map<str, str>) -> str {
+    let stock: Vec<str> = craft_ingredients(rec)
+    if rec.kind == "shapeless" {
+        let parts: Vec<str> = []
+        for a in craft_amounts(stock) {
+            parts.push("${a.n} × ${craft_label(a.item, names)}")
+        }
+        "Craft ${rec.count} from ${craft_join(parts, " + ")} in any order."
+    } else {
+        let rows: Vec<str> = []
+        for row in rec.pattern {
+            rows.push(row.replace(" ", "·"))
+        }
+        let legend: Vec<str> = []
+        for sym in rec.order {
+            match rec.key.lookup(sym) {
+                .Some(item) => legend.push("$sym = ${craft_label(item, names)}"),
+                .None => assert false
+            }
+        }
+        "Craft ${rec.count} using ${craft_join(rows, " / ")} (${craft_join(legend, ", ")})."
+    }
+}
+
+priv fn craft_feature(path: str, rec: CraftRec) -> str {
+    let stock: Vec<str> = craft_ingredients(rec)
+    for item in stock {
+        if item.starts_with("techarium:") {
+            return item.clone()
+        }
+    }
+    if craft_is_starter(path) || path == "field_guide" {
+        stock[stock.len() - 1u64].clone()
+    } else if rec.kind == "shaped" {
+        let row: str = rec.pattern[rec.pattern.len() / 2u64].clone()
+        let sym: str = kit.slice_str(row, row.len() / 2u64, row.len() / 2u64 + 1u64)
+        match rec.key.lookup(sym) {
+            .Some(item) => item,
+            .None => stock[0].clone()
+        }
+    } else {
+        stock[0].clone()
+    }
+}
+
+pub fn craft_advancement(path: str, rec: CraftRec) -> std.json.Value {
+    let feature: str = craft_feature(path, rec)
+    let key: str = "techarium:$path"
+    let mat_cond: std.json.ObjectBuilder = std.json.object()
+    let mat_item: std.json.ObjectBuilder = std.json.object()
+    mat_item.push("items", kit.json_str(feature))
+    let mat_items: Vec<std.json.Value> = [mat_item.finish()]
+    let mat_list: std.json.ObjectBuilder = std.json.object()
+    mat_list.push("items", kit.json_list(mat_items))
+    mat_cond.push("conditions", mat_list.finish())
+    mat_cond.push("trigger", kit.json_str("minecraft:inventory_changed"))
+    let rec_cond: std.json.ObjectBuilder = std.json.object()
+    let rec_list: std.json.ObjectBuilder = std.json.object()
+    rec_list.push("recipes", kit.json_str(key))
+    rec_cond.push("conditions", rec_list.finish())
+    rec_cond.push("trigger", kit.json_str("minecraft:recipe_unlocked"))
+    let crit: std.json.ObjectBuilder = std.json.object()
+    crit.push("has_material", mat_cond.finish())
+    crit.push("has_the_recipe", rec_cond.finish())
+    let req_row: Vec<std.json.Value> = [kit.json_str("has_material"), kit.json_str("has_the_recipe")]
+    let reqs: Vec<std.json.Value> = [kit.json_list(req_row)]
+    let rew: std.json.ObjectBuilder = std.json.object()
+    rew.push("recipes", kit.json_list([kit.json_str(key)]))
+    let out: std.json.ObjectBuilder = std.json.object()
+    out.push("criteria", crit.finish())
+    out.push("parent", kit.json_str("minecraft:recipes/root"))
+    out.push("requirements", kit.json_list(reqs))
+    out.push("rewards", rew.finish())
+    out.finish()
+}
+
+pub fn craft_doc(rec: CraftRec) -> std.json.Value {
+    let out: std.json.ObjectBuilder = std.json.object()
+    out.push("category", kit.json_str(rec.category))
+    if rec.kind == "shapeless" {
+        let vals: Vec<std.json.Value> = []
+        for item in rec.loose {
+            vals.push(kit.json_str(item))
+        }
+        out.push("ingredients", kit.json_list(vals))
+    } else {
+        let ko: std.json.ObjectBuilder = std.json.object()
+        for s in craft_sorted(rec.key.keys()) {
+            match rec.key.lookup(s) {
+                .Some(v) => ko.push(s, kit.json_str(v)),
+                .None => assert false
+            }
+        }
+        out.push("key", ko.finish())
+        let rows: Vec<std.json.Value> = []
+        for row in rec.pattern {
+            rows.push(kit.json_str(row))
+        }
+        out.push("pattern", kit.json_list(rows))
+    }
+    let res: std.json.ObjectBuilder = std.json.object()
+    res.push("count", kit.json_u64(rec.count))
+    res.push("id", kit.json_str("techarium:${rec.name}"))
+    out.push("result", res.finish())
+    if rec.kind == "shaped" {
+        out.push("type", kit.json_str("minecraft:crafting_shaped"))
+    } else {
+        out.push("type", kit.json_str("minecraft:crafting_shapeless"))
+    }
+    out.finish()
+}
+
+@derive(Copy)
+pub struct CraftFlags {
+    pub pond: bool
+    pub check_stations: bool
+    pub climate: bool
+}
+
+priv fn craft_add(mut recipes: std.OrderedMap<str, CraftRec>, name: str, move rec: CraftRec, suffix: str, blocked: Set<str>, stations: Set<str>, flags: CraftFlags) fails { kit.ToolError } {
+    if blocked.contains("techarium:$name") {
+        return
+    }
+    if (name == "grow_light" || name == "climate_controller") && !flags.climate {
+        return
+    }
+    if flags.check_stations && craft_is_station(name) && !stations.contains(name) {
+        return
+    }
+    let path: str = "${name}${suffix}"
+    if recipes.contains(path) {
+        fail kit.tool_err("Duplicate crafting recipe techarium:$path")
+    }
+    rec.path = path.clone()
+    rec.name = name.clone()
+    if craft_is_block(name) {
+        rec.category = "building"
+    } else if craft_is_tool(name) {
+        rec.category = "equipment"
+    } else {
+        rec.category = "misc"
+    }
+    recipes.insert(move path, move rec)
+}
+
+priv struct CraftNurse {
+    pub name: str
+    pub habit: str
+}
+
+priv fn craft_all_blocked(crops: Vec<CropDef>, products: Set<str>, external: Set<str>, rules: std.json.Value) -> Set<str> {
+    let blocked: Set<str> = disabled_items(rules)
+    for e in external.items_view() {
+        blocked.insert(e.clone())
+    }
+    for c in crops {
+        if c.enabled && products.contains(c.planting_item.clone()) {
+            blocked.insert(c.planting_item.clone())
+        }
+    }
+    blocked
+}
+
+priv fn craft_all_workshop(mut recipes: std.OrderedMap<str, CraftRec>, blocked: Set<str>, stations: Set<str>, flags: CraftFlags) fails { kit.ToolError } {
+    let shop: std.OrderedMap<str, CraftRec> = craft_workshop()
+    for e in shop.entries() {
+        craft_add(mut recipes, e.0, move e.1.clone(), "", blocked, stations, flags)?
+    }
+    craft_add(mut recipes, "pollen_brush", move craft_loose(1u64, [craft_qualify("techarium:wool_bundle"), craft_qualify("stick")]), "_from_wool", blocked, stations, flags)?
+}
+
+priv fn craft_all_pond(mut recipes: std.OrderedMap<str, CraftRec>, blocked: Set<str>, stations: Set<str>, flags: CraftFlags) fails { kit.ToolError } {
+    if flags.pond {
+        craft_add(mut recipes, "fish_feed", move craft_loose(3u64, [craft_qualify("wheat_seeds"), craft_qualify("dried_kelp")]), "", blocked, stations, flags)?
+    }
+}
+
+priv fn craft_all_late(mut recipes: std.OrderedMap<str, CraftRec>, products: Set<str>, blocked: Set<str>, stations: Set<str>, flags: CraftFlags) fails { kit.ToolError } {
+    for late in craft_late_chains() {
+        if products.contains(late.material) {
+            craft_add(mut recipes, late.block, move craft_shaped(late.count, late.pattern, late.key), late.suffix, blocked, stations, flags)?
+        }
+    }
+}
+
+priv fn craft_harvest_bill(name: str, produce: str) -> Vec<str> {
+    if name.ends_with("_sapling") {
+        [craft_qualify(produce), craft_qualify("#minecraft:saplings"), craft_qualify("bone_meal")]
+    } else if name.ends_with("_cutting") || name.ends_with("_runner") {
+        [craft_qualify(produce), craft_qualify("stick")]
+    } else if produce == "minecraft:sunflower" {
+        [craft_qualify(produce), craft_qualify("wheat_seeds")]
+    } else {
+        [craft_qualify(produce)]
+    }
+}
+
+priv fn craft_harvest_add(mut recipes: std.OrderedMap<str, CraftRec>, name: str, produce: str, blocked: Set<str>, stations: Set<str>, flags: CraftFlags) fails { kit.ToolError } {
+    if name.ends_with("_sapling") || name.ends_with("_cutting") || name.ends_with("_runner") {
+        let bill: Vec<str> = craft_harvest_bill(name, produce)
+        craft_add(mut recipes, name, move craft_loose(1u64, bill), "_from_harvest", blocked, stations, flags)?
+    } else {
+        let bill: Vec<str> = craft_harvest_bill(name, produce)
+        craft_add(mut recipes, name, move craft_loose(2u64, bill), "_from_harvest", blocked, stations, flags)?
+    }
+}
+
+priv fn craft_all_starters(mut recipes: std.OrderedMap<str, CraftRec>, crops: Vec<CropDef>, blocked: Set<str>, reserved: Set<str>, stations: Set<str>, flags: CraftFlags) -> Vec<CraftNurse> fails { kit.ToolError } {
+    let harvests: Set<str> = Set.new<str>()
+    for c in crops {
+        if c.produce != c.planting_item {
+            harvests.insert(c.produce.clone())
+        }
+    }
+    let nursery: Vec<CraftNurse> = []
+    for c in crops {
+        craft_starter_row(mut recipes, c, harvests, blocked, reserved, stations, flags, mut nursery)?
+    }
+    nursery
+}
+
+priv fn craft_starter_row(mut recipes: std.OrderedMap<str, CraftRec>, c: CropDef, harvests: Set<str>, blocked: Set<str>, reserved: Set<str>, stations: Set<str>, flags: CraftFlags, mut nursery: Vec<CraftNurse>) fails { kit.ToolError } {
+    let seed: str = c.planting_item.clone()
+    if !c.enabled || !seed.starts_with("techarium:") || blocked.contains(seed) || craft_is_builtin(seed) || reserved.contains(seed) {
+        return
+    }
+    let name: str = seed.split(":")[1].clone()
+    if craft_is_starter(name) {
+        craft_add(mut recipes, name, move craft_loose(2u64, craft_starter_bill(name)), "", blocked, stations, flags)?
+        let produce: str = c.produce.clone()
+        if seed == produce || produce == "minecraft:apple" {
+            return
+        }
+        craft_harvest_add(mut recipes, name, produce, blocked, stations, flags)?
+    } else if craft_nursery_ok(c.habit, c.produce) && !harvests.contains(seed) {
+        nursery.push(CraftNurse { name: name.clone(), habit: c.habit.clone() })
+        let produce: str = c.produce.clone()
+        if seed != produce && produce != "minecraft:apple" {
+            craft_harvest_add(mut recipes, name, produce, blocked, stations, flags)?
+        }
+    }
+}
+
+priv fn craft_all_nursery(mut recipes: std.OrderedMap<str, CraftRec>, nursery: Vec<CraftNurse>, blocked: Set<str>, stations: Set<str>, flags: CraftFlags) fails { kit.ToolError } {
+    let used: Set<str> = Set.new<str>()
+    for r in recipes.values() {
+        used.insert(craft_join(craft_sorted(craft_ingredients(r)), "\n"))
+    }
+    let ordered: Vec<str> = []
+    for n in nursery {
+        ordered.push(n.name.clone())
+    }
+    ordered.sort()
+    for nm in ordered {
+        craft_nursery_row(mut recipes, nm, nursery, mut used, blocked, stations, flags)?
+    }
+}
+
+priv fn craft_nursery_row(mut recipes: std.OrderedMap<str, CraftRec>, nm: str, nursery: Vec<CraftNurse>, mut used: Set<str>, blocked: Set<str>, stations: Set<str>, flags: CraftFlags) fails { kit.ToolError } {
+    let habit: str = ""
+    for n in nursery {
+        if n.name == nm {
+            habit = n.habit.clone()
+            break
+        }
+    }
+    for bill in craft_nursery_bills(habit) {
+        let key: str = craft_join(craft_sorted(bill), "\n")
+        if !used.contains(key) {
+            craft_add(mut recipes, nm, move craft_loose(2u64, bill), "", blocked, stations, flags)?
+            used.insert(key)
+            return
+        }
+    }
+    fail kit.tool_err("No distinct starter left for techarium:$nm. Supply a station recipe or declare external_inputs.")
+}
+
+pub fn craft_all(crops: Vec<CropDef>, products: Set<str>, external: Set<str>, rules: std.json.Value, reserved: Set<str>, stations: Set<str>, flags: CraftFlags) -> std.OrderedMap<str, CraftRec> fails { kit.ToolError } {
+    let blocked: Set<str> = craft_all_blocked(crops, products, external, rules)
+    let recipes: std.OrderedMap<str, CraftRec> = std.OrderedMap.new<str, CraftRec>()
+    craft_all_workshop(mut recipes, blocked, stations, flags)?
+    craft_all_pond(mut recipes, blocked, stations, flags)?
+    craft_all_late(mut recipes, products, blocked, stations, flags)?
+    let nursery: Vec<CraftNurse> = craft_all_starters(mut recipes, crops, blocked, reserved, stations, flags)?
+    craft_all_nursery(mut recipes, nursery, blocked, stations, flags)?
+    recipes
+}

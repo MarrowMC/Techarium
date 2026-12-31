@@ -1,0 +1,433 @@
+namespace proof
+
+// Real server snapshots and sequenced mod messages from a live visit.
+
+priv fn live_obs_blocks(mut live: Live, positions: Vec<Pos3>) -> Map<str, str> needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { kit.ToolError } {
+    let state: std.json.Value = live_state(mut live)?
+    let in_world: bool = jbool_field(state, "in_world")?
+    let rows: std.json.Value = match kit.json_obj_get(state, "blocks") {
+        .Some(v) => move v,
+        .None => fail kit.tool_err("No world probes in /state. Supply coordinates to game(probes=...)."),
+    }
+    if !in_world {
+        fail kit.tool_err("No world probes in /state. Supply coordinates to game(probes=...).")
+    }
+    let want: Map<str, bool> = Map.new<str, bool>()
+    let i: u64 = 0u64
+    while i < positions.len() {
+        want.insert(pos_key(positions[i]), true)
+        i += 1u64
+    }
+    let found: Map<str, str> = Map.new<str, str>()
+    let n: u64 = jlist_len(rows)
+    let r: u64 = 0u64
+    while r < n {
+        let row: std.json.Value = jlist_at(rows, r)?
+        let dim: i64 = ji64_field(row, "dim")?
+        if dim != 0i64 {
+            r += 1u64
+            continue
+        }
+        let pos_val: std.json.Value = jfield(row, "pos")?
+        let px: i64 = match kit.json_as_i64(jlist_at(pos_val, 0u64)?) {
+            .Some(v) => v,
+            .None => fail kit.tool_err("Ambiguous or incomplete block probe"),
+        }
+        let py: i64 = match kit.json_as_i64(jlist_at(pos_val, 1u64)?) {
+            .Some(v) => v,
+            .None => fail kit.tool_err("Ambiguous or incomplete block probe"),
+        }
+        let pz: i64 = match kit.json_as_i64(jlist_at(pos_val, 2u64)?) {
+            .Some(v) => v,
+            .None => fail kit.tool_err("Ambiguous or incomplete block probe"),
+        }
+        let key: str = "$px,$py,$pz"
+        if !want.contains(key) {
+            r += 1u64
+            continue
+        }
+        if found.contains(key) {
+            fail kit.tool_err("Ambiguous or incomplete block at ($px, $py, $pz)")
+        }
+        let block: str = match kit.json_as_str(match kit.json_obj_get(row, "block") {
+            .Some(v) => move v,
+            .None => fail kit.tool_err("Ambiguous or incomplete block at ($px, $py, $pz)"),
+        }) {
+            .Some(b) => b.clone(),
+            .None => fail kit.tool_err("Ambiguous or incomplete block at ($px, $py, $pz)"),
+        }
+        if block.len() == 0u64 {
+            fail kit.tool_err("Ambiguous or incomplete block at ($px, $py, $pz)")
+        }
+        found.insert(key, block)
+        r += 1u64
+    }
+    let missing: Vec<str> = Vec.new<str>()
+    i = 0u64
+    while i < positions.len() {
+        let key: str = pos_key(positions[i])
+        if !found.contains(key) {
+            missing.push(key)
+        }
+        i += 1u64
+    }
+    if missing.len() > 0u64 {
+        let comma: str = ", "
+        fail kit.tool_err("Missing or unloaded overworld probes: ${std.text.join(missing, comma)}")
+    }
+    let o: std.json.ObjectBuilder = obj_new()
+    o.push("frame", kit.json_i64(ji64_field(state, "frame")?))
+    live_record(mut live, o.finish())?
+    found
+}
+
+priv fn live_obs_block(mut live: Live, x: i64, y: i64, z: i64) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { kit.ToolError } {
+    let one: Vec<Pos3> = Vec.new<Pos3>()
+    one.push(pos_of(x, y, z))
+    let got: Map<str, str> = live_obs_blocks(mut live, one)?
+    match got.lookup(pos_key(pos_of(x, y, z))) {
+        .Some(b) => b.clone(),
+        .None => fail kit.tool_err("Missing block at ($x, $y, $z)"),
+    }
+}
+
+priv fn live_obs_inventory(mut live: Live) -> Map<str, i64> needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { kit.ToolError } {
+    let state: std.json.Value = live_state(mut live)?
+    let in_world: bool = jbool_field(state, "in_world")?
+    let server: std.json.Value = match kit.json_obj_get(state, "server") {
+        .Some(v) => move v,
+        .None => fail kit.tool_err("Server player inventory is unavailable"),
+    }
+    let player: std.json.Value = match kit.json_obj_get(server, "player") {
+        .Some(v) => move v,
+        .None => fail kit.tool_err("Server player inventory is unavailable"),
+    }
+    let stacks: std.json.Value = match kit.json_obj_get(player, "inventory") {
+        .Some(v) => move v,
+        .None => fail kit.tool_err("Server player inventory is unavailable"),
+    }
+    if !in_world {
+        fail kit.tool_err("Server player inventory is unavailable")
+    }
+    let seen: Map<i64, bool> = Map.new<i64, bool>()
+    let totals: Map<str, i64> = Map.new<str, i64>()
+    let n: u64 = jlist_len(stacks)
+    let i: u64 = 0u64
+    while i < n {
+        let stack: std.json.Value = jlist_at(stacks, i)?
+        let slot: i64 = ji64_field(stack, "slot")?
+        let item: str = jstr_field(stack, "id")?
+        let count: i64 = ji64_field(stack, "count")?
+        if seen.contains(slot) || item.len() == 0u64 || count <= 0i64 {
+            fail kit.tool_err("Invalid server inventory entry at slot $slot")
+        }
+        seen.insert(slot, true)
+        let prev: i64 = match totals.lookup(item) {
+            .Some(v) => v,
+            .None => 0i64,
+        }
+        totals.insert(item, prev + count)
+        i += 1u64
+    }
+    let o: std.json.ObjectBuilder = obj_new()
+    o.push("frame", kit.json_i64(ji64_field(state, "frame")?))
+    live_record(mut live, o.finish())?
+    totals
+}
+
+priv fn live_obs_count(mut live: Live, item: str) -> i64 needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { kit.ToolError } {
+    let totals: Map<str, i64> = live_obs_inventory(mut live)?
+    match totals.lookup(item) {
+        .Some(n) => n,
+        .None => 0i64,
+    }
+}
+
+priv fn live_obs_mark(mut live: Live) -> u64 needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { kit.ToolError } {
+    let page: std.json.Value = live_logs(mut live, 18446744073709551615u64)?
+    match kit.json_as_i64(jfield(page, "next_seq")?) {
+        .Some(n) => n.to_u64(),
+        .None => fail kit.tool_err("logs is missing its sequence"),
+    }
+}
+
+priv fn live_obs_receipt(mut live: Live, cursor: u64, text: str, timeout_s: u64) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { kit.ToolError } {
+    if text.len() == 0u64 || cursor < 1u64 {
+        fail kit.tool_err("A log cursor and non-empty message fragment are required")
+    }
+    let deadline: u64 = poll_deadline(timeout_s)
+    live_until_begin(mut live, timeout_s)
+    let cur: u64 = cursor
+    let result: str = loop {
+        let page: std.json.Value = live_logs(mut live, cur)?
+        let entries: std.json.Value = jfield(page, "entries")?
+        let n: u64 = jlist_len(entries)
+        let i: u64 = 0u64
+        let hit: str = ""
+        while i < n {
+            let entry: std.json.Value = jlist_at(entries, i)?
+            let seq: i64 = ji64_field(entry, "seq")?
+            if seq.to_u64() != cur {
+                live_until_end(mut live)
+                fail kit.tool_err("Marrow log ring skipped sequence $cur")
+            }
+            cur += 1u64
+            let message: str = jstr_field(entry, "msg")?
+            if std.text.contains(message, "Techarium player ") && std.text.contains(message, " · ") && std.text.contains(message, text) {
+                let o: std.json.ObjectBuilder = obj_new()
+                o.push("seq", kit.json_i64(seq))
+                let mod_id: str = match kit.json_as_str(match kit.json_obj_get(entry, "mod_id") {
+                    .Some(v) => move v,
+                    .None => kit.json_str(""),
+                }) {
+                    .Some(s) => s.clone(),
+                    .None => "",
+                }
+                o.push("mod", kit.json_str(mod_id))
+                o.push("message", kit.json_str(message))
+                live_record(mut live, o.finish())?
+                hit = message
+                break
+            }
+            i += 1u64
+        }
+        if hit.len() > 0u64 {
+            break hit
+        }
+        let next: i64 = ji64_field(page, "next_seq")?
+        if next.to_u64() != cur {
+            live_until_end(mut live)
+            fail kit.tool_err("Marrow log cursor changed without contiguous entries")
+        }
+        if poll_expired(deadline) {
+            break ""
+        }
+        poll_tick()
+    }
+    live_until_end(mut live)
+    if result.len() == 0u64 {
+        fail kit.tool_err("Log message containing $text from sequence $cursor: timed out")
+    }
+    result
+}
+
+priv fn live_photo(mut live: Live, name: str, x: f64, y: f64, z: f64, yaw: f64, pitch: f64) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { kit.ToolError } {
+    live_teleport(mut live, x, y, z, yaw, pitch)?
+    live_wait_ticks(mut live, 5i64)?
+    live_wait_frames(mut live, 12i64)?
+    live_shot(mut live, name)?
+}
+
+priv fn visit_command(mut live: Live, args: str, expected: Option<str>) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { kit.ToolError } {
+    let refused_a: str = "Wait for the last field change to finish."
+    let refused_b: str = "Finishing the last edit. Check /techarium status."
+    let attempt: i64 = 0i64
+    while attempt < 4i64 {
+        let cursor: u64 = live_obs_mark(mut live)?
+        live_cmd(mut live, "execute as @p at @s run techarium $args")?
+        let message: str = live_obs_receipt(mut live, cursor, "Techarium player ", 10u64)?
+        if !std.text.ends_with(message, refused_a) && !std.text.ends_with(message, refused_b) {
+            match expected {
+                .Some(want) => {
+                    if !std.text.contains(message, want) {
+                        fail kit.tool_err("$args expected $want, got $message")
+                    }
+                },
+                .None => {},
+            }
+            kit.print_line(message)
+            return message
+        }
+        let o: std.json.ObjectBuilder = obj_new()
+        o.push("declined", kit.json_str(args))
+        o.push("response", kit.json_str(message))
+        live_record(mut live, o.finish())?
+        live_wait_ticks(mut live, 4i64 + 2i64 * attempt)?
+        attempt += 1i64
+    }
+    fail kit.tool_err("$args still blocked by an unfinished field edit")
+}
+
+
+priv fn run_note(mut visit: Visit, phase: str, result: Result<str, kit.ToolError>) -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { kit.ToolError } {
+    match result {
+        .Ok { value } => {
+            visit_note_ok(mut visit, phase, value)?
+            true
+        },
+        .Err { error } => {
+            visit_note_err(mut visit, phase, error.message)?
+            false
+        },
+    }
+}
+
+priv fn run_note_harvest(mut visit: Visit, phase: str, result: Result<HarvestInfo, kit.ToolError>) -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { kit.ToolError } {
+    match result {
+        .Ok { value } => {
+            visit_note_ok(mut visit, phase, value.evidence)?
+            true
+        },
+        .Err { error } => {
+            visit_note_err(mut visit, phase, error.message)?
+            false
+        },
+    }
+}
+
+
+priv fn run_tree_line(mut live: Live, key: str, timeout_s: u64, reason: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { kit.ToolError } {
+    let deadline: u64 = poll_deadline(timeout_s)
+    loop {
+        let tree: Map<str, str> = live_tree(mut live)?
+        match tree.lookup(key) {
+            .Some(line) => {
+                if line.len() > 0u64 {
+                    break line.clone()
+                }
+            },
+            .None => {},
+        }
+        if poll_expired(deadline) {
+            fail kit.tool_err("$reason: timed out")
+        }
+        poll_tick()
+    }
+}
+
+priv fn run_worker_line(mut live: Live, first_row: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { kit.ToolError } {
+    let deadline: u64 = poll_deadline(8u64)
+    loop {
+        let tree: Map<str, str> = live_tree(mut live)?
+        match tree.lookup("desk.line.0") {
+            .Some(label) => {
+                if label != first_row {
+                    break label.clone()
+                }
+            },
+            .None => {},
+        }
+        if poll_expired(deadline) {
+            fail kit.tool_err("Farmer tab populated: timed out")
+        }
+        poll_tick()
+    }
+}
+
+priv fn run_recipes(mut live: Live, worker: str) -> Map<str, str> needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { kit.ToolError } {
+    let deadline: u64 = poll_deadline(8u64)
+    loop {
+        let tree: Map<str, str> = live_tree(mut live)?
+        match tree.lookup("desk.line.0") {
+            .Some(line) => {
+                if line != worker {
+                    break tree
+                }
+            },
+            .None => {},
+        }
+        if poll_expired(deadline) {
+            fail kit.tool_err("Kitchen tab populated: timed out")
+        }
+        poll_tick()
+    }
+}
+
+
+priv fn wait_block_eq(mut live: Live, x: i64, y: i64, z: i64, want: str, timeout_s: u64, reason: str) needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { kit.ToolError } {
+    let deadline: u64 = poll_deadline(timeout_s)
+    loop {
+        if live_obs_block(mut live, x, y, z)? == want {
+            break
+        }
+        if poll_expired(deadline) {
+            fail kit.tool_err("$reason: timed out")
+        }
+        poll_tick()
+    }
+}
+
+priv fn wait_count_eq(mut live: Live, item: str, want: i64, timeout_s: u64, reason: str) needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { kit.ToolError } {
+    let deadline: u64 = poll_deadline(timeout_s)
+    loop {
+        if live_obs_count(mut live, item)? == want {
+            break
+        }
+        if poll_expired(deadline) {
+            fail kit.tool_err("$reason: timed out")
+        }
+        poll_tick()
+    }
+}
+
+priv fn wait_screen(mut live: Live, want_open: bool, timeout_s: u64, reason: str) needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { kit.ToolError } {
+    let deadline: u64 = poll_deadline(timeout_s)
+    loop {
+        if live_screen_open(mut live)? == want_open {
+            break
+        }
+        if poll_expired(deadline) {
+            fail kit.tool_err("$reason: timed out")
+        }
+        poll_tick()
+    }
+}
+
+
+priv fn mkt_count(inv: Map<str, i64>, item: str) -> i64 {
+    match inv.lookup(item) {
+        .Some(n) => n,
+        .None => 0i64,
+    }
+}
+
+priv fn mkt_inv_matches(actual: Map<str, i64>, base: Map<str, i64>, spent: str, count: i64, received: Option<str>) -> bool {
+    let keys: Vec<str> = std.Map.keys<str, i64>(actual)
+    let i: u64 = 0u64
+    while i < keys.len() {
+        let got: i64 = mkt_count(actual, keys[i])
+        let want: i64 = mkt_want(base, keys[i], spent, count, received)
+        if got != want {
+            return false
+        }
+        i += 1u64
+    }
+    let bkeys: Vec<str> = std.Map.keys<str, i64>(base)
+    let j: u64 = 0u64
+    while j < bkeys.len() {
+        if !actual.contains(bkeys[j]) && mkt_want(base, bkeys[j], spent, count, received) != 0i64 {
+            return false
+        }
+        j += 1u64
+    }
+    true
+}
+
+priv fn mkt_want(base: Map<str, i64>, item: str, spent: str, count: i64, received: Option<str>) -> i64 {
+    let v: i64 = mkt_count(base, item)
+    if item == spent {
+        v -= count
+    }
+    match received {
+        .Some(got) => {
+            if item == got {
+                v += 2i64
+            }
+        },
+        .None => {},
+    }
+    v
+}
+
+priv fn mkt_inv_text(inv: Map<str, i64>) -> str {
+    let keys: Vec<str> = std.Map.keys<str, i64>(inv)
+    keys.sort_by(|a: str, b: str| -> Ordering { std.text.cmp(a, b) })
+    let parts: Vec<str> = Vec.new<str>()
+    let i: u64 = 0u64
+    while i < keys.len() {
+        parts.push("${keys[i]}=${mkt_count(inv, keys[i])}")
+        i += 1u64
+    }
+    std.text.join(parts, ", ")
+}
+

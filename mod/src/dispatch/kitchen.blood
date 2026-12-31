@@ -1,0 +1,86 @@
+namespace techarium
+
+priv fn require_station(field: farm.Field, station: str) -> Result<(), str> {
+    if !field.stations.contains(station) { return .Err("Build the $station inside this plot.") }
+    .Ok(())
+}
+
+priv fn place_or_cook(mut g: farm.Garden, field: farm.Field, book: farm.Almanac, args: [str]) -> Result<str, str> {
+    let immediate = args[0] == "cook"
+    if args.len() < 2 || args.len() > 4 || (immediate && args.len() > 3) {
+        if immediate { return .Err("Use /techarium cook <recipe> [batches].") }
+        return .Err("Use /techarium order <recipe> [batches] [interval].")
+    }
+    let i = recipe_slot(book.recipes, args[1])?
+    let recipe: view farm.Recipe = book.recipes.recipes[i]
+    if !book.rules.permits_recipe(recipe) { return .Err("This pack disables that recipe.") }
+    require_station(field, recipe.station)?
+    let n = if args.len() >= 3 { command_number(args[2], "batch count")? } else { 1u64 }
+    if n > std.u32.MAX.to_u64() { return .Err("The batch count is too large.") }
+    if immediate {
+        farm.cook_connected(mut g.kitchen, mut g.pantry, mut g.output, book.recipes, recipe.station, recipe.id, n.to_u32())?
+        let units = if n == 1 { "batch" } else { "batches" }
+        return .Ok("Prepared $n $units of ${recipe.name}. Collect the output at the counter.")
+    }
+    let interval = if args.len() == 4 { command_number(args[3], "interval", true)? } else { 0u64 }
+    let id = farm.place_order(mut g.kitchen, book.recipes, recipe.id, n.to_u32(), g.tick, interval)?
+    let schedule = if interval > 0 { " every $interval active ticks" } else { "" }
+    .Ok("Order #$id · ${recipe.name} × $n$schedule at the ${recipe.station}.")
+}
+
+priv fn hold_order(mut g: farm.Garden, field: farm.Field, book: farm.Almanac, args: [str]) -> Result<str, str> {
+    if args.len() != 2 { return .Err("Use /techarium reserve <order ID>.") }
+    let id = command_number(args[1], "order ID")?
+    for order in g.kitchen.orders {
+        if order.id == id {
+            if !book.rules.permits_recipe(order.recipe) { return .Err("This pack disables that recipe.") }
+            require_station(field, order.recipe.station)?
+            break
+        }
+    }
+    farm.reserve_order(mut g.kitchen, mut g.pantry, book.recipes, id)?
+    .Ok("Reserved the next batch for order #$id.")
+}
+
+priv fn make_graft(mut g: farm.Garden, field: farm.Field, book: farm.Almanac, args: [str]) -> Result<str, str> {
+    if args.len() != 3 { return .Err("Use /techarium graft <root crop> <donor crop>.") }
+    if !book.rules.allow_estate { return .Err("The nursery is disabled in this pack.") }
+    let root = command_crop(book, args[1])?
+    let donor = command_crop(book, args[2])?
+    let crop: view farm.Crop = book.crops.crops[root]
+    let estate = g.estate.clone()
+    estate.rules = book.rules.estate
+    farm.graft(mut estate, mut g.pantry, field.terrain.inputs, crop, book.crops.crops[donor], g.tick)?
+    g.estate = move estate
+    .Ok("Your ${crop.name} graft is paid for. Use a Farm Wrench on a suitable bed to plant it.")
+}
+
+/// Read-only inspection and recovery remain available if a pack disables
+/// production. All actual ingredient movement goes through the farm package.
+pub fn dispatch_kitchen(mut g: farm.Garden, field: farm.Field, book: farm.Almanac, args: [str]) -> Result<str, str> {
+    if args.is_empty() { return .Err("Choose a kitchen or nursery command.") }
+    let command = args[0]
+    if command == "orders" { return order_report(g, args) }
+    if command == "stock" { return stock_report(g, args) }
+    if command == "recipe" { return recipe_report(g, field, book, args) }
+    if command == "cancel" {
+        if args.len() != 2 { return .Err("Use /techarium cancel <order ID>.") }
+        let id = command_number(args[1], "order ID")?
+        farm.cancel_order(mut g.kitchen, mut g.recovery, id, g.tick)?
+        return .Ok("Cancelled order #$id. Any returned goods are at the gate.")
+    }
+    if field.crates.is_empty() || g.pantry.locked { return .Err("Place and unlock a pantry crate.") }
+    if command == "reclaim" {
+        if args.len() != 1 { return .Err("Use /techarium reclaim.") }
+        farm.reclaim_graft(mut g.estate, mut g.pantry)?
+        return .Ok("Returned the root planting item to the pantry.")
+    }
+    if !field.issue.is_empty() { return .Err(field.issue.clone()) }
+    if command == "graft" { return make_graft(mut g, field, book, args) }
+    if !book.rules.allow_kitchen { return .Err("The kitchen is disabled in this pack.") }
+    match command {
+        "order" | "cook" => place_or_cook(mut g, field, book, args),
+        "reserve" => hold_order(mut g, field, book, args),
+        _ => .Err("Unknown kitchen command."),
+    }
+}

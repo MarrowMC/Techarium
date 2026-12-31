@@ -1,0 +1,291 @@
+namespace farmer_art
+
+// Canonical Option A (Linen & Copper) pixel-art kit. Sun-bleached
+// cream-linen enamel shell, hammered copper hardware, forest-emerald
+// gardener's apron, dark-slate visor with seafoam eyes, woven straw hat,
+// honey-oak harvest crate.
+
+priv fn pal_shell(mut m: Map<u8, kit.Rgba>) {
+    m.insert('0', kit.hex_rgba("#7c7262"))
+    m.insert('1', kit.hex_rgba("#a2957f"))
+    m.insert('2', kit.hex_rgba("#beb198"))
+    m.insert('3', kit.hex_rgba("#d5c8ad"))
+    m.insert('4', kit.hex_rgba("#e4dac1"))
+    m.insert('r', kit.hex_rgba("#8e826e"))
+}
+
+priv fn pal_apron(mut m: Map<u8, kit.Rgba>) {
+    m.insert('a', kit.hex_rgba("#234a36"))
+    m.insert('A', kit.hex_rgba("#346848"))
+    m.insert('b', kit.hex_rgba("#498256"))
+    m.insert('l', kit.hex_rgba("#4e2e1a"))
+    m.insert('L', kit.hex_rgba("#7c4c28"))
+    m.insert('g', kit.hex_rgba("#e6b45e"))
+    m.insert('G', kit.hex_rgba("#aa7430"))
+    m.insert('s', kit.hex_rgba("#5a8e32"))
+    m.insert('S', kit.hex_rgba("#8ec046"))
+    m.insert('c', kit.hex_rgba("#d28354"))
+}
+
+priv fn pal_eye(mut m: Map<u8, kit.Rgba>) {
+    m.insert('v', kit.hex_rgba("#18191f"))
+    m.insert('V', kit.hex_rgba("#262831"))
+    m.insert('w', kit.hex_rgba("#3c404a"))
+    m.insert('e', kit.hex_rgba("#72e0b6"))
+    m.insert('E', kit.hex_rgba("#dcfff0"))
+    m.insert('c', kit.hex_rgba("#d88456"))
+}
+
+priv fn pal_copper(mut m: Map<u8, kit.Rgba>) {
+    m.insert('0', kit.hex_rgba("#552924"))
+    m.insert('1', kit.hex_rgba("#7f3f2d"))
+    m.insert('2', kit.hex_rgba("#aa593a"))
+    m.insert('3', kit.hex_rgba("#cc744c"))
+    m.insert('4', kit.hex_rgba("#e19264"))
+    m.insert('5', kit.hex_rgba("#f0c682"))
+    m.insert('p', kit.hex_rgba("#599e85"))
+}
+
+priv fn pal_iron(mut m: Map<u8, kit.Rgba>) {
+    m.insert('0', kit.hex_rgba("#1b1a1f"))
+    m.insert('1', kit.hex_rgba("#2c2d33"))
+    m.insert('2', kit.hex_rgba("#414248"))
+    m.insert('3', kit.hex_rgba("#595b61"))
+    m.insert('4', kit.hex_rgba("#75767a"))
+    m.insert('b', kit.hex_rgba("#c89248"))
+}
+
+priv fn pal_oak(mut m: Map<u8, kit.Rgba>) {
+    m.insert('0', kit.hex_rgba("#3a2418"))
+    m.insert('1', kit.hex_rgba("#543721"))
+    m.insert('2', kit.hex_rgba("#6f4c2a"))
+    m.insert('3', kit.hex_rgba("#886236"))
+    m.insert('4', kit.hex_rgba("#a17a45"))
+    m.insert('5', kit.hex_rgba("#b89056"))
+    m.insert('6', kit.hex_rgba("#cca668"))
+    m.insert('p', kit.hex_rgba("#3e3b3a"))
+}
+
+priv fn pal_straw(mut m: Map<u8, kit.Rgba>) {
+    m.insert('0', kit.hex_rgba("#784e21"))
+    m.insert('1', kit.hex_rgba("#9e6e2b"))
+    m.insert('2', kit.hex_rgba("#c4933a"))
+    m.insert('3', kit.hex_rgba("#ddb652"))
+    m.insert('4', kit.hex_rgba("#ebd074"))
+}
+
+priv fn body_pal() -> Map<u8, kit.Rgba> {
+    let m = Map.new()
+    pal_shell(mut m)
+    pal_apron(mut m)
+    m.insert('k', kit.hex_rgba("#aa593a"))
+    m.insert('K', kit.hex_rgba("#e19264"))
+    m
+}
+
+priv fn head_pal() -> Map<u8, kit.Rgba> {
+    let m = Map.new()
+    pal_shell(mut m)
+    pal_eye(mut m)
+    m.insert('k', kit.hex_rgba("#aa593a"))
+    m.insert('K', kit.hex_rgba("#e19264"))
+    m
+}
+
+priv fn wheel_pal() -> Map<u8, kit.Rgba> {
+    let m = Map.new()
+    pal_iron(mut m)
+    m.insert('.', kit.hex_rgba("#1b1a1f"))
+    m.insert('b', kit.hex_rgba("#cc744c"))
+    m.insert('4', kit.hex_rgba("#f0c682"))
+    m
+}
+
+priv fn tex_body_front() -> kit.Image {
+    kit.grid_image("4333333332\n32L2222L21\n32gAbbAg21\n32ASssSA21\n32AAssAA21\n32AAccAA21\n32aAAAAa21\n21aAAAAa10\n10kKKKKk00", body_pal())
+}
+
+priv fn tex_body_side() -> kit.Image {
+    kit.grid_image("433333332\n322222221\n32kKKk221\n32K00K221\n32kKKk221\n320000021\n321111121\n212222210\n100000000", body_pal())
+}
+
+priv fn tex_body_top() -> kit.Image {
+    kit.grid_image("4444444443\n43L3333L32\n43L3223L32\n43L2112L32\n43L2112L32\n43L3223L32\n43L3333L32\n32L2222L21\n2111111110", body_pal())
+}
+
+priv fn tex_head_front() -> kit.Image {
+    kit.grid_image("4333333332\n3vvvvvvvv1\n3vVEEVEEv1\n3vVeeVeev1\n3vcVVVVcv1\n2111111110", head_pal())
+}
+
+priv fn tex_head_side() -> kit.Image {
+    kit.grid_image("433333332\n322222221\n32kKKk021\n32kKKk021\n212222110\n100000000", head_pal())
+}
+
+priv fn tex_head_back() -> kit.Image {
+    kit.grid_image("3333333332\n2211111121\n21kKKKKk11\n21v2v2v211\n2111111110\n1000000000", head_pal())
+}
+
+priv fn tex_copper() -> kit.Image {
+    let m = Map.new()
+    pal_copper(mut m)
+    kit.grid_image("454321\n543321\n433210\n332210\n221p00\n110000", m)
+}
+
+priv fn tex_straw_top() -> kit.Image {
+    let m = Map.new()
+    pal_straw(mut m)
+    kit.grid_image("343234323432\n232123212321\n343243233432\n121023121210\n343234323432\n232123212321\n343243233432\n121023121210\n343234323432\n232123212321\n343243233432\n121012101210", m)
+}
+
+priv fn tex_straw_band() -> kit.Image {
+    let m = Map.new()
+    m.insert('0', kit.hex_rgba("#234a36"))
+    m.insert('1', kit.hex_rgba("#346848"))
+    m.insert('2', kit.hex_rgba("#4a8456"))
+    m.insert('3', kit.hex_rgba("#d6a452"))
+    kit.grid_image("222222222222\n111331111111\n000000000000", m)
+}
+
+priv fn tex_sprout() -> kit.Image {
+    let m = Map.new()
+    m.insert('0', kit.hex_rgba("#273f20"))
+    m.insert('1', kit.hex_rgba("#3d6228"))
+    m.insert('2', kit.hex_rgba("#57802e"))
+    m.insert('3', kit.hex_rgba("#739d34"))
+    m.insert('4', kit.hex_rgba("#92b941"))
+    kit.grid_image("2343\n1232\n0121\n0010", m)
+}
+
+priv fn tex_crate_back() -> kit.Image {
+    let m = Map.new()
+    pal_oak(mut m)
+    kit.grid_image("666666665\n5p55555p4\n540000034\n541343134\n540000034\n541343134\n540000034\n4p44444p3\n333333332", m)
+}
+
+priv fn tex_crate_side() -> kit.Image {
+    let m = Map.new()
+    pal_oak(mut m)
+    kit.grid_image("66665\n5p5p4\n50004\n51314\n50004\n51314\n50004\n4p4p3\n33332", m)
+}
+
+priv fn tex_cargo_top() -> kit.Image {
+    let m = Map.new()
+    m.insert('0', kit.hex_rgba("#233c1e"))
+    m.insert('g', kit.hex_rgba("#4a7d30"))
+    m.insert('G', kit.hex_rgba("#7bb03c"))
+    m.insert('d', kit.hex_rgba("#6d1022"))
+    m.insert('r', kit.hex_rgba("#cf2c2a"))
+    m.insert('R', kit.hex_rgba("#f07c62"))
+    m.insert('o', kit.hex_rgba("#8c5c24"))
+    m.insert('p', kit.hex_rgba("#c6923c"))
+    m.insert('P', kit.hex_rgba("#e8c468"))
+    kit.grid_image("gGrRrGgpPo\nGrRdrgPpPo\nggrdgGGppo\nopPGgGrRrg\npPPgggrdrG\noopGgGggdg", m)
+}
+
+priv fn tex_iron_frame() -> kit.Image {
+    let m = Map.new()
+    pal_iron(mut m)
+    kit.grid_image("43333321\n32222210\n32b22b10\n21111110\n10000000", m)
+}
+
+priv fn tex_tread_pad() -> kit.Image {
+    let m = Map.new()
+    pal_iron(mut m)
+    kit.grid_image("32223\n10001\n21112", m)
+}
+
+priv fn tex_wheel() -> kit.Image {
+    kit.grid_image(".1221.\n123321\n23b432\n234b32\n123321\n.1221.", wheel_pal())
+}
+
+priv fn tex_brass_piston() -> kit.Image {
+    let m = Map.new()
+    m.insert('0', kit.hex_rgba("#6e461d"))
+    m.insert('1', kit.hex_rgba("#9d6b2b"))
+    m.insert('2', kit.hex_rgba("#c6923e"))
+    m.insert('3', kit.hex_rgba("#dfba5c"))
+    m.insert('4', kit.hex_rgba("#f0d686"))
+    kit.grid_image("4321\n4321\n3210\n4321", m)
+}
+
+priv fn tex_lamp_front() -> kit.Image {
+    let m = Map.new()
+    m.insert('1', kit.hex_rgba("#d4882a"))
+    m.insert('2', kit.hex_rgba("#f6ca5c"))
+    m.insert('3', kit.hex_rgba("#fff4be"))
+    kit.grid_image("1221\n2332\n1221", m)
+}
+
+priv fn tex_lamp_rear() -> kit.Image {
+    let m = Map.new()
+    m.insert('1', kit.hex_rgba("#6e1420"))
+    m.insert('2', kit.hex_rgba("#b82428"))
+    m.insert('3', kit.hex_rgba("#e85442"))
+    kit.grid_image("121\n232\n121", m)
+}
+
+priv fn tex_hoe_wood() -> kit.Image {
+    let m = Map.new()
+    pal_oak(mut m)
+    kit.grid_image("4543\n3432\n4543\n3432", m)
+}
+
+priv fn tex_hoe_steel() -> kit.Image {
+    let m = Map.new()
+    m.insert('0', kit.hex_rgba("#3b3e46"))
+    m.insert('1', kit.hex_rgba("#646972"))
+    m.insert('2', kit.hex_rgba("#9297a0"))
+    m.insert('3', kit.hex_rgba("#bfc4cc"))
+    m.insert('4', kit.hex_rgba("#e0e3e8"))
+    kit.grid_image("4432\n3321\n2210\n1100", m)
+}
+
+priv fn tex_eye_lens() -> kit.Image {
+    let m = Map.new()
+    m.insert('e', kit.hex_rgba("#72e0b6"))
+    m.insert('E', kit.hex_rgba("#dcfff0"))
+    kit.grid_image("eEEe\neeee", m)
+}
+
+priv fn tex_leather() -> kit.Image {
+    let m = Map.new()
+    m.insert('l', kit.hex_rgba("#4e2e1a"))
+    m.insert('L', kit.hex_rgba("#7c4c28"))
+    kit.grid_image("lLlL\nLlLl\nlLlL\nLlLl", m)
+}
+
+priv fn tex_brass() -> kit.Image {
+    let m = Map.new()
+    m.insert('g', kit.hex_rgba("#e6b45e"))
+    m.insert('G', kit.hex_rgba("#aa7430"))
+    kit.grid_image("gG\nGg", m)
+}
+
+pub fn build_farmer_textures() -> Map<str, kit.Image> {
+    let t = Map.new()
+    t.insert("body_front", tex_body_front())
+    t.insert("body_side", tex_body_side())
+    t.insert("body_top", tex_body_top())
+    t.insert("head_front", tex_head_front())
+    t.insert("head_side", tex_head_side())
+    t.insert("head_back", tex_head_back())
+    t.insert("copper", tex_copper())
+    t.insert("straw_top", tex_straw_top())
+    t.insert("straw_band", tex_straw_band())
+    t.insert("sprout", tex_sprout())
+    t.insert("crate_back", tex_crate_back())
+    t.insert("crate_side", tex_crate_side())
+    t.insert("cargo_top", tex_cargo_top())
+    t.insert("iron_frame", tex_iron_frame())
+    t.insert("tread_pad", tex_tread_pad())
+    t.insert("wheel", tex_wheel())
+    t.insert("brass_piston", tex_brass_piston())
+    t.insert("lamp_front", tex_lamp_front())
+    t.insert("lamp_rear", tex_lamp_rear())
+    t.insert("hoe_wood", tex_hoe_wood())
+    t.insert("hoe_steel", tex_hoe_steel())
+    t.insert("eye_lens", tex_eye_lens())
+    t.insert("leather", tex_leather())
+    t.insert("brass", tex_brass())
+    t
+}

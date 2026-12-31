@@ -1,0 +1,59 @@
+namespace kit
+
+// Tool errors, console output, and SHA-256 helpers for Techarium native tooling.
+
+pub struct ToolError {
+    pub message: str
+}
+
+pub fn tool_err(message: str) -> ToolError {
+    ToolError { message: message.clone() }
+}
+
+pub fn io_err(context: str, err: std.sys.IoError) -> ToolError {
+    let msg: str = context.clone()
+    msg.push(": ")
+    msg.push(std.sys.IoKind.message(err.kind))
+    if err.path.len() > 0u64 {
+        msg.push(" (")
+        msg.push(err.path)
+        msg.push(")")
+    }
+    ToolError { message: msg }
+}
+
+pub fn print_line(line: str) needs { std.sys.Stdio } {
+    let s: str = line.clone()
+    s.push("\n")
+    try {
+        std.sys.Stdio.write_out(std.bytes.of_str(s))?
+    } catch {
+        e => std.sys.Stdio.eprintln("print_line failed: $e")
+    }
+}
+
+pub fn eprint_line(line: str) needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln(line)
+}
+
+priv fn hex_encode(bytes: [u8]) -> str {
+    let v: Vec<u8> = Vec.with_capacity<u8>(bytes.len())
+    for b in bytes {
+        v.push(b)
+    }
+    std.text.to_hex(v)
+}
+
+pub fn sha256_hex(bytes: [u8]) -> str {
+    let digest: [u8; 32] = std.crypto.sha256(bytes)
+    let v: Vec<u8> = Vec.with_capacity<u8>(32u64)
+    for i in 0..32u64 {
+        v.push(digest[i])
+    }
+    hex_encode(v.view_of())
+}
+
+pub fn sha256_file(path: str) -> str needs { std.sys.Fs } fails { ToolError } {
+    let bytes: Vec<u8> = read_bytes(path)?
+    sha256_hex(bytes.view_of())
+}

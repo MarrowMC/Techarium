@@ -1,0 +1,43 @@
+namespace pack
+
+// Boundary contracts for crop harvest-tool/habit compatibility, ordered
+// temperature/humidity ranges, and manual vs automated charge unlocks.
+
+test "harvest tools stay compatible with their habit" {
+    // A lifted root must dig; any other tool leaves the bed unharvestable.
+    assert !pack_test_ok("{\"id\":\"t:carrot\",\"habit\":\"root\",\"planting_item\":\"minecraft:carrot\",\"produce\":\"minecraft:carrot\",\"harvest_tool\":\"pick\"}")
+    assert !pack_test_ok("{\"id\":\"t:carrot\",\"habit\":\"root\",\"planting_item\":\"minecraft:carrot\",\"produce\":\"minecraft:carrot\",\"harvest_tool\":\"reap\"}")
+    // A standing field must never dig; digging is the root-only tool.
+    assert !pack_test_ok("{\"id\":\"t:wheat\",\"habit\":\"field\",\"planting_item\":\"minecraft:wheat_seeds\",\"produce\":\"minecraft:wheat\",\"harvest_tool\":\"dig\"}")
+    // Controls: defaults and compatible explicit tools still validate.
+    assert pack_test_ok("{\"id\":\"t:carrot\",\"habit\":\"root\",\"planting_item\":\"minecraft:carrot\",\"produce\":\"minecraft:carrot\"}")
+    assert pack_test_ok("{\"id\":\"t:wheat\",\"habit\":\"field\",\"planting_item\":\"minecraft:wheat_seeds\",\"produce\":\"minecraft:wheat\"}")
+    assert pack_test_ok("{\"id\":\"t:wheat\",\"habit\":\"field\",\"planting_item\":\"minecraft:wheat_seeds\",\"produce\":\"minecraft:wheat\",\"harvest_tool\":\"reap\"}")
+}
+
+test "inverted temperature and humidity ranges are rejected" {
+    // An inverted range grows nothing: no reading can satisfy both bounds.
+    assert !pack_test_ok("{\"id\":\"t:wheat\",\"habit\":\"field\",\"planting_item\":\"minecraft:wheat_seeds\",\"produce\":\"minecraft:wheat\",\"min_temperature\":20,\"max_temperature\":10}")
+    assert !pack_test_ok("{\"id\":\"t:wheat\",\"habit\":\"field\",\"planting_item\":\"minecraft:wheat_seeds\",\"produce\":\"minecraft:wheat\",\"min_humidity\":80,\"max_humidity\":20}")
+    // Controls: ordered and single-point ranges still validate.
+    assert pack_test_ok("{\"id\":\"t:wheat\",\"habit\":\"field\",\"planting_item\":\"minecraft:wheat_seeds\",\"produce\":\"minecraft:wheat\",\"min_temperature\":10,\"max_temperature\":20}")
+    assert pack_test_ok("{\"id\":\"t:wheat\",\"habit\":\"field\",\"planting_item\":\"minecraft:wheat_seeds\",\"produce\":\"minecraft:wheat\",\"min_temperature\":10,\"max_temperature\":10}")
+    assert pack_test_ok("{\"id\":\"t:wheat\",\"habit\":\"field\",\"planting_item\":\"minecraft:wheat_seeds\",\"produce\":\"minecraft:wheat\",\"min_temperature\":10}")
+}
+
+test "manual charge items skip the attainability gate" {
+    let known: Set<str> = Set.new<str>()
+    let _ = known.insert("techarium:hand_crank")
+    let available: Set<str> = Set.new<str>()
+    // Hand-supplied charge needs no crafting route to unlock.
+    let manual_rules: std.json.Value = pack_test_parse("{\"charge_item\":\"techarium:hand_crank\",\"allow_automation\":false}")
+    let manual_ok: Result<(), kit.ToolError> = try unlock_check_charge(manual_rules, available, known)
+    assert manual_ok.is_ok()
+    // Controls: automated charge still needs a route, and empty charge passes.
+    let auto_rules: std.json.Value = pack_test_parse("{\"charge_item\":\"techarium:hand_crank\",\"allow_automation\":true}")
+    let auto_bad: Result<(), kit.ToolError> = try unlock_check_charge(auto_rules, available, known)
+    assert auto_bad.is_err()
+    let empty_rules: std.json.Value = pack_test_parse("{\"charge_item\":\"\",\"allow_automation\":true}")
+    let empty_ok: Result<(), kit.ToolError> = try unlock_check_charge(empty_rules, available, known)
+    assert empty_ok.is_ok()
+}

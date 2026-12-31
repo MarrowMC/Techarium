@@ -1,0 +1,297 @@
+namespace proof
+
+// One private Marrow world. Hotbar slots 0 through 7 belong to the player.
+// The ninth slot releases mc-driver for its normal save, quit and exit checks.
+// Screenshots and driver.log live in live.out. Minecraft writes logs/latest.log,
+// stdout.log and stderr.log in live.game, which stays in the private run folder.
+priv fn ses_env_value(name: str) -> Option<str> needs { std.sys.Env } {
+    match try std.os.env(name) {
+        .Ok { value } => .Some(move value),
+        .Err { .. } => .None
+    }
+}
+
+priv fn ses_push_env(mut env: Vec<str>, name: str, value: str) {
+    let entry: str = "$name=$value"
+    env.push(entry)
+}
+
+priv fn session_spawn(sdk_dir: str, clot_path: str, out_dir: str, scenario_path: str, run_dir: str) -> std.sys.IoChild needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { kit.ToolError } {
+    let prism: str = match ses_env_value("MARROW_PRISM_DIR") {
+        .Some(v) => v.clone(),
+        .None => fail kit.tool_err("MARROW_PRISM_DIR is not set"),
+    }
+    let java_home: str = match ses_env_value("MARROW_JDK25_HOME") {
+        .Some(v) => v.clone(),
+        .None => fail kit.tool_err("MARROW_JDK25_HOME is not set"),
+    }
+    let java: str = kit.path_join(java_home, "bin/java")
+    let log_path: str = kit.path_join(out_dir, "driver.log")
+    let cmd: std.sys.Command = std.sys.command("xvfb-run")
+    let argv: Vec<str> = Vec.new<str>()
+    argv.push("-a")
+    argv.push("-s")
+    argv.push("-screen 0 1280x720x24 +extension GLX")
+    argv.push(kit.path_join(sdk_dir, "dist/marrow"))
+    argv.push("mc-driver")
+    argv.push("--mc")
+    argv.push(mc_version())
+    argv.push("--require-runtime")
+    argv.push("--prism")
+    argv.push(prism)
+    argv.push("--java")
+    argv.push(java)
+    argv.push("--clot")
+    argv.push(clot_path.clone())
+    argv.push("--scenario")
+    argv.push(scenario_path.clone())
+    argv.push("--headless")
+    argv.push("--keep-gamedir")
+    argv.push("--fail-fast")
+    argv.push("--timeout-sec")
+    argv.push("900")
+    argv.push("--out-dir")
+    argv.push(kit.path_join(out_dir, "mc-driver"))
+    let i: u64 = 0u64
+    while i < argv.len() {
+        std.sys.arg(mut cmd, argv[i].clone())
+        i += 1u64
+    }
+    std.sys.in_dir(mut cmd, sdk_dir)
+    let env: Vec<str> = Vec.new<str>()
+    let passthrough: Vec<str> = ["PATH", "LANG", "LC_ALL", "LD_LIBRARY_PATH", "VK_DRIVER_FILES", "VK_ICD_FILENAMES", "LIBGL_DRIVERS_PATH", "LIBGL_ALWAYS_SOFTWARE", "__GLX_VENDOR_LIBRARY_NAME"]
+    let p: u64 = 0u64
+    while p < passthrough.len() {
+        match ses_env_value(passthrough[p]) {
+            .Some(v) => ses_push_env(mut env, passthrough[p], v),
+            .None => {},
+        }
+        p += 1u64
+    }
+    ses_push_env(mut env, "TMPDIR", run_dir)
+    ses_push_env(mut env, "HOME", run_dir)
+    ses_push_env(mut env, "XDG_RUNTIME_DIR", run_dir)
+    ses_push_env(mut env, "XDG_CACHE_HOME", kit.path_join(run_dir, "cache"))
+    ses_push_env(mut env, "ALSOFT_DRIVERS", "null")
+    ses_push_env(mut env, "MALLOC_ARENA_MAX", "2")
+    ses_push_env(mut env, "LP_NUM_THREADS", "4")
+    ses_push_env(mut env, "JDK_JAVA_OPTIONS", "-XX:ActiveProcessorCount=4 \"-Djava.io.tmpdir=$run_dir\" \"-Duser.home=$run_dir\"")
+    cmd.env = .Some(env)
+    kit.write_text_file(log_path, "Private game root: $run_dir\n")?
+    let opts: std.sys.SpawnOptions = std.sys.SpawnOptions { stdin: .Null, stdout: .File { path: kit.path_join(out_dir, "driver.log"), append: true }, stderr: .MergeStdout, own_group: true, reset_sigpipe: true, detached: false }
+    match try std.sys.spawn_io(cmd, opts) {
+        .Ok { value } => move value,
+        .Err { error } => fail kit.io_err("spawn mc-driver", error),
+    }
+}
+
+priv fn session_child_running(mut child: std.sys.IoChild) -> bool fails { kit.ToolError } {
+    match try child.try_wait() {
+        .Ok { value } => match value {
+            .Some(_) => false,
+            .None => true,
+        },
+        .Err { error } => fail kit.io_err("poll mc-driver", error),
+    }
+}
+
+priv fn session_wait_prepared(mut child: std.sys.IoChild, out_dir: str, run_dir: str) -> str needs { std.sys.Fs, std.sys.Clock } fails { kit.ToolError } {
+    let deadline: u64 = poll_deadline(450u64)
+    let found: str = loop {
+        if !session_child_running(mut child)? {
+            fail kit.tool_err("mc-driver exited early, see ${kit.path_join(out_dir, "driver.log")}")
+        }
+        let opencode: str = kit.path_join(run_dir, "opencode")
+        let found_game: str = ""
+        match try std.sys.Fs.list(opencode) {
+            .Ok { value } => {
+                let i: u64 = 0u64
+                while i < value.len() {
+                    let name: str = value[i].name.clone()
+                    if std.text.starts_with(name, "marrow-e2e-${mc_version()}-") {
+                        let latest: str = kit.path_join(kit.path_join(kit.path_join(opencode, name), "logs"), "latest.log")
+                        if kit.is_file(latest) {
+                            let text: str = kit.read_text_lossy(latest)?
+                            if std.text.contains(text, "] prepared") {
+                                found_game = kit.path_parent(kit.path_parent(latest))
+                                break
+                            }
+                        }
+                    }
+                    i += 1u64
+                }
+            },
+            .Err { .. } => {},
+        }
+        if found_game.len() > 0u64 {
+            break found_game
+        }
+        if poll_expired(deadline) {
+            fail kit.tool_err("No prepared world under $run_dir, see ${kit.path_join(out_dir, "driver.log")}")
+        }
+        std.sys.Clock.sleep(std.time.millis(500i64))
+    }
+    found
+}
+
+priv fn session_ready(mut live: Live) needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { kit.ToolError } {
+    let deadline: u64 = poll_deadline(30u64)
+    live_until_begin(mut live, 30u64)
+    loop {
+        let state: std.json.Value = live_state(mut live)?
+        let ok: bool = ses_is_ready(state)
+        if ok {
+            live_note_json(mut live, "Prepared Minecraft client and integrated server on hotbar slot zero", true, "")?
+            break
+        }
+        if poll_expired(deadline) {
+            live_until_end(mut live)
+            fail kit.tool_err("Prepared Minecraft client and integrated server on hotbar slot zero: timed out")
+        }
+        poll_tick()
+    }
+    live_until_end(mut live)
+}
+
+priv fn ses_pid_list(text: str) -> Vec<u64> {
+    let out: Vec<u64> = Vec.new<u64>()
+    let buf: std.bytes.Bytes = std.bytes.Bytes.new()
+    let raw: [u8] = std.bytes.of_str(text)
+    let i: u64 = 0u64
+    while i <= raw.len() {
+        if i == raw.len() || raw[i] == ' ' || raw[i] == '\n' || raw[i] == '\t' {
+            if buf.len() > 0u64 {
+                let cur: str = buf.into_str_lossy()
+                buf = std.bytes.Bytes.new()
+                let piece: Option<u64> = try std.text.parse_u64(cur)
+                match piece {
+                    .Some(value) => out.push(value),
+                    .None => {},
+                }
+            }
+        } else if raw[i] < 128u8 {
+            buf.push_byte(raw[i])
+        }
+        i += 1u64
+    }
+    out
+}
+
+priv fn ses_collect(pid: u64, parent: u64, mut into: Vec<u64>) needs { std.sys.Fs } {
+    if ses_contains_u64(into, pid) {
+        return
+    }
+    let status_path: str = "/proc/$pid/status"
+    let status: str = match try kit.read_text_lossy(status_path) {
+        .Ok { value } => move value,
+        .Err { .. } => return,
+    }
+    let tag: i64 = stl_find(status, "PPid:")
+    if tag < 0i64 {
+        return
+    }
+    if stl_leading_int(kit.slice_str(status, tag.to_u64() + 5u64, status.len())) != parent.to_i64() {
+        return
+    }
+    into.push(pid)
+    let tasks: str = "/proc/$pid/task"
+    match try std.sys.Fs.list(tasks) {
+        .Ok { value } => {
+            let i: u64 = 0u64
+            while i < value.len() {
+                let child_path: str = "/proc/$pid/task/${value[i].name.clone()}/children"
+                match try kit.read_text_lossy(child_path) {
+                    .Ok { value } => {
+                        let kids: Vec<u64> = ses_pid_list(value)
+                        let k: u64 = 0u64
+                        while k < kids.len() {
+                            ses_collect(kids[k], pid, mut into)
+                            k += 1u64
+                        }
+                    },
+                    .Err { .. } => {},
+                }
+                i += 1u64
+            }
+        },
+        .Err { .. } => {},
+    }
+}
+
+priv fn ses_contains_u64(list: Vec<u64>, want: u64) -> bool {
+    let i: u64 = 0u64
+    while i < list.len() {
+        if list[i] == want {
+            return true
+        }
+        i += 1u64
+    }
+    false
+}
+
+priv fn ses_all_gone(pids: Vec<u64>) -> bool needs { std.sys.Fs } {
+    let i: u64 = 0u64
+    while i < pids.len() {
+        if kit.path_exists("/proc/${pids[i]}") {
+            return false
+        }
+        i += 1u64
+    }
+    true
+}
+
+priv fn session_abort_tree(root_pid: u64) needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { kit.ToolError } {
+    let mine: u64 = std.sys.Process.pid().to_u64()
+    let targets: Vec<u64> = Vec.new<u64>()
+    ses_collect(root_pid, mine, mut targets)
+    let sigs: Vec<i32> = Vec.new<i32>()
+    sigs.push(15i32)
+    sigs.push(9i32)
+    let s: u64 = 0u64
+    while s < sigs.len() {
+        let i: u64 = 0u64
+        while i < targets.len() {
+            match try std.sys.Process.kill(targets[i], sigs[s]) {
+                .Ok { .. } => {},
+                .Err { .. } => {},
+            }
+            i += 1u64
+        }
+        let deadline: u64 = poll_deadline(5u64)
+        while !ses_all_gone(targets) {
+            if poll_expired(deadline) {
+                break
+            }
+            poll_tick()
+        }
+        s += 1u64
+    }
+    if !ses_all_gone(targets) {
+        fail kit.tool_err("A Minecraft child did not terminate")
+    }
+}
+
+priv fn session_finish_slot(mut live: Live) -> std.json.Value needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { kit.ToolError } {
+    live_act(mut live, "{\"type\": \"select_hotbar\", \"slot\": 8}")?
+}
+
+priv fn session_reap(mut child: std.sys.IoChild, pid: u64, out_dir: str, timeout_s: u64) -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { kit.ToolError } {
+    let exit: Option<std.sys.Exit> = match try child.wait_within(timeout_s * 1_000_000_000u64) {
+        .Ok { value } => move value,
+        .Err { error } => fail kit.io_err("wait mc-driver", error),
+    }
+    match exit {
+        .Some(status) => {
+            if kit.exit_code(status) != 0u8 {
+                fail kit.tool_err("mc-driver failed (exit ${kit.exit_code(status)}), see ${kit.path_join(out_dir, "driver.log")}")
+            }
+            session_abort_tree(pid)?
+            true
+        },
+        .None => {
+            session_abort_tree(pid)?
+            fail kit.tool_err("mc-driver did not exit within ${timeout_s}s, see ${kit.path_join(out_dir, "driver.log")}")
+        },
+    }
+}
+

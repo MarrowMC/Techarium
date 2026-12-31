@@ -1,0 +1,8 @@
+Package {
+    name: "author"
+    caps: [.Stdio]
+    deps: [
+        Dep { name: "farm", caps: [] }
+        Dep { name: "addon", caps: [] }
+    ]
+}

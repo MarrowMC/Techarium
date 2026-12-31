@@ -1,0 +1,279 @@
+namespace farm
+
+priv fn test_recipes() -> RecipeBook {
+    let salad = Recipe {
+        id: "test:salad", name: "Fruit Salad", station: "counter",
+        output: "test:salad", count: 1, ticks: 20, nutrition: 6,
+        inputs: [
+            Ingredient { item: "minecraft:apple", count: 1, substitutes: ["test:pear"] },
+            Ingredient { item: "minecraft:apple", count: 1 },
+        ],
+    }
+    let juice = Recipe {
+        id: "test:juice", name: "Apple Juice", station: "press",
+        output: "test:juice", count: 1, ticks: 40, container: "minecraft:glass_bottle",
+        inputs: [
+            Ingredient { item: "minecraft:apple", count: 2 },
+            Ingredient { item: "minecraft:glass_bottle", count: 1 },
+        ],
+    }
+    RecipeBook { recipes: [move salad, move juice] }
+}
+
+test "stock ledger enforces capacity, locking, reservations, and exact removals" {
+    let s = Stock { capacity: 10 }
+    assert stock_add(mut s, "minecraft:apple", 6)
+    assert !stock_add(mut s, "minecraft:apple", 5)
+    assert stock_count(s, "minecraft:apple") == 6
+    assert stock_total(s) == 6
+    assert stock_room(s) == 4
+    s.items[0].reserved = 4
+    assert stock_available(s, "minecraft:apple") == 2
+    assert !stock_take(mut s, "minecraft:apple", 3)
+    assert stock_take(mut s, "minecraft:apple", 2)
+    assert stock_count(s, "minecraft:apple") == 4
+    s.locked = true
+    assert stock_available(s, "minecraft:apple") == 0
+    assert stock_room(s) == 0
+    assert validate_stock(s).is_ok()
+    s.items[0].reserved = 5
+    assert validate_stock(s).is_err()
+}
+
+test "kitchen planning, cooking, orders, and cancelation honor swaps and atomicity" {
+    let book = test_recipes()
+    assert recipe_index(book, "test:salad") == .Some(0)
+    assert check_recipe_references(book.recipes[0], { _ => true }).is_ok()
+    assert decode_recipes("{\"recipes\":[]}").is_err()
+
+    // Bipartite augmenting swap: row 0 prefers apple or pear, row 1 requires apple.
+    let pantry = Stock { capacity: 20 }
+    assert stock_add(mut pantry, "minecraft:apple", 1)
+    let shelf = KitchenStore { id: "shelf-1", stock: Stock { capacity: 20 } }
+    assert stock_add(mut shelf.stock, "test:pear", 1)
+    let plan = match plan_batch(pantry, [shelf.clone()], book, "counter", "test:salad", 1) {
+        .Ok(p) => move p,
+        .Err(_) => assert false,
+    }
+    assert plan.withdrawals.len() == 2
+
+    // Locked pantry with unlocked shelf still succeeds.
+    pantry.locked = true
+    assert plan_batch(pantry, [shelf.clone()], book, "counter", "test:salad", 1).is_err()
+    assert stock_add(mut shelf.stock, "minecraft:apple", 1)
+    assert plan_batch(pantry, [shelf.clone()], book, "counter", "test:salad", 1).is_ok()
+    pantry.locked = false
+
+    // cook frees ingredient space before placing output; cook_connected rejects full output atomically.
+    let tight = Stock { capacity: 2 }
+    assert stock_add(mut tight, "minecraft:apple", 1)
+    assert stock_add(mut tight, "test:pear", 1)
+    assert cook(mut tight, book, "counter", "test:salad", 1).is_ok()
+    assert stock_count(tight, "test:salad") == 1
+
+    let kitchen = Kitchen { stores: [move shelf] }
+    let full_out = Stock { capacity: 0 }
+    assert cook_connected(mut kitchen, mut pantry, mut full_out, book, "counter", "test:salad", 1).is_err()
+    assert stock_count(pantry, "minecraft:apple") == 1
+    assert station_available(kitchen, "counter").is_ok()
+
+    // Renamed title keeps order valid; changed ticks fails check_order_recipe.
+    let renamed = Recipe { name: "Salade", ..book.recipes[0].clone() }
+    assert check_order_recipe(book, renamed).is_ok()
+    let retimed = Recipe { ticks: 25, ..book.recipes[0].clone() }
+    assert check_order_recipe(book, retimed).is_err()
+
+    // Reserve and cancel order refund inputs to recovery, leaving order untouched if recovery full.
+    let order_id = match place_order(mut kitchen, book, "test:salad", 1, 10, 0) {
+        .Ok(id) => id,
+        .Err(_) => assert false,
+    }
+    assert reserve_order(mut kitchen, mut pantry, book, order_id).is_ok()
+    let blocked_recovery = Stock { capacity: 0 }
+    assert cancel_order(mut kitchen, mut blocked_recovery, order_id, 12).is_err()
+    assert kitchen.orders.len() == 1
+    let recovery = Stock { capacity: 10 }
+    assert cancel_order(mut kitchen, mut recovery, order_id, 12).is_ok()
+    assert kitchen.orders.is_empty()
+    // Shelf gained a second apple above, so planner draws 2 primary apples.
+    assert stock_count(recovery, "minecraft:apple") == 2
+}
+
+test "fleet deploy, assign, recover, park, and nursery graft invariants" {
+    let fleet = Fleet {}
+    assert deploy(mut fleet, Tile { x: 2, z: 2 }, Tile { x: 2, z: 2 }).is_err()
+    let id = match deploy(mut fleet, Tile { x: 2, z: 2 }, Tile { x: 3, z: 2 }) {
+        .Ok(i) => i,
+        .Err(_) => assert false,
+    }
+    assert assign_work(mut fleet, id, Job { mode: .Deliver, pickup: .Some(Tile { x: 3, z: 2 }), supply: "minecraft:apple" }).is_err()
+    assert assign_work(mut fleet, id, Job { mode: .Water }).is_ok()
+    park_fleet(mut fleet, "test pause")
+    assert fleet.workers[id].action == .Parked && fleet.workers[id].status == "test pause"
+    assert recover_worker(mut fleet, Tile { x: 2, z: 2 }).is_ok()
+    assert fleet.workers.is_empty()
+
+    // Nursery graft draws shared planting item twice atomically and reclaim restores rootstock.
+    let root = Crop {
+        id: "test:apple", habit: "tree", planting_item: "test:sapling",
+        produce: "minecraft:apple", name: "Apple", headroom: 6, spacing: 5, sites: 4, growth_ticks: 2400, regrow_ticks: 1000,
+    }
+    let donor = Crop {
+        id: "test:pear", habit: "tree", planting_item: "test:sapling",
+        produce: "test:pear", name: "Pear", headroom: 6, spacing: 5, sites: 4, growth_ticks: 1800, regrow_ticks: 1000,
+    }
+    let estate = Estate { rules: EstateRules { graft_needs_bees: false, compost_per_graft: 2 } }
+    let inputs = EstateInputs { nurseries: 1, water: 1 }
+    let pantry = Stock { capacity: 10 }
+    assert stock_add(mut pantry, "test:sapling", 1)
+    assert stock_add(mut pantry, "techarium:compost", 2)
+    assert graft(mut estate, mut pantry, inputs, root, donor, 100).is_err()
+    assert stock_add(mut pantry, "test:sapling", 1)
+    assert graft(mut estate, mut pantry, inputs, root, root, 100).is_err()
+    assert graft(mut estate, mut pantry, inputs, root, donor, 100).is_ok()
+    assert stock_count(pantry, "test:sapling") == 0
+    assert stock_count(pantry, "techarium:compost") == 0
+    assert estate.nursery.is_some()
+    let locked = Stock { capacity: 10, locked: true }
+    assert reclaim_graft(mut estate, mut locked).is_err()
+    assert estate.nursery.is_some()
+    assert reclaim_graft(mut estate, mut pantry).is_ok()
+    assert stock_count(pantry, "test:sapling") == 1
+    assert estate.nursery.is_none()
+}
+
+test "worker cancel, park, and reconfigure release route state" {
+    let fleet = Fleet {}
+    assert deploy(mut fleet, Tile { x: 3, z: 2 }, Tile { x: 2, z: 2 }).is_ok()
+    assert assign_work(mut fleet, 0, Job { mode: .Water }).is_ok()
+    // Craft a mid-path worker holding a replant claim and search debt.
+    fleet.workers[0].order = .Some(Intent { worker: 0, key: 7, revision: 1, action: .Water, at: Tile { x: 4, z: 2 } })
+    fleet.workers[0].path = [Tile { x: 3, z: 3 }]
+    fleet.workers[0].cursor = 0
+    fleet.workers[0].next = Tile { x: 3, z: 3 }
+    fleet.workers[0].progress = 50
+    fleet.workers[0].action = .Move
+    fleet.workers[0].replant = .Some(7)
+    fleet.workers[0].retry = 5
+    fleet.workers[0].failures = 2
+    fleet.workers[0].deferred = 9
+    // Reconfigure releases the route, the claim, and the backoff debt.
+    assert assign_work(mut fleet, 0, Job { mode: .Weed }).is_ok()
+    assert fleet.workers[0].order is .None
+    assert fleet.workers[0].path.is_empty()
+    assert fleet.workers[0].cursor == 0
+    assert fleet.workers[0].next == fleet.workers[0].at
+    assert fleet.workers[0].replant is .None
+    assert fleet.workers[0].retry == 0
+    assert fleet.workers[0].failures == 0
+    assert fleet.workers[0].deferred == 0
+    assert fleet.workers[0].action == .Idle
+    // Park releases a planned route but leaves a pending transfer for its report.
+    fleet.workers[0].order = .Some(Intent { worker: 0, key: 7, revision: 1, action: .Weed, at: Tile { x: 4, z: 2 } })
+    fleet.workers[0].path = [Tile { x: 3, z: 3 }]
+    fleet.workers[0].cursor = 0
+    fleet.workers[0].action = .Move
+    park_fleet(mut fleet, "test pause")
+    assert fleet.workers[0].action == .Parked
+    assert fleet.workers[0].order is .None
+    assert fleet.workers[0].path.is_empty()
+    assert fleet.workers[0].retry == 0
+    fleet.workers[0].order = .Some(Intent { worker: 0, key: 9, revision: 1, serial: 4, action: .Weed, at: Tile { x: 4, z: 2 } })
+    fleet.workers[0].action = .Weed
+    fleet.serial = 4
+    park_fleet(mut fleet, "paused again")
+    let kept = match fleet.workers[0].order.clone() {
+        .Some(o) => o.serial,
+        .None => 0,
+    }
+    assert kept == 4
+    assert fleet.workers[0].action == .Weed
+}
+
+test "worker exits: retry ceiling, stale pending, orphan park, resume, and claim validation" {
+    let terrain = test_square_terrain(6)
+    test_set_cell(mut terrain, Tile { x: 2, z: 2 }, LandCell { kind: .Crate, headroom: 4 })
+    test_set_cell(mut terrain, Tile { x: 3, z: 2 }, LandCell { kind: .Dock, headroom: 4 })
+    test_set_cell(mut terrain, Tile { x: 4, z: 2 }, LandCell { kind: .Bed, headroom: 4, depth: 2 })
+    let catalog = CropCatalog.new()
+    assert register_crop(mut catalog, "test:wheat", "field", "minecraft:wheat_seeds", "minecraft:wheat").is_ok()
+    let almanac = Almanac { crops: catalog, recipes: RecipeBook { recipes: [] }, rules: test_rules() }
+    let garden = Garden { next_key: 2, next_row: 1 }
+    assert deploy(mut garden.fleet, Tile { x: 3, z: 2 }, Tile { x: 2, z: 2 }).is_ok()
+    assert assign_work(mut garden.fleet, 0, Job { mode: .Water }).is_ok()
+    let field = match survey_field(terrain, garden, almanac.crops, Tile { x: 3, z: 0 }) {
+        .Ok(f) => move f,
+        .Err(_) => assert false,
+    }
+    // The retry ceiling always counts down and the worker goes Idle: no wedge at max backoff.
+    garden.fleet.workers[0].retry = 16
+    garden.fleet.workers[0].failures = 4
+    let _ = advance_checked(mut garden, field, almanac, { _, _ => true })
+    assert garden.fleet.workers[0].retry == 15
+    garden.fleet.workers[0].retry = 1
+    let _ = advance_checked(mut garden, field, almanac, { _, _ => true })
+    assert garden.fleet.workers[0].retry == 0
+    let _ = advance_checked(mut garden, field, almanac, { _, _ => true })
+    assert garden.fleet.workers[0].action == .Idle
+    // A saved pending transfer expires with backoff instead of wedging in AwaitingCommit.
+    garden.fleet.workers[0].order = .Some(Intent { worker: 0, key: 1, revision: 0, serial: 7, action: .Water, at: Tile { x: 4, z: 2 } })
+    garden.fleet.workers[0].action = .Water
+    garden.fleet.workers[0].cursor = 0
+    garden.fleet.workers[0].retry = 0
+    garden.fleet.workers[0].failures = 0
+    garden.fleet.serial = 7
+    let _ = advance_checked(mut garden, field, almanac, { _, _ => true })
+    assert garden.fleet.workers[0].order is .None
+    assert garden.fleet.workers[0].action == .Wait
+    assert garden.fleet.workers[0].retry == 1
+    assert garden.fleet.workers[0].failures == 1
+    assert garden.fleet.workers[0].status == "Work order expired"
+    // A disabled Parked worker with orphan route state still releases it.
+    garden.fleet.workers[0].order = .Some(Intent { worker: 0, key: 3, revision: 0, action: .Water, at: Tile { x: 4, z: 2 } })
+    garden.fleet.workers[0].path = [Tile { x: 3, z: 3 }]
+    garden.fleet.workers[0].cursor = 0
+    garden.fleet.workers[0].retry = 0
+    garden.fleet.workers[0].enabled = false
+    garden.fleet.workers[0].action = .Parked
+    let _ = advance_checked(mut garden, field, almanac, { _, _ => true })
+    assert garden.fleet.workers[0].order is .None
+    assert garden.fleet.workers[0].path.is_empty()
+    assert garden.fleet.workers[0].action == .Parked
+    // A saved mid-path plan resumes after reload: the first step starts.
+    let wheat = test_wheat()
+    let travel = Garden {
+        next_key: 2, next_row: 1,
+        sites: [Site { key: 1, row: 0, root: Tile { x: 4, z: 2 }, fruit: Spot { at: Tile { x: 4, z: 2 } }, plant: sow(wheat) }],
+    }
+    assert deploy(mut travel.fleet, Tile { x: 3, z: 2 }, Tile { x: 2, z: 2 }).is_ok()
+    assert assign_work(mut travel.fleet, 0, Job { mode: .Water }).is_ok()
+    let lane = match survey_field(terrain, travel, almanac.crops, Tile { x: 3, z: 0 }) {
+        .Ok(f) => move f,
+        .Err(_) => assert false,
+    }
+    travel.fleet.workers[0].order = .Some(Intent { worker: 0, key: 1, revision: 0, action: .Water, at: Tile { x: 4, z: 2 } })
+    travel.fleet.workers[0].path = [Tile { x: 3, z: 3 }]
+    travel.fleet.workers[0].cursor = 0
+    travel.fleet.workers[0].action = .Idle
+    let _ = advance_checked(mut travel, lane, almanac, { _, _ => true })
+    assert travel.fleet.workers[0].progress == 50
+    assert travel.fleet.workers[0].next == Tile { x: 3, z: 3 }
+    // A future serial and a double claim fail validation instead of wedging.
+    let area = Bounds { min_x: 0, min_z: 0, max_x: 8, max_z: 8 }
+    let check = Garden { next_key: 1, next_row: 1 }
+    assert deploy(mut check.fleet, Tile { x: 3, z: 2 }, Tile { x: 2, z: 2 }).is_ok()
+    assert assign_work(mut check.fleet, 0, Job { mode: .Water }).is_ok()
+    assert validate_garden(check, area).is_ok()
+    check.fleet.workers[0].order = .Some(Intent { worker: 0, key: 1, revision: 0, serial: 5, action: .Water, at: Tile { x: 4, z: 2 } })
+    check.fleet.workers[0].action = .Water
+    assert validate_garden(check, area).is_err()
+    check.fleet.workers[0].order = .None
+    check.fleet.workers[0].action = .Idle
+    assert validate_garden(check, area).is_ok()
+    assert deploy(mut check.fleet, Tile { x: 5, z: 2 }, Tile { x: 6, z: 2 }).is_ok()
+    check.fleet.workers[0].replant = .Some(7)
+    check.fleet.workers[1].replant = .Some(7)
+    assert validate_garden(check, area).is_err()
+    check.fleet.workers[1].replant = .None
+    assert validate_garden(check, area).is_ok()
+}

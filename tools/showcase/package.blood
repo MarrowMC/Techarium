@@ -1,0 +1,11 @@
+Package {
+    name: "showcase"
+    caps: [.Fs, .Process, .Env, .Clock, .Stdio]
+    deps: [
+        Dep { name: "kit", caps: [.Fs, .Process, .Env, .Clock, .Stdio] }
+        Dep { name: "ui_art", caps: [.Fs, .Process, .Env, .Clock, .Stdio] }
+        Dep { name: "items", caps: [.Fs, .Process, .Env, .Clock, .Stdio] }
+        Dep { name: "farm_art", caps: [.Fs, .Process, .Env, .Clock, .Stdio] }
+        Dep { name: "farmer_art", caps: [.Fs, .Process, .Env, .Clock, .Stdio] }
+    ]
+}

@@ -1,0 +1,81 @@
+namespace farm
+
+priv struct ShelfEdit {
+    index: u64
+    stock: Stock
+}
+
+priv struct PantryEdit {
+    primary: Stock
+    shelves: Vec<ShelfEdit> = []
+}
+
+// Copy only the shelves actually needed by this bill. All lines drawn from
+// the same shelf share the same staged balance.
+priv fn shelf_edit(mut edit: PantryEdit, stores: [KitchenStore], source: str) -> Option<u64> {
+    for i in 0..edit.shelves.len() {
+        if stores[edit.shelves[i].index].id == source { return .Some(i) }
+    }
+    for i in 0..stores.len() {
+        if stores[i].id != source { continue }
+        let index = edit.shelves.len()
+        edit.shelves.push(ShelfEdit { index: i, stock: stores[i].stock.clone() })
+        return .Some(index)
+    }
+    .None
+}
+
+// No destination, held batch or pantry is published until the entire bill
+// can be drawn from the selected physical stores.
+priv fn draw_batch(pantry: Stock, stores: [KitchenStore], plan: BatchPlan) -> Result<PantryEdit, str> {
+    let edit = PantryEdit { primary: pantry.clone() }
+    for draw in plan.withdrawals {
+        let taken = if draw.source == "pantry" {
+            stock_take(mut edit.primary, draw.item, draw.count)
+        } else {
+            let .Some(i) = shelf_edit(mut edit, stores, draw.source) else { return .Err("Missing store ${draw.source}") }
+            stock_take(mut edit.shelves[i].stock, draw.item, draw.count)
+        }
+        if !taken { return .Err("Cannot withdraw ${draw.item} from ${draw.source}") }
+    }
+    .Ok(move edit)
+}
+
+priv fn commit_draw(mut pantry: Stock, mut stores: [KitchenStore], move edit: PantryEdit) {
+    for i in 0..edit.shelves.len() {
+        let index = edit.shelves[i].index
+        std.mem.swap(mut stores[index].stock, mut edit.shelves[i].stock)
+    }
+    pantry = move edit.primary
+}
+
+/// Hand preparation uses the same stock for inputs and outputs. The consumed
+/// ingredients free room before the complete manifest is placed.
+pub fn cook(mut pantry: Stock, book: RecipeBook, station: str, recipe: str, batches: u32) -> Result<(), str> {
+    let plan = plan_batch(pantry, [], book, station, recipe, batches)?
+    let edit = draw_batch(pantry, [], plan)?
+    receive_goods(mut edit.primary, plan.products)?
+    pantry = move edit.primary
+    .Ok(())
+}
+
+/// An order keeps the appliance until its finished batch has somewhere to go.
+pub fn station_available(kitchen: Kitchen, station: str) -> Result<(), str> {
+    for o in kitchen.orders {
+        if o.recipe.station == station && (o.phase is .Working || o.phase is .Ready) {
+            return .Err("The $station is occupied by order ${o.id}")
+        }
+    }
+    .Ok(())
+}
+
+/// Cook at a connected counter with a separate destination.
+pub fn cook_connected(mut kitchen: Kitchen, mut pantry: Stock, mut output: Stock, book: RecipeBook,
+    station: str, recipe: str, batches: u32) -> Result<(), str> {
+    station_available(kitchen, station)?
+    let plan = plan_batch(pantry, kitchen.stores, book, station, recipe, batches)?
+    let edit = draw_batch(pantry, kitchen.stores, plan)?
+    receive_goods(mut output, plan.products)?
+    commit_draw(mut pantry, mut kitchen.stores.view_of_mut(), move edit)
+    .Ok(())
+}

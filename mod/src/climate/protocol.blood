@@ -1,0 +1,87 @@
+namespace techarium
+
+// A provider can use this file with its own namespace. Only Marrow and the
+// Blood standard library are needed on that side of the service.
+pub const CLIMATE_READ: u16 = 0x5443u16
+pub const CLIMATE_VERSION: u32 = 1u32
+
+/// The caller selects one or both readings at the supplied world position.
+@derive(Eq, std.Json)
+@std.Json(deny_unknown_fields: true)
+pub struct ClimateRequest {
+    pub version: u32
+    pub provider: str
+    pub dim: i32
+    pub x: i32
+    pub y: i32
+    pub z: i32
+    pub season: bool
+    pub weather: bool
+}
+
+/// Echo the entire request to bind the reply to its service, protocol version,
+/// location and requested fields. An absent reading remains unavailable.
+@derive(std.Json)
+@std.Json(deny_unknown_fields: true)
+pub struct ClimateReply {
+    pub request: ClimateRequest
+    pub season: Option<str> = .None
+    pub weather: Option<str> = .None
+}
+
+fn climate_token(token: str) -> bool {
+    if token.is_empty() || token.len() > 128 { return false }
+    for c in token.chars() {
+        if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') { continue }
+        if c != '.' && c != '_' && c != '-' && c != ':' && c != '/' && c != '@' { return false }
+    }
+    true
+}
+
+priv fn climate_label(value: Option<str>, requested: bool) -> bool {
+    let .Some(label) = value else { return true }
+    if !requested || label.len() > 128 || label.trim().is_empty() { return false }
+    for c in label.chars() { if c < 32 || c == 127 { return false } }
+    true
+}
+
+priv fn ClimateReply.valid(r: ClimateReply) -> bool {
+    r.request.version == CLIMATE_VERSION && climate_token(r.request.provider)
+        && (r.request.season || r.request.weather)
+        && climate_label(r.season, r.request.season) && climate_label(r.weather, r.request.weather)
+}
+
+// External provider API surface: a climate provider accepts our requests through here.
+/// Provider entry point. Match the exact manifest token and operation before
+/// reading the provider's own state.
+pub fn climate_request(provider: str, service_id: u64, op: u16, bytes: [u8]) -> Option<ClimateRequest> {
+    if op != CLIMATE_READ || !climate_token(provider) || service_id != marrow.service_hash(provider) { return .None }
+    if bytes.is_empty() || bytes.len() > 512 { return .None }
+    let .Ok(text) = try std.text.from_utf8_slice(bytes) else { return .None }
+    let .Ok(req) = try std.json.decode<ClimateRequest>(text) else { return .None }
+    if req.version != CLIMATE_VERSION || req.provider != provider || !(req.season || req.weather) { return .None }
+    .Some(move req)
+}
+
+// External provider API surface: a climate provider encodes its reply through here.
+/// Return only requested values observed by the external mod. A rejected or
+/// oversized response is represented by the bus's empty reply.
+pub fn climate_response(req: ClimateRequest, season: Option<str>, weather: Option<str>) -> Vec<u8> {
+    let reply = ClimateReply {
+        request: req.clone(),
+        season: if req.season { season.clone() } else { .None },
+        weather: if req.weather { weather.clone() } else { .None }
+    }
+    if !reply.valid() { return [] }
+    let bytes = std.bytes.of_str(std.json.encode(reply))
+    if bytes.len() > 1024 { return [] }
+    move bytes
+}
+
+fn climate_decode(req: ClimateRequest, bytes: [u8]) -> Option<ClimateReply> {
+    if bytes.is_empty() || bytes.len() > 1024 { return .None }
+    let .Ok(text) = try std.text.from_utf8_slice(bytes) else { return .None }
+    let .Ok(reply) = try std.json.decode<ClimateReply>(text) else { return .None }
+    if reply.request != req || !reply.valid() { return .None }
+    .Some(move reply)
+}

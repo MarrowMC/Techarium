@@ -1,0 +1,421 @@
+namespace proof
+
+// Scenario construction for a private Marrow world: template shaping,
+// block probes, and readiness predicates.
+priv fn mc_version() -> str {
+    "26.4.1"
+}
+
+priv fn finish_slot() -> i64 {
+    8i64
+}
+
+priv fn grass_floor() -> i64 {
+    -61i64
+}
+
+priv fn ses_copy_object(v: std.json.Value, skip: Vec<str>, set: Vec<(str, std.json.Value)>) -> std.json.Value fails { kit.ToolError } {
+    let o: std.json.ObjectBuilder = std.json.object()
+    match v {
+        .Object { keys, values } => {
+            let n: u64 = std.buf.len<str>(keys)
+            let i: u64 = 0u64
+            while i < n {
+                let k: str = std.buf.get<str>(keys, i)
+                if !ses_contains(skip, k) && !ses_key_set(set, k) {
+                    o.push(k, std.buf.get<std.json.Value>(values, i))
+                }
+                i += 1u64
+            }
+        },
+        _ => fail kit.tool_err("scenario template field is not an object"),
+    }
+    let j: u64 = 0u64
+    while j < set.len() {
+        let pair: (str, std.json.Value) = set[j].clone()
+        o.push(pair.0, pair.1)
+        j += 1u64
+    }
+    o.finish()
+}
+
+priv fn ses_contains(list: Vec<str>, key: str) -> bool {
+    let i: u64 = 0u64
+    while i < list.len() {
+        if list[i] == key {
+            return true
+        }
+        i += 1u64
+    }
+    false
+}
+
+priv fn ses_key_set(set: Vec<(str, std.json.Value)>, key: str) -> bool {
+    let i: u64 = 0u64
+    while i < set.len() {
+        if set[i].0 == key {
+            return true
+        }
+        i += 1u64
+    }
+    false
+}
+
+priv fn ses_is_fill_blocks(step: std.json.Value) -> bool {
+    match kit.json_obj_get(step, "body") {
+        .Some(body) => match kit.json_obj_get(body, "type") {
+            .Some(t) => match kit.json_as_str(t) {
+                .Some(s) => s == "fill_blocks",
+                .None => false,
+            },
+            .None => false,
+        },
+        .None => false,
+    }
+}
+
+priv fn ses_keep_assertion(check: std.json.Value) -> bool {
+    match kit.json_as_str(match kit.json_obj_get(check, "type") {
+        .Some(v) => move v,
+        .None => kit.json_str(""),
+    }) {
+        .Some(t) => {
+            if t == "ring_counters" || t == "process_exit" {
+                return true
+            }
+            match kit.json_as_str(match kit.json_obj_get(check, "field") {
+                .Some(v) => move v,
+                .None => kit.json_str(""),
+            }) {
+                .Some(f) => f == "trap_count" || f == "quarantined_count",
+                .None => false,
+            }
+        },
+        .None => false,
+    }
+}
+
+priv fn ses_block_probe(p: Pos3) -> std.json.Value fails { kit.ToolError } {
+    if p.y < grass_floor() {
+        fail kit.tool_err("Expected a probe on or above superflat grass, got (${p.x}, ${p.y}, ${p.z})")
+    }
+    let block: str = if p.y == grass_floor() { "minecraft:grass_block" } else { "minecraft:air" }
+    let pos: Vec<std.json.Value> = Vec.new<std.json.Value>()
+    pos.push(kit.json_i64(p.x))
+    pos.push(kit.json_i64(p.y))
+    pos.push(kit.json_i64(p.z))
+    let o: std.json.ObjectBuilder = std.json.object()
+    o.push("type", kit.json_str("block_state"))
+    o.push("pos", kit.json_list(move pos))
+    o.push("block", kit.json_str(block))
+    o.finish()
+}
+
+priv fn scenario_text(template: std.json.Value, probes: Vec<Pos3>) -> str fails { kit.ToolError } {
+    if probes.len() > 256u64 {
+        fail kit.tool_err("Marrow supports at most 256 block probes")
+    }
+    let seen: Map<str, bool> = Map.new<str, bool>()
+    let i: u64 = 0u64
+    while i < probes.len() {
+        let key: str = pos_key(probes[i])
+        if seen.contains(key) {
+            fail kit.tool_err("Duplicate scenario probe $key")
+        }
+        seen.insert(key, true)
+        i += 1u64
+    }
+    let old_preamble: std.json.Value = jfield(template, "preamble")?
+    let kept: Vec<std.json.Value> = Vec.new<std.json.Value>()
+    let n: u64 = jlist_len(old_preamble)
+    let k: u64 = 0u64
+    while k < n {
+        let step: std.json.Value = jlist_at(old_preamble, k)?
+        if !ses_is_fill_blocks(step) {
+            kept.push(step)
+        }
+        k += 1u64
+    }
+    i = 0u64
+    while i < probes.len() {
+        kept.push(ses_block_probe(probes[i])?)
+        i += 1u64
+    }
+    let wait_o: std.json.ObjectBuilder = std.json.object()
+    wait_o.push("type", kit.json_str("wait_state"))
+    wait_o.push("field", kit.json_str("client.player.selected_slot"))
+    wait_o.push("poll_ms", kit.json_i64(200i64))
+    let wait_base: std.json.Value = wait_o.finish()
+    let pre0: std.json.Value = ses_copy_object(wait_base, Vec.new<str>(), [("value", kit.json_i64(0i64)), ("timeout_ms", kit.json_i64(10000i64))])?
+    kept.push(pre0)
+    let say_body: std.json.ObjectBuilder = std.json.object()
+    say_body.push("type", kit.json_str("cmd"))
+    say_body.push("text", kit.json_str("/say prepared"))
+    let say_step: std.json.ObjectBuilder = std.json.object()
+    say_step.push("method", kit.json_str("POST"))
+    say_step.push("path", kit.json_str("/act"))
+    say_step.push("body", say_body.finish())
+    kept.push(say_step.finish())
+    let step0: std.json.Value = ses_copy_object(wait_base, Vec.new<str>(), [("value", kit.json_i64(finish_slot())), ("timeout_ms", kit.json_i64(600000i64))])?
+    let steps: Vec<std.json.Value> = Vec.new<std.json.Value>()
+    steps.push(step0)
+    let old_assert: std.json.Value = jfield(template, "assertions")?
+    let kept_assert: Vec<std.json.Value> = Vec.new<std.json.Value>()
+    let m: u64 = jlist_len(old_assert)
+    let a: u64 = 0u64
+    while a < m {
+        let check: std.json.Value = jlist_at(old_assert, a)?
+        if ses_keep_assertion(check) {
+            kept_assert.push(check)
+        }
+        a += 1u64
+    }
+    let old_world: std.json.Value = jfield(template, "world")?
+    let world: std.json.Value = ses_copy_object(old_world, Vec.new<str>(), [("name", kit.json_str("techarium"))])?
+    let old_options: std.json.Value = jfield(template, "options")?
+    let options: std.json.Value = ses_copy_object(old_options, Vec.new<str>(), [("renderDistance", kit.json_i64(6i64)), ("simulationDistance", kit.json_i64(5i64)), ("maxFps", kit.json_i64(60i64))])?
+    let drop_desc: Vec<str> = Vec.new<str>()
+    drop_desc.push("description")
+    let overrides: Vec<(str, std.json.Value)> = Vec.new<(str, std.json.Value)>()
+    overrides.push(("id", kit.json_str("techarium")))
+    overrides.push(("title", kit.json_str("Techarium field visit")))
+    overrides.push(("mods", kit.json_list(Vec.new<std.json.Value>())))
+    overrides.push(("gates", kit.json_list(Vec.new<std.json.Value>())))
+    overrides.push(("world", world))
+    overrides.push(("options", options))
+    overrides.push(("preamble", kit.json_list(move kept)))
+    overrides.push(("steps", kit.json_list(move steps)))
+    overrides.push(("assertions", kit.json_list(move kept_assert)))
+    let scene: std.json.Value = ses_copy_object(template, drop_desc, overrides)?
+    kit.json_encode_pretty(scene)
+}
+
+priv fn build_scenario(sdk_dir: str, out_dir: str, probes: Vec<Pos3>) -> str needs { std.sys.Fs } fails { kit.ToolError } {
+    let template_path: str = kit.path_join(sdk_dir, "tests/e2e/scenarios/hostcore_smoke.json")
+    let template: std.json.Value = kit.parse_json_file(template_path)?
+    let text: str = scenario_text(template, probes)?
+    let path: str = kit.path_join(out_dir, "scenario.json")
+    kit.write_text_file(path, text)?
+    path
+}
+
+
+priv fn ses_is_ready(state: std.json.Value) -> bool {
+    if kit.json_as_bool(match kit.json_obj_get(state, "in_world") {
+        .Some(v) => move v,
+        .None => return false,
+    }) != .Some(true) {
+        return false
+    }
+    let client: std.json.Value = match kit.json_obj_get(state, "client") {
+        .Some(v) => move v,
+        .None => return false,
+    }
+    if kit.json_as_bool(match kit.json_obj_get(client, "ready") {
+        .Some(v) => move v,
+        .None => return false,
+    }) != .Some(true) {
+        return false
+    }
+    let selected: i64 = match kit.json_as_i64(match kit.json_obj_get(match kit.json_obj_get(client, "player") {
+        .Some(v) => move v,
+        .None => return false,
+    }, "selected_slot") {
+        .Some(v) => move v,
+        .None => return false,
+    }) {
+        .Some(n) => n,
+        .None => return false,
+    }
+    if selected != 0i64 {
+        return false
+    }
+    let server: std.json.Value = match kit.json_obj_get(state, "server") {
+        .Some(v) => move v,
+        .None => return false,
+    }
+    let count: i64 = match kit.json_as_i64(match kit.json_obj_get(server, "player_count") {
+        .Some(v) => move v,
+        .None => return false,
+    }) {
+        .Some(n) => n,
+        .None => return false,
+    }
+    if count <= 0i64 {
+        return false
+    }
+    let local: std.json.Value = match kit.json_obj_get(server, "player") {
+        .Some(v) => move v,
+        .None => return true,
+    }
+    match kit.json_as_bool(match kit.json_obj_get(local, "client_loaded") {
+        .Some(v) => move v,
+        .None => return true,
+    }) {
+        .Some(false) => return false,
+        _ => {},
+    }
+    match kit.json_as_bool(match kit.json_obj_get(local, "teleport_pending") {
+        .Some(v) => move v,
+        .None => return true,
+    }) {
+        .Some(true) => return false,
+        _ => {},
+    }
+    true
+}
+
+
+priv fn summarize_saved(db: std.json.Value) -> str fails { kit.ToolError } {
+    let plots: std.json.Value = jfield(db, "plots")?
+    let n: u64 = jlist_len(plots)
+    let rows: Vec<i64> = Vec.new<i64>()
+    let summaries: Vec<std.json.Value> = Vec.new<std.json.Value>()
+    let i: u64 = 0u64
+    while i < n {
+        let plot: std.json.Value = jlist_at(plots, i)?
+        let garden: std.json.Value = jfield(plot, "garden")?
+        let name: str = jstr_field(plot, "name")?
+        let row_count: i64 = jlist_len(jfield(garden, "rows")?).to_i64()
+        let site_count: i64 = jlist_len(jfield(garden, "sites")?).to_i64()
+        let tick: i64 = sav_plot_i64(garden, "tick")
+        let workers: std.json.Value = jfield(jfield(garden, "fleet")?, "workers")?
+        let pending: i64 = jlist_len(jfield(plot, "pending")?).to_i64()
+        let wear: Vec<std.json.Value> = Vec.new<std.json.Value>()
+        let w: u64 = 0u64
+        while w < jlist_len(workers) {
+            wear.push(jfield(jlist_at(workers, w)?, "wear")?)
+            w += 1u64
+        }
+        rows.push(row_count)
+        let so: std.json.ObjectBuilder = obj_new()
+        so.push("name", kit.json_str(name))
+        so.push("rows", kit.json_i64(row_count))
+        so.push("sites", kit.json_i64(site_count))
+        so.push("active_ticks", kit.json_i64(tick))
+        so.push("workers", kit.json_i64(jlist_len(workers).to_i64()))
+        so.push("pending", kit.json_i64(pending))
+        so.push("worker_wear", kit.json_list(move wear))
+        summaries.push(so.finish())
+        i += 1u64
+    }
+    rows.sort_by(|a: i64, b: i64| -> Ordering { if a < b { .Less } else if a > b { .Greater } else { .Equal } })
+    if rows.len() != 2u64 || rows[0] != 3i64 || rows[1] != 16i64 {
+        fail kit.tool_err("Expected two saved farms")
+    }
+    let j: u64 = 0u64
+    while j < n {
+        let plot: std.json.Value = jlist_at(plots, j)?
+        let name: str = jstr_field(plot, "name")?
+        let garden: std.json.Value = jfield(plot, "garden")?
+        let site_count: i64 = jlist_len(jfield(garden, "sites")?).to_i64()
+        let workers: std.json.Value = jfield(jfield(garden, "fleet")?, "workers")?
+        let pending: i64 = jlist_len(jfield(plot, "pending")?).to_i64()
+        if name == "Sunfield" {
+            if site_count != 95i64 || jlist_len(workers) != 1u64 {
+                fail kit.tool_err("Incomplete Sunfield save (sites=$site_count, workers=${jlist_len(workers)})")
+            }
+        } else {
+            if site_count != 5i64 {
+                fail kit.tool_err("Unsettled planting on $name (sites=$site_count, expected 5)")
+            }
+        }
+        if pending != 0i64 {
+            fail kit.tool_err("Unsettled pending block edits on $name (pending=$pending)")
+        }
+        j += 1u64
+    }
+    let diet_count: i64 = jlist_len(jfield(db, "diets")?).to_i64()
+    if diet_count < 1i64 {
+        fail kit.tool_err("Expected persisted player diet record")
+    }
+    let o: std.json.ObjectBuilder = obj_new()
+    o.push("verified", kit.json_str("MSAV1 / MWSV1 / MSRG / active garden pages"))
+    o.push("schema", jfield(db, "schema")?)
+    o.push("diets", kit.json_i64(diet_count))
+    o.push("plots", kit.json_list(move summaries))
+    obj_finish(move o)
+}
+
+priv fn sav_plot_i64(garden: std.json.Value, key: str) -> i64 {
+    match kit.json_as_i64(match kit.json_obj_get(garden, key) {
+        .Some(v) => move v,
+        .None => kit.json_i64(0i64),
+    }) {
+        .Some(n) => n,
+        .None => 0i64,
+    }
+}
+
+priv fn run_extract_version(manifest: str) -> str fails { kit.ToolError } {
+    let tag: i64 = stl_find(manifest, "version:")
+    if tag < 0i64 {
+        fail kit.tool_err("Techarium manifest has no version")
+    }
+    let rest: str = kit.slice_str(manifest, tag.to_u64() + 8u64, manifest.len())
+    let open: i64 = stl_find(rest, "\"")
+    if open < 0i64 {
+        fail kit.tool_err("Techarium manifest has no version")
+    }
+    let tail: str = kit.slice_str(rest, open.to_u64() + 1u64, rest.len())
+    let close: i64 = stl_find(tail, "\"")
+    if close < 0i64 {
+        fail kit.tool_err("Techarium manifest has no version")
+    }
+    kit.slice_str(tail, 0u64, close.to_u64())
+}
+
+
+priv fn saved_ledger_of(game_dir: str) -> std.json.Value needs { std.sys.Fs } fails { kit.ToolError } {
+    let frame: Vec<u8> = saved_primary(game_dir)?
+    let region_bytes: Vec<u8> = saved_unframe(frame)?
+    let blobs: Map<u64, Vec<u8>> = saved_bucket(region_bytes)?
+    saved_ledger(blobs)?
+}
+
+priv fn saved_farms(game_dir: str) -> std.json.Value needs { std.sys.Fs } fails { kit.ToolError } {
+    let db: std.json.Value = saved_ledger_of(game_dir)?
+    let db_keys: Vec<str> = Vec.new<str>()
+    db_keys.push("schema")
+    db_keys.push("serial")
+    db_keys.push("plots")
+    db_keys.push("diets")
+    if !sav_exact_keys(db, db_keys)? {
+        fail kit.tool_err("Invalid Techarium ledger")
+    }
+    match jfield(db, "diets")? {
+        .List { .. } => {},
+        _ => fail kit.tool_err("Invalid Techarium ledger"),
+    }
+    if sav_i64(db, "schema")? != 1i64 {
+        fail kit.tool_err("Invalid Techarium ledger")
+    }
+    let serial: i64 = sav_i64(db, "serial")?
+    let plots: std.json.Value = jfield(db, "plots")?
+    let n: u64 = jlist_len(plots)
+    if serial < 0i64 || n.to_i64() > serial {
+        fail kit.tool_err("Invalid Techarium ledger")
+    }
+    let ids: Map<str, bool> = Map.new<str, bool>()
+    let i: u64 = 0u64
+    while i < n {
+        let plot: std.json.Value = jlist_at(plots, i)?
+        let id: str = jstr_field(plot, "id")?
+        if id.len() == 0u64 || ids.contains(id) {
+            fail kit.tool_err("Missing or ambiguous Techarium plot identity")
+        }
+        ids.insert(id, true)
+        let garden: std.json.Value = jfield(plot, "garden")?
+        match kit.json_obj_get(garden, "rows") {
+            .Some(_) => {},
+            .None => fail kit.tool_err("Incomplete Techarium garden"),
+        }
+        match kit.json_obj_get(garden, "sites") {
+            .Some(_) => {},
+            .None => fail kit.tool_err("Incomplete Techarium garden"),
+        }
+        i += 1u64
+    }
+    db
+}
+

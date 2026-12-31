@@ -1,0 +1,271 @@
+namespace registry
+
+// Loot tables, block shapes and registry line helpers for the Techarium pack.
+@derive(Copy)
+priv struct Bounds {
+    pub x0: u64
+    pub y0: u64
+    pub z0: u64
+    pub x1: u64
+    pub y1: u64
+    pub z1: u64
+}
+
+priv struct BlockRow {
+    pub id: str
+    pub path: str
+    pub enabled: bool
+}
+
+priv struct ItemRow {
+    pub id: str
+    pub path: str
+    pub nutrition: u64
+    pub container: str
+    pub enabled: bool
+    pub tab: str
+    pub saturation: u64
+    pub consume_ticks: u64
+    pub compost_bps: u64
+    pub cuisine: str
+    pub has_nutrients: bool
+    pub effects: Vec<str>
+}
+
+priv struct StageEntry {
+    pub path: str
+    pub line: str
+}
+
+priv struct Rendered {
+    pub code: str
+    pub blocks: Vec<str>
+}
+
+priv fn is_ns_byte(b: u8) -> bool {
+    (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') || b == '_' || b == '.' || b == '-'
+}
+
+priv fn is_path_byte(b: u8) -> bool {
+    is_ns_byte(b) || b == '/'
+}
+
+priv fn all_ns_bytes(s: str) -> bool {
+    let raw: Vec<u8> = std.bytes.of_str(s)
+    let i: u64 = 0u64
+    while i < raw.len() {
+        if !is_ns_byte(raw[i]) {
+            return false
+        }
+        i += 1u64
+    }
+    true
+}
+
+priv fn all_path_bytes(s: str) -> bool {
+    let raw: Vec<u8> = std.bytes.of_str(s)
+    let i: u64 = 0u64
+    while i < raw.len() {
+        if !is_path_byte(raw[i]) {
+            return false
+        }
+        i += 1u64
+    }
+    true
+}
+
+// Enforce Marrow's strict resource IDs before emitting Blood or file names.
+priv fn resource_path(id: str, local: bool) -> str fails { kit.ToolError } {
+    let parts: Vec<str> = id.split(":")
+    if parts.len() != 2u64 {
+        fail kit.tool_err("Invalid resource ID \"${id}\"")
+    }
+    let ns: str = parts[0].clone()
+    let path: str = parts[1].clone()
+    if ns.len() == 0u64 || ns.len() > 64u64 || path.len() == 0u64 || path.len() > 191u64 {
+        fail kit.tool_err("Invalid resource ID \"${id}\"")
+    }
+    if id.contains("..") {
+        fail kit.tool_err("Invalid resource ID \"${id}\"")
+    }
+    if !all_ns_bytes(ns) || !all_path_bytes(path) {
+        fail kit.tool_err("Invalid resource ID \"${id}\"")
+    }
+    if ns.starts_with(".") || ns.ends_with(".") {
+        fail kit.tool_err("Invalid resource ID \"${id}\"")
+    }
+    let segs: Vec<str> = path.split("/")
+    let i: u64 = 0u64
+    while i < segs.len() {
+        if segs[i].is_empty() || segs[i] == "." {
+            fail kit.tool_err("Invalid resource ID \"${id}\"")
+        }
+        i += 1u64
+    }
+    if local && ns != "techarium" {
+        fail kit.tool_err("Cannot register another mod's ID \"${id}\"")
+    }
+    path
+}
+
+// Coordinates are in sixteenths of one block. The beds are full, walkable floors.
+priv fn shape_for(path: str) -> Option<Bounds> {
+    match path {
+        "survey_stake" => .Some(Bounds { x0: 5u64, y0: 0u64, z0: 6u64, x1: 10u64, y1: 16u64, z1: 10u64 }),
+        "gate" => .Some(Bounds { x0: 0u64, y0: 0u64, z0: 4u64, x1: 9u64, y1: 16u64, z1: 12u64 }),
+        "trellis" => .Some(Bounds { x0: 5u64, y0: 0u64, z0: 5u64, x1: 11u64, y1: 16u64, z1: 11u64 }),
+        "trellis_beam" => .Some(Bounds { x0: 0u64, y0: 0u64, z0: 0u64, x1: 16u64, y1: 4u64, z1: 16u64 }),
+        "channel" => .Some(Bounds { x0: 0u64, y0: 0u64, z0: 0u64, x1: 16u64, y1: 6u64, z1: 16u64 }),
+        "sprinkler" => .Some(Bounds { x0: 2u64, y0: 0u64, z0: 3u64, x1: 14u64, y1: 14u64, z1: 13u64 }),
+        "dock" => .Some(Bounds { x0: 0u64, y0: 0u64, z0: 0u64, x1: 16u64, y1: 7u64, z1: 16u64 }),
+        "soil_bed" => .Some(Bounds { x0: 0u64, y0: 0u64, z0: 0u64, x1: 16u64, y1: 15u64, z1: 16u64 }),
+        "board" => .Some(Bounds { x0: 0u64, y0: 0u64, z0: 0u64, x1: 16u64, y1: 12u64, z1: 16u64 }),
+        _ => shape_for_machine(path),
+    }
+}
+
+priv fn shape_for_machine(path: str) -> Option<Bounds> {
+    match path {
+        "mill" => .Some(Bounds { x0: 1u64, y0: 0u64, z0: 1u64, x1: 15u64, y1: 15u64, z1: 15u64 }),
+        "press" => .Some(Bounds { x0: 0u64, y0: 0u64, z0: 2u64, x1: 16u64, y1: 16u64, z1: 14u64 }),
+        "mixer" => .Some(Bounds { x0: 1u64, y0: 0u64, z0: 1u64, x1: 15u64, y1: 16u64, z1: 15u64 }),
+        "fermenter" => .Some(Bounds { x0: 2u64, y0: 0u64, z0: 3u64, x1: 14u64, y1: 16u64, z1: 15u64 }),
+        "fryer" => .Some(Bounds { x0: 1u64, y0: 0u64, z0: 1u64, x1: 15u64, y1: 12u64, z1: 15u64 }),
+        "wok" => .Some(Bounds { x0: 1u64, y0: 0u64, z0: 1u64, x1: 15u64, y1: 13u64, z1: 15u64 }),
+        "steamer" => .Some(Bounds { x0: 2u64, y0: 0u64, z0: 2u64, x1: 14u64, y1: 15u64, z1: 14u64 }),
+        "vat" => .Some(Bounds { x0: 0u64, y0: 0u64, z0: 2u64, x1: 16u64, y1: 13u64, z1: 16u64 }),
+        "loom" => .Some(Bounds { x0: 0u64, y0: 0u64, z0: 2u64, x1: 16u64, y1: 16u64, z1: 14u64 }),
+        "dryer" => .Some(Bounds { x0: 1u64, y0: 0u64, z0: 1u64, x1: 15u64, y1: 16u64, z1: 15u64 }),
+        "brewer" => .Some(Bounds { x0: 0u64, y0: 0u64, z0: 1u64, x1: 16u64, y1: 16u64, z1: 15u64 }),
+        "trough" => .Some(Bounds { x0: 0u64, y0: 0u64, z0: 2u64, x1: 16u64, y1: 9u64, z1: 14u64 }),
+        "apiary" => .Some(Bounds { x0: 1u64, y0: 0u64, z0: 1u64, x1: 15u64, y1: 16u64, z1: 16u64 }),
+        "fishery" => .Some(Bounds { x0: 0u64, y0: 0u64, z0: 0u64, x1: 16u64, y1: 9u64, z1: 16u64 }),
+        "nursery" => .Some(Bounds { x0: 0u64, y0: 0u64, z0: 0u64, x1: 16u64, y1: 14u64, z1: 16u64 }),
+        "seed_market" => .Some(Bounds { x0: 0u64, y0: 0u64, z0: 0u64, x1: 16u64, y1: 16u64, z1: 16u64 }),
+        "grow_light" => .Some(Bounds { x0: 0u64, y0: 8u64, z0: 0u64, x1: 16u64, y1: 16u64, z1: 16u64 }),
+        "climate_controller" => .Some(Bounds { x0: 1u64, y0: 0u64, z0: 1u64, x1: 15u64, y1: 16u64, z1: 15u64 }),
+        _ => .None,
+    }
+}
+
+priv fn box_text(shape: Option<Bounds>) -> str {
+    match shape {
+        .Some(b) => "content.BlockShapeBox.new(${b.x0}, ${b.y0}, ${b.z0}, ${b.x1}, ${b.y1}, ${b.z1})",
+        .None => "content.BlockShapeBox.full_cube()",
+    }
+
+}
+priv fn fixture_material(path: str) -> str {
+    if path == "greenhouse_glass" {
+        ".Glass, content.TOOL_PICKAXE, 0.3f32"
+    } else if path == "hedge" {
+        ".Grass, content.TOOL_SHEARS | content.TOOL_HOE, 0.3f32"
+    } else if path == "soil_bed" || path == "water_bed" {
+        ".RootedDirt, content.TOOL_SHOVEL, 0.6f32"
+    } else if path == "channel" || path == "oven" || path == "mill" || path == "wok" {
+        ".Stone, content.TOOL_PICKAXE, 1.5f32"
+    } else if path == "sprinkler" || path == "dock" || path == "mixer" || path == "fryer"
+        || path == "vat" || path == "brewer" || path == "grow_light" || path == "climate_controller" {
+        ".Copper, content.TOOL_PICKAXE, 1.5f32"
+    } else {
+        ".Wood, content.TOOL_AXE, 1.0f32"
+    }
+
+}
+priv fn fixture_line(path: str, enabled: bool) -> str {
+    let box: str = box_text(shape_for(path))
+    let material: str = fixture_material(path)
+    let flag: str = if enabled { "true" } else { "false" }
+    "    registry_fixture(mut pack, \"${path}\", ${box}, ${material}, ${flag})"
+
+}
+priv fn is_tool(path: str) -> bool {
+    path == "surveyor" || path == "pruning_shears" || path == "row_marker"
+        || path == "pollen_brush" || path == "wrench"
+
+// Give each stage a clickable outline even though players can walk through it.
+}
+priv fn outline(habit: str, stage: u64) -> Bounds {
+    if habit == "tree" {
+        return Bounds { x0: 0u64, y0: 0u64, z0: 0u64, x1: 16u64, y1: 16u64, z1: 16u64 }
+    }
+    if habit == "canopy" {
+        let tops: Vec<u64> = [10u64, 8u64, 6u64, 4u64]
+        return Bounds { x0: 0u64, y0: tops[stage], z0: 0u64, x1: 16u64, y1: 16u64, z1: 16u64 }
+    }
+    let insets: Vec<u64> = [4u64, 3u64, 1u64, 1u64]
+    let heights: Vec<u64> = if habit == "root" || habit == "fungus" {
+        [6u64, 9u64, 12u64, 12u64]
+    } else {
+        [6u64, 10u64, 14u64, 16u64]
+    }
+    let inset: u64 = insets[stage]
+    let top: u64 = heights[stage]
+    Bounds { x0: inset, y0: 0u64, z0: inset, x1: 16u64 - inset, y1: top, z1: 16u64 - inset }
+
+}
+priv fn effects_mask_for(effects: Vec<str>) -> u64 {
+    let mask: u64 = 0u64
+    for e in effects {
+        if e == "warmth" { mask = mask | 1u64 }
+        if e == "nourish" { mask = mask | 2u64 }
+        if e == "focus" { mask = mask | 4u64 }
+        if e == "vitality" { mask = mask | 8u64 }
+        if e == "zest" { mask = mask | 16u64 }
+    }
+    mask
+}
+
+priv fn tip_flags_for(path: str, cuisine: str, has_nutrients: bool) -> u64 {
+    let flags: u64 = 0u64
+    if cuisine != "" { flags = flags | 1u64 }
+    if has_nutrients { flags = flags | 2u64 }
+    if path == "custom_sandwich" { flags = flags | 4u64 }
+    flags
+}
+
+priv fn item_line(id: str, path: str, tab: str, nutrition: u64, saturation: u64, consume_ticks: u64, compost_bps: u64, container: str, cuisine: str, has_nutrients: bool, effects: Vec<str>, enabled: bool, registered: Vec<str>) -> str fails { kit.ToolError } {
+    if container.len() > 0u64 {
+        let target: str = resource_path(container, false)?
+        if container.starts_with("techarium:") && !registered.contains(target) {
+            fail kit.tool_err("Missing container \"${container}\" for ${id}")
+        }
+    }
+    let cat: str = if nutrition > 0u64 {
+        "ITEM_FOOD"
+    } else if is_tool(path) {
+        "ITEM_TOOL"
+    } else {
+        "ITEM_PLAIN"
+    }
+    let flag: str = if enabled { "true" } else { "false" }
+    let mask: u64 = effects_mask_for(effects)
+    let tips: u64 = tip_flags_for(path, cuisine, has_nutrients)
+    "    registry_item(mut pack, \"${path}\", content.${cat}, \"${tab}\", ${nutrition}, ${saturation}, ${consume_ticks}, ${compost_bps}, \"${container}\", ${mask}, ${tips}, ${flag})"
+}
+
+priv fn stage_line(path: str, bounds: Bounds) -> str {
+    "    registry_stage(mut pack, \"${path}\", content.BlockShapeBox.new(${bounds.x0}, ${bounds.y0}, ${bounds.z0}, ${bounds.x1}, ${bounds.y1}, ${bounds.z1}))"
+
+}
+priv fn loot_text(path: str) -> str {
+    "{\n  \"type\": \"minecraft:block\",\n  \"pools\": [\n    {\n      \"rolls\": 1,\n      \"condition\": {\n        \"type\": \"minecraft:survives_explosion\"\n      },\n      \"entries\": [\n        {\n          \"type\": \"minecraft:item\",\n          \"name\": \"techarium:${path}\"\n        }\n      ]\n    }\n  ],\n  \"random_sequence\": \"techarium:blocks/${path}\"\n}\n"
+
+}
+priv fn min_str(move xs: Vec<str>) -> str {
+    let ordered: Vec<str> = xs
+    ordered.sort_by(|a: str, b: str| -> Ordering { std.text.cmp(a, b) })
+    ordered[0].clone()
+}
+
+priv fn blocks_contains(blocks: Vec<BlockRow>, path: str) -> bool {
+    let i: u64 = 0u64
+    while i < blocks.len() {
+        if blocks[i].path == path {
+            return true
+        }
+        i += 1u64
+    }
+    false
+
+}

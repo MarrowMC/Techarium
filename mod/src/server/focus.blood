@@ -1,0 +1,158 @@
+namespace techarium
+
+// Minecraft yaw starts at +Z and turns toward -X. Positive pitch looks down.
+// Outline shapes include non-colliding fruit and stop at the first obstruction.
+priv fn focus_hit(who: Player) -> Option<marrow.BlockHit> needs { marrow.WorldRead } {
+    let (pos, yaw, pitch) = marrow.WorldRead.player_pose(who.pid)?
+    let height = marrow.WorldRead.player_eye_height(who.pid)?
+    let eye = marrow.Vec3d { x: pos.x, y: pos.y + height.to_f64(), z: pos.z }
+    let radians = std.f64.PI / 180.0f64
+    let turn = yaw.to_f64() * radians
+    let tilt = pitch.to_f64() * radians
+    let flat = std.f64.cos(tilt)
+    let dir = marrow.Vec3d {
+        x: -std.f64.sin(turn) * flat, y: -std.f64.sin(tilt), z: std.f64.cos(turn) * flat
+    }
+    let reach = if who.creative { 5.0f32 } else { 4.5f32 }
+    marrow.WorldRead.raycast_shapes(who.dim, eye, dir, reach, marrow.RAYCAST_OUTLINE)
+}
+
+priv fn focus_survey(cache: Region, now: u64) -> Option<view farm.Field> from { cache } {
+    if cache.refresh > now && cache.field is .Some(field) { return .Some(field) }
+    .None
+}
+
+priv fn focus_crop(plot: farm.Plot, field: farm.Field, book: farm.Almanac, spot: farm.Spot, block: str) -> str {
+    let .Some(i) = plot.garden.site_at(spot) else { return "" }
+    let site: view farm.Site = plot.garden.sites[i]
+    let .Some(j) = farm.crop_index(book.crops, site.plant.crop_id) else { return "" }
+    let crop: view farm.Crop = book.crops.crops[j]
+    if site.model(crop) != block { return "" }
+    let hint = inspect_site(plot, field, book, i)
+    // Keep the two-line card focused on the action or the repair.
+    if site.plant.ripe && hint.len() < 64 && field.condition_in(site, crop, plot.garden).is_empty() {
+        let strain = plot.garden.strain_of(crop.id.clone())
+        if farm.preview_pick(site.plant, crop, site.plant.revision, strain, site.weeds, site.stress, field.agronomy.botanical_pollination) is .Ok(pick) {
+            let item = display_name(pick.produce)
+            let extra = " · ${pick.count} × $item"
+            if hint.len() + extra.len() <= 64 { hint.push(extra) }
+        }
+    }
+    move hint
+}
+
+priv fn focus_dock(g: farm.Garden, field: farm.Field, rules: farm.Rules, at: farm.Tile) -> str {
+    for i in 0..g.fleet.workers.len() {
+        let w: view farm.Worker = g.fleet.workers[i]
+        if w.dock != at { continue }
+        let state = if w.enabled { w.status.clone() } else { "Paused" }
+        let count = farm.stock_total(w.cargo)
+        let load = if w.cargo.items.len() == 1 && w.cargo.items[0].item.len() <= 32 {
+            "$count × ${display_name(w.cargo.items[0].item)}"
+        } else { "$count cargo" }
+        return "${w.name} (${w.at.x}, ${w.at.z}) · $load · $state"
+    }
+    if !rules.allow_automation { return "Dock · Farmers are disabled in this pack." }
+    if !field.issue.is_empty() { return field.issue.clone() }
+    if g.fleet.workers.len() >= rules.workers_per_plot.to_u64() { return "Dock · Farmer limit reached." }
+    if field.crates.is_empty() { return "Dock · Place a harvest crate with an open lane." }
+    "Empty dock · Use a Farmer here to deploy it."
+}
+
+priv fn focus_station(g: farm.Garden, field: farm.Field, rules: farm.Rules, station: str) -> str {
+    if station == "counter" && !g.output.locked {
+        let ready = farm.stock_total(g.output)
+        if ready > 0 { return "Counter · $ready prepared · Collect with an empty hand." }
+    }
+    if !rules.allow_kitchen { return "Kitchen disabled in this pack." }
+    if g.pantry.locked { return "Place a harvest crate for ingredients." }
+    if !field.issue.is_empty() { return field.issue.clone() }
+    let title = std.text.ascii_upper_str(station[0..1].clone())
+    title.push(station[1..station.len()].clone())
+    for i in 0..g.kitchen.orders.len() {
+        let order: view farm.KitchenOrder = g.kitchen.orders[i]
+        if order.recipe.station != station { continue }
+        if order.phase is .Ready(_) { return "$title · ${order.recipe.name} ready · Make room for output." }
+        if order.phase is .Working { .. } { return "$title · Preparing ${order.recipe.name}" }
+    }
+    "$title · Inspect with a surveyor · Change recipes with a wrench."
+}
+
+// Match fixtures to the surveyed column, including raised beds. A station
+// elsewhere in the same field cannot validate a block stacked on this one.
+priv fn focus_target(plot: farm.Plot, field: farm.Field, book: farm.Almanac, spot: farm.Spot, block: str) -> str {
+    let at = spot.at
+    let area = plot.area
+    if field.terrain.area != area || field.land.bounds() != area { return "" }
+    let width = (area.max_x - area.min_x + 1).to_u64()
+    let index = (at.z - area.min_z).to_u64() * width + (at.x - area.min_x).to_u64()
+    let .Some(column) = field.terrain.columns.get_view(index) else { return "" }
+    let level = spot.height - column.ground.elevation
+    let kind = column.ground.kind
+    let g: view farm.Garden = plot.garden
+    if !area.inside(at) {
+        if level != 0 { return "" }
+        if kind is .Gate && gate_block(block) {
+            if !field.issue.is_empty() { return field.issue.clone() }
+            let held = farm.stock_total(g.recovery)
+            if held > 0 { return "${plot.name} · Gate recovery · $held to collect" }
+            return "${plot.name} · ${g.rows.len()} rows · Step inside and use the gate for the Field Desk."
+        }
+        if kind is .Boundary && (block == "techarium:hedge" || block == "techarium:survey_stake"
+            || block.ends_with("_fence") || block.ends_with("_wall")) {
+            if !field.issue.is_empty() { return field.issue.clone() }
+            return "${plot.name} · Gate at (${plot.gate.x}, ${plot.gate.z})"
+        }
+        return ""
+    }
+    if block.starts_with("techarium:crop_") { return focus_crop(plot, field, book, spot, block) }
+    if block == "techarium:orchard_trunk" && level >= 0 && level <= 2 && field.land.at(at).kind is .Trunk {
+        return "Orchard trunk · Aim at a fruit cluster to pick it."
+    }
+    if (block == "techarium:trellis" && kind is .Trellis && level >= 0)
+        || (block == "techarium:trellis_beam" && column.ground.trellis && level >= 2) {
+        return "Trellis support · Pick the hanging clusters."
+    }
+    if level == -1 && soil(block) && column.soil == block && (kind is .Bed || kind is .Water || kind is .Trellis) {
+        if g.at_root(at) is .Some(i) {
+            if g.sites[i].plant.spent { return inspect_site(plot, field, book, i) }
+            return "Planted bed · Aim at the crop to inspect it."
+        }
+        if g.row_at(at) is .Some(i) { return "Row ${g.rows[i].id} · Plant a seed, cutting or sapling." }
+        if block == "minecraft:farmland" { return "" }
+        return "Use a row marker on both ends of the bed."
+    }
+    if level != 0 { return "" }
+    if block == "techarium:seed_market" && column.market {
+        return if book.rules.allow_seed_market { market_sign() } else { "Seed Market closed by this pack." }
+    }
+    if block == "techarium:dock" && kind is .Dock { return focus_dock(g, field, book.rules, at) }
+    if block == "techarium:crate" && kind is .Crate {
+        return "Pantry ${farm.stock_total(g.pantry)}/${g.pantry.capacity} · Crates ${field.crates.len()}"
+    }
+    if !column.station.is_empty() && station_name(block) == column.station {
+        return focus_station(g, field, book.rules, column.station)
+    }
+    ""
+}
+
+/// Called with a current player_info snapshot. A miss clears the previous
+/// reading. Looking never refreshes a survey, changes a selection or acts.
+fn field_focus(s: Server, who: Player) -> str needs { marrow.WorldRead } {
+    if s.db.plots.is_empty() || !s.fault.is_empty() || who.pid == 0 { return "" }
+    if marrow.WorldRead.player_dim(who.pid) != who.dim { return "" }
+    let .Some(hit) = focus_hit(who) else { return "" }
+    if hit.dim != who.dim || hit.block_id == 0 || hit.block_id == marrow.BLOCK_UNLOADED { return "" }
+    let at = farm.Tile { x: hit.x, z: hit.z }
+    let .Some(i) = s.db.locate(who.dim, at) else { return "" }
+    let plot: view farm.Plot = s.db.plots[i]
+    if plot.hand.pending() || !plot.custody.physical() || !plot.permits(who.uid) || !plot.pending.is_empty() { return "" }
+    if hit.y < plot.y - 1 || hit.y > plot.y + 6 { return "" }
+    let .Some(cache) = s.regions.get_view(i) else { return "" }
+    let .Some(field) = focus_survey(cache, s.clock) else { return "" }
+    if !may_build(who.pid, who.dim, hit.y, at) || !available(plot.area, who.dim) { return "" }
+    if marrow.WorldRead.get_block(who.dim, hit.x, hit.y, hit.z) != hit.block_id { return "" }
+    let block = base_name(block_name(hit.block_id))
+    let spot = farm.Spot { at, height: hit.y - plot.y }
+    focus_target(plot, field, s.book, spot, block)
+}

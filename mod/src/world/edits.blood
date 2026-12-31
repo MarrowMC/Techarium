@@ -1,0 +1,214 @@
+namespace techarium
+
+/// Plan against an observation before charging anything. Only the creative
+/// blueprint may replace a natural floor. Neither path clears a building.
+fn arrange(mut v: Volume, pid: u32, pieces: [farm.Piece], foundation: bool) -> Result<Vec<farm.Change>, str>
+    needs { marrow.WorldRead } {
+    let edits = Vec.new<farm.Change>()
+    let ids = Map.new<str, u32>()
+    for piece in pieces {
+        let spot = piece.spot
+        let p = spot.at
+        let y = v.y + spot.height
+        if !may_build(pid, v.dim, y, p) { return .Err("Protected at (${p.x}, $y, ${p.z}).") }
+        let prior = v.block(spot)
+        let floor = foundation && spot.height == -1
+        if floor {
+            let base = base_name(prior)
+            if !empty_block(base) && base != "minecraft:grass_block" && base != "minecraft:dirt"
+                && base != "minecraft:sand" && base != "minecraft:stone" && base != "minecraft:coarse_dirt" {
+                return .Err("Choose a clear site. The example would replace $prior at (${p.x}, $y, ${p.z}).")
+            }
+        } else if !empty_block(prior) { return .Err("Clear $prior at (${p.x}, $y, ${p.z}).") }
+        if ids.get_view(piece.block).is_none() {
+            let .Some(id) = marrow.WorldRead.block_state_id(piece.block) else { return .Err("Unknown block ${piece.block}.") }
+            ids.insert(piece.block.clone(), id)
+        }
+        let .Some(state) = ids.lookup(piece.block) else { return .Err("Missing registered state.") }
+        if !v.apply(spot, state, piece.block) { return .Err("Keep the planting inside the surveyed volume.") }
+        if piece.block != base_name(prior) {
+            edits.push(farm.Change { spot, before: move prior, after: piece.block.clone() })
+        }
+    }
+    .Ok(move edits)
+}
+
+fn matches_state(actual: str, expected: str) -> bool {
+    if actual == expected { return true }
+    if expected.contains("[") { return false }
+    base_name(actual) == expected
+}
+
+/// Verify all accepted writes against a later observation. An unaccepted
+/// suffix stays in the save. A foreign edit may block a change indefinitely
+/// but can never be silently overwritten by a stale crop or construction job.
+/// Drop pending edits whose target state is already present in the live volume.
+fn settle_pending(mut plot: farm.Plot, v: Volume) -> bool {
+    let before = plot.pending.len()
+    plot.pending.retain { edit => !matches_state(v.block(edit.spot), edit.after) }
+    plot.pending.len() != before
+}
+
+/// Drop pending edits whose target block state is already committed in loaded
+/// chunks, without a full-volume survey or an active player ID. Edits in
+/// unloaded chunks or whose live block does not match `after` stay queued.
+fn settle_pending_live(mut plot: farm.Plot) -> bool needs { marrow.WorldRead } {
+    if plot.pending.is_empty() { return false }
+    let before = plot.pending.len()
+    let keep = Vec.new<farm.Change>()
+    for edit in plot.pending {
+        let p = edit.spot.at
+        let y = plot.y + edit.spot.height
+        let loaded = marrow.WorldRead.is_loaded(plot.dim, chunk(p.x), chunk(p.z))
+        let settled = if loaded {
+            let actual = block_name(marrow.WorldRead.get_block(plot.dim, p.x, y, p.z))
+            !actual.is_empty() && matches_state(actual, edit.after)
+        } else {
+            false
+        }
+        if !settled { keep.push(edit.clone()) }
+    }
+    plot.pending = move keep
+    plot.pending.len() != before
+}
+
+/// Dispatch up to one batch of freshly queued edits on the same tick they are
+/// created so crop growth and harvests land before the next tick's interactions.
+fn emit_pending(plot: farm.Plot, pid: u32) needs { marrow.WorldRead, marrow.WorldWrite } {
+    if plot.pending.is_empty() || pid == 0 { return }
+    let coords = Vec.new<i32>()
+    let states = Vec.new<u32>()
+    for edit in plot.pending {
+        if states.len() >= 384 { break }
+        let p = edit.spot.at
+        let y = plot.y + edit.spot.height
+        if !may_build(pid, plot.dim, y, p) { continue }
+        let .Some(id) = marrow.WorldRead.block_state_id(edit.after) else { continue }
+        coords.push(p.x)
+        coords.push(y)
+        coords.push(p.z)
+        states.push(id)
+    }
+    if !states.is_empty() {
+        let _ = marrow.WorldWrite.set_blocks(plot.dim, coords.view_of(), states.view_of())
+    }
+}
+
+fn reconcile(mut plot: farm.Plot, v: Volume, pid: u32) -> Result<u32, str>
+    needs { marrow.WorldRead, marrow.WorldWrite } {
+    let coords = Vec.new<i32>()
+    let states = Vec.new<u32>()
+    let missing = Vec.new<farm.Change>()
+    let reason = ""
+    for edit in plot.pending {
+        let actual = v.block(edit.spot)
+        if matches_state(actual, edit.after) { continue }
+        missing.push(edit.clone())
+        if states.len() >= 384 || !reason.is_empty() { continue }
+        let p = edit.spot.at
+        let y = plot.y + edit.spot.height
+        let lost_stage = empty_block(actual) && plant_piece(base_name(edit.before))
+        if !lost_stage && !matches_state(actual, edit.before) {
+            reason = "Conflict at (${p.x}, $y, ${p.z}). Clear the obstruction or use /techarium repair keep ${p.x} $y ${p.z}."
+            continue
+        }
+        if !may_build(pid, plot.dim, y, p) {
+            reason = "Waiting for permission at (${p.x}, $y, ${p.z})."
+            continue
+        }
+        let .Some(id) = marrow.WorldRead.block_state_id(edit.after) else {
+            reason = "Restore the block definition for ${edit.after}."
+            continue
+        }
+        coords.push(p.x)
+        coords.push(y)
+        coords.push(p.z)
+        states.push(id)
+    }
+    plot.pending = move missing
+    if !reason.is_empty() { return .Err(move reason) }
+    if states.is_empty() { return .Ok(0) }
+    let written = marrow.WorldWrite.set_blocks(plot.dim, coords.view_of(), states.view_of())
+    if written == 0 { return .Err("Waiting for room in the world edit queue.") }
+    .Ok(written)
+}
+
+fn plot_field(v: Volume, plot: farm.Plot, book: farm.Almanac) -> Result<farm.Field, str>
+    needs { marrow.WorldRead, marrow.Core } {
+    let terrain = terrain_for(v, plot.gate, book.rules)
+    let field = farm.survey_field(terrain, plot.garden, book.crops, plot.gate, book.rules.agronomy)?
+    // Missing add-ons, a changed substrate, or a removed fruit block stop
+    // the affected site. Unrelated crops continue at full speed.
+    for site in plot.garden.sites {
+        let .Some(i) = farm.crop_index(book.crops, site.plant.crop_id) else { continue }
+        let c = book.crops.crops[i]
+        let actual = v.block(site.fruit)
+        if !matches_state(actual, site.model(c)) { field.blocked.insert(site.key) }
+        if c.habit == "tree" {
+            let root = farm.Spot { at: site.root, height: site.fruit.height - 2 }
+            if base_name(v.block(root)) != "techarium:orchard_trunk" { field.blocked.insert(site.key) }
+        }
+    }
+    .Ok(move field)
+}
+
+test "settle_pending_live drops committed blocks and keeps unapplied or unloaded edits" {
+    let sim = marrow.sim_new()
+    defer marrow.sim_close(move sim)
+    let no_boxes: [f32; 0] = []
+    marrow.sim_register_block_state(sim, 10u32, "techarium:crop_potato_2", true, 0u32, 0.0f32, no_boxes)
+    marrow.sim_register_block_state(sim, 11u32, "techarium:crop_potato_3", true, 0u32, 0.0f32, no_boxes)
+    marrow.sim_set_chunk_loaded(sim, 0i32, 0i32, 0i32, true)
+    marrow.sim_set_chunk_loaded(sim, 0i32, 1i32, 0i32, false)
+    provide { marrow.SimHost(sim) } {
+        let coords: [i32; 9] = [2i32, -60i32, 2i32, 3i32, -60i32, 2i32, 18i32, -60i32, 2i32]
+        let states: [u32; 3] = [11u32, 10u32, 11u32]
+        assert marrow.WorldWrite.set_blocks(0i32, coords, states) == 3u32
+        let .Ok(custody) = farm.Custody.new("plot-1", "u1") else { assert false; return }
+        let plot = farm.Plot {
+            id: "plot-1", owner: "u1", name: "Sunfield", dim: 0i32, y: -60i32,
+            area: farm.Bounds { min_x: 0i32, max_x: 20i32, min_z: 0i32, max_z: 10i32 },
+            gate: farm.Tile { x: 0i32, z: 0i32 },
+            custody: move custody,
+            pending: [
+                farm.Change { spot: farm.Spot { at: farm.Tile { x: 2i32, z: 2i32 } }, before: "techarium:crop_potato_2", after: "techarium:crop_potato_3" },
+                farm.Change { spot: farm.Spot { at: farm.Tile { x: 3i32, z: 2i32 } }, before: "techarium:crop_potato_2", after: "techarium:crop_potato_3" },
+                farm.Change { spot: farm.Spot { at: farm.Tile { x: 18i32, z: 2i32 } }, before: "techarium:crop_potato_2", after: "techarium:crop_potato_3" },
+            ],
+        }
+        assert settle_pending_live(mut plot)
+        assert plot.pending.len() == 2u64
+        assert plot.pending[0].spot.at.x == 3i32
+        assert plot.pending[1].spot.at.x == 18i32
+        assert !settle_pending_live(mut plot)
+        marrow.sim_set_chunk_loaded(sim, 0i32, 1i32, 0i32, true)
+        assert settle_pending_live(mut plot)
+        assert plot.pending.len() == 1u64
+        assert plot.pending[0].spot.at.x == 3i32
+    }
+}
+
+test "settle_pending_live matches suffixed live block states" {
+    let sim = marrow.sim_new()
+    defer marrow.sim_close(move sim)
+    let no_boxes: [f32; 0] = []
+    marrow.sim_register_block_state(sim, 12u32, "techarium:crop_potato_3[age=7]", true, 0u32, 0.0f32, no_boxes)
+    marrow.sim_set_chunk_loaded(sim, 0i32, 0i32, 0i32, true)
+    provide { marrow.SimHost(sim) } {
+        let coords: [i32; 3] = [2i32, -60i32, 2i32]
+        let states: [u32; 1] = [12u32]
+        assert marrow.WorldWrite.set_blocks(0i32, coords, states) == 1u32
+        let .Ok(custody) = farm.Custody.new("plot-1", "u1") else { assert false; return }
+        let plot = farm.Plot {
+            id: "plot-1", owner: "u1", name: "Sunfield", dim: 0i32, y: -60i32,
+            area: farm.Bounds { min_x: 0i32, max_x: 20i32, min_z: 0i32, max_z: 10i32 },
+            gate: farm.Tile { x: 0i32, z: 0i32 },
+            custody: move custody,
+            pending: [
+                farm.Change { spot: farm.Spot { at: farm.Tile { x: 2i32, z: 2i32 } }, before: "techarium:crop_potato_2", after: "techarium:crop_potato_3" },
+            ],
+        }
+        assert settle_pending_live(mut plot)
+        assert plot.pending.is_empty()
+    }
+}

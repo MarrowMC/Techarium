@@ -1,0 +1,479 @@
+namespace farm
+
+test "agronomy defaults keep base hazards off and grades on" {
+    let base = AgronomyRules {}
+    assert base.allow_grades
+    assert base.grade_select_cost == 4
+    assert base.grade_max == 3
+    assert !base.botanical_pollination
+    assert !base.legume_nitrogen
+    assert !base.soil_depletion
+    assert base.soil_drain_per_harvest == 25
+    assert base.soil_fallow_recovery == 5
+    assert base.crop_rotation_penalty == 20
+    assert !base.weeds
+    assert base.weed_interval_ticks == 800
+    assert !base.weed_spread
+    assert base.mulch_suppression == 75
+    assert !base.plant_hazards
+    assert base.drought_stress_ticks == 1200
+    assert !base.blight_spread
+    assert base.lethal_stress == 0
+    assert base.overripe_rot_ticks == 0
+    assert base.validate().is_ok()
+    assert test_rules().agronomy.validate().is_ok()
+    assert AgronomyRules { grade_select_cost: 0 }.validate().is_err()
+    assert AgronomyRules { grade_select_cost: 65 }.validate().is_err()
+    assert AgronomyRules { grade_max: 4 }.validate().is_err()
+    assert AgronomyRules { soil_drain_per_harvest: 101 }.validate().is_err()
+    assert AgronomyRules { soil_fallow_recovery: 101 }.validate().is_err()
+    assert AgronomyRules { crop_rotation_penalty: 101 }.validate().is_err()
+    assert AgronomyRules { weed_interval_ticks: 99 }.validate().is_err()
+    assert AgronomyRules { weed_interval_ticks: 100001 }.validate().is_err()
+    assert AgronomyRules { mulch_suppression: 101 }.validate().is_err()
+    assert AgronomyRules { drought_stress_ticks: 99 }.validate().is_err()
+    assert AgronomyRules { drought_stress_ticks: 100001 }.validate().is_err()
+    assert AgronomyRules { lethal_stress: 6 }.validate().is_err()
+    assert AgronomyRules { overripe_rot_ticks: 100001 }.validate().is_err()
+    assert AgronomyRules { grade_select_cost: 1, grade_max: 0, weed_interval_ticks: 100, drought_stress_ticks: 100 }.validate().is_ok()
+}
+
+test "named grades title focus ranks and upgrade costs" {
+    let wild = Strain {}
+    assert wild.grade_name() == "Wild"
+    assert wild.title("Tomato") == "Tomato"
+    assert wild.yield_rank() == 0
+    assert wild.extra_max_yield() == 0
+    assert wild.growth_bonus_steps() == 0
+    assert wild.weed_suppression_pct() == 0
+    assert wild.hardiness_buffer() == 0
+    let sel = Strain { grade: 1, focus: .Balanced }
+    assert sel.grade_name() == "Selected"
+    assert sel.title("Tomato") == "Selected Tomato"
+    assert Strain { grade: 2, focus: .Balanced }.title("Tomato") == "Prime Tomato"
+    assert Strain { grade: 3, focus: .Balanced }.title("Tomato") == "Heirloom Tomato"
+    assert Strain { grade: 2, focus: .Bountiful }.title("Tomato") == "Prime Bountiful Tomato"
+    assert Strain { grade: 1, focus: .Hardy }.title("Tomato") == "Selected Hardy Tomato"
+    assert Strain { grade: 1, focus: .Vigorous }.title("Tomato") == "Selected Vigorous Tomato"
+    assert Strain { grade: 1, focus: .Thrifty }.title("Tomato") == "Selected Thrifty Tomato"
+    assert Strain { grade: 0, focus: .Bountiful }.title("Tomato") == "Tomato"
+    assert parse_strain_focus("balanced") == .Ok(.Balanced)
+    assert parse_strain_focus("bountiful") == .Ok(.Bountiful)
+    assert parse_strain_focus("hardy") == .Ok(.Hardy)
+    assert parse_strain_focus("vigorous") == .Ok(.Vigorous)
+    assert parse_strain_focus("thrifty") == .Ok(.Thrifty)
+    assert parse_strain_focus("wild").is_err()
+    assert Strain { grade: 1, focus: .Balanced }.yield_rank() == 1
+    assert Strain { grade: 2, focus: .Bountiful }.yield_rank() == 3
+    assert Strain { grade: 3, focus: .Bountiful }.yield_rank() == 4
+    assert Strain { grade: 3, focus: .Hardy }.hardiness_rank() == 4
+    assert Strain { grade: 2, focus: .Vigorous }.weed_rank() == 3
+    assert Strain { grade: 2, focus: .Thrifty }.efficiency_rank() == 3
+    assert Strain { grade: 2, focus: .Balanced }.extra_max_yield() == 1
+    assert Strain { grade: 3, focus: .Bountiful }.extra_max_yield() == 3
+    assert Strain { grade: 2, focus: .Bountiful }.extra_min_yield() == 1
+    assert Strain { grade: 1, focus: .Balanced }.extra_min_yield() == 0
+    assert Strain { grade: 2, focus: .Thrifty }.growth_bonus_steps() == 2
+    assert Strain { grade: 1, focus: .Balanced }.growth_bonus_steps() == 1
+    assert Strain { grade: 0, focus: .Balanced }.soil_drain_scaled(100u32) == 100u32
+    assert Strain { grade: 1, focus: .Balanced }.soil_drain_scaled(100u32) == 80u32
+    assert Strain { grade: 2, focus: .Balanced }.soil_drain_scaled(100u32) == 65u32
+    assert Strain { grade: 3, focus: .Balanced }.soil_drain_scaled(100u32) == 50u32
+    assert Strain { grade: 3, focus: .Thrifty }.soil_drain_scaled(100u32) == 40u32
+    assert Strain { grade: 1, focus: .Vigorous }.weed_suppression_pct() == 50u32
+    assert Strain { grade: 3, focus: .Vigorous }.weed_suppression_pct() == 85u32
+    assert Strain { grade: 3, focus: .Hardy }.hardiness_buffer() == 4u8
+    let rules = AgronomyRules {}
+    assert strain_upgrade_cost(rules, 0u8, false) == 4u32
+    assert strain_upgrade_cost(rules, 1u8, false) == 8u32
+    assert strain_upgrade_cost(rules, 2u8, false) == 16u32
+    assert strain_upgrade_cost(rules, 3u8, true) == 2u32
+    assert strain_upgrade_cost(AgronomyRules { grade_select_cost: 1 }, 0u8, true) == 1u32
+    assert strain_upgrade_cost(AgronomyRules { grade_select_cost: 64 }, 2u8, false) == 64u32
+}
+
+test "select_strain promotes debits produce switches focus and rejects" {
+    let catalog = CropCatalog.new()
+    assert register_crop(mut catalog, "test:wheat", "field", "minecraft:wheat_seeds", "minecraft:wheat").is_ok()
+    let wheat = test_wheat()
+    let garden = Garden {
+        next_key: 2,
+        sites: [Site { key: 1, row: 0, root: Tile { x: 2, z: 2 }, fruit: Spot { at: Tile { x: 2, z: 2 } }, plant: sow(wheat) }],
+    }
+    assert stock_add(mut garden.pantry, "minecraft:wheat", 100)
+    assert select_strain(mut garden, catalog, test_rules(), "test:nope", .Bountiful).is_err()
+    let flat = Garden {}
+    assert select_strain(mut flat, catalog, test_rules(), "test:wheat", .Bountiful).is_err()
+    let no_grades = test_rules()
+    no_grades.agronomy.allow_grades = false
+    assert select_strain(mut garden, catalog, no_grades, "test:wheat", .Bountiful).is_err()
+    let capped = test_rules()
+    capped.agronomy.grade_max = 0
+    assert select_strain(mut garden, catalog, capped, "test:wheat", .Bountiful).is_err()
+    let s1 = match select_strain(mut garden, catalog, test_rules(), "test:wheat", .Bountiful) {
+        .Ok(s) => s,
+        .Err(_) => assert false,
+    }
+    assert s1.grade == 1 && s1.focus == .Bountiful
+    assert garden.strain_of("test:wheat") == s1
+    assert stock_count(garden.pantry, "minecraft:wheat") == 96
+    let s2 = match select_strain(mut garden, catalog, test_rules(), "test:wheat", .Bountiful) {
+        .Ok(s) => s,
+        .Err(_) => assert false,
+    }
+    assert s2.grade == 2
+    let s3 = match select_strain(mut garden, catalog, test_rules(), "test:wheat", .Bountiful) {
+        .Ok(s) => s,
+        .Err(_) => assert false,
+    }
+    assert s3.grade == 3
+    assert select_strain(mut garden, catalog, test_rules(), "test:wheat", .Bountiful).is_err()
+    let refocus = match select_strain(mut garden, catalog, test_rules(), "test:wheat", .Hardy) {
+        .Ok(s) => s,
+        .Err(_) => assert false,
+    }
+    assert refocus.grade == 3 && refocus.focus == .Hardy
+    let poor = Garden {
+        next_key: 2,
+        sites: [Site { key: 1, row: 0, root: Tile { x: 2, z: 2 }, fruit: Spot { at: Tile { x: 2, z: 2 } }, plant: sow(wheat) }],
+    }
+    assert select_strain(mut poor, catalog, test_rules(), "test:wheat", .Bountiful).is_err()
+}
+
+test "nursery graft promotes root strain toward donor grade" {
+    let plain = AgronomyRules {}
+    assert graft_promoted_strain(Strain {}, Strain { grade: 1, focus: .Hardy }, plain) == Strain { grade: 1, focus: .Hardy }
+    assert graft_promoted_strain(Strain { grade: 1, focus: .Balanced }, Strain { grade: 1, focus: .Hardy }, plain) == Strain { grade: 1, focus: .Balanced }
+    assert graft_promoted_strain(Strain { grade: 1, focus: .Balanced }, Strain { grade: 2, focus: .Hardy }, plain) == Strain { grade: 2, focus: .Balanced }
+    assert graft_promoted_strain(Strain {}, Strain { grade: 1, focus: .Hardy }, AgronomyRules { allow_grades: false }) == Strain {}
+    assert graft_promoted_strain(Strain { grade: 1, focus: .Balanced }, Strain { grade: 3, focus: .Hardy }, AgronomyRules { grade_max: 1 }) == Strain { grade: 1, focus: .Balanced }
+    let terrain = test_square_terrain(10)
+    test_set_cell(mut terrain, Tile { x: 5, z: 5 }, LandCell { kind: .Bed, headroom: 4, depth: 2 })
+    let catalog = CropCatalog.new()
+    assert register_crop(mut catalog, "test:wheat", "field", "minecraft:wheat_seeds", "minecraft:wheat").is_ok()
+    assert register_crop(mut catalog, "test:barley", "field", "test:barley_seed", "test:barley").is_ok()
+    let wheat = test_wheat()
+    let garden = Garden {
+        tick: 12,
+        estate: Estate {
+            grafted: .Some(8u64),
+            nursery: .Some(Graft {
+                root: "test:wheat", donor: "test:barley", habit: "field",
+                planting_item: "minecraft:wheat_seeds", donor_ticks: 1800, donor_yield: 4,
+            }),
+        },
+    }
+    garden.strains.insert("test:barley", Strain { grade: 2, focus: .Hardy })
+    let field = match survey_field(terrain, garden, catalog, Tile { x: 5, z: 0 }) {
+        .Ok(f) => move f,
+        .Err(_) => assert false,
+    }
+    let plan = match plan_planting(garden, field, test_rules(), Tile { x: 5, z: 5 }, wheat, true) {
+        .Ok(p) => move p,
+        .Err(_) => assert false,
+    }
+    match plan.strain_boost {
+        .Some(boost) => { assert boost.grade == 1; assert boost.focus == .Hardy },
+        .None => assert false,
+    }
+    commit_planting(mut garden, plan)
+    assert garden.estate.nursery.is_none()
+    assert garden.strain_of("test:wheat") == Strain { grade: 1, focus: .Hardy }
+}
+
+test "strain yield boost growth bonus and choked penalties" {
+    let wheat = Crop { growth_ticks: 100, min_yield: 2, max_yield: 6, peak_ticks: 10, ..test_wheat() }
+    let bed = Bed { watered: true, sheltered: true, composted: true }
+    let ripe = sow(wheat)
+    grow(mut ripe, wheat, bed, 58, 0)
+    assert ripe.ripe
+    let wild_pick = match preview_pick(ripe, wheat, 0) {
+        .Ok(h) => move h,
+        .Err(_) => assert false,
+    }
+    assert wild_pick.count == 6 && wild_pick.quality == 4
+    let prime = Strain { grade: 2, focus: .Balanced }
+    let prime_pick = match preview_pick(ripe, wheat, 0, prime) {
+        .Ok(h) => move h,
+        .Err(_) => assert false,
+    }
+    assert prime_pick.count == 7
+    let heirloom = Strain { grade: 3, focus: .Bountiful }
+    let heir_pick = match preview_pick(ripe, wheat, 0, heirloom) {
+        .Ok(h) => move h,
+        .Err(_) => assert false,
+    }
+    assert heir_pick.count == 9
+    let choked = match preview_pick(ripe, wheat, 0, Strain {}, 2) {
+        .Ok(h) => move h,
+        .Err(_) => assert false,
+    }
+    assert choked.count == 4
+    let stressed = match preview_pick(ripe, wheat, 0, Strain {}, 0, 3) {
+        .Ok(h) => move h,
+        .Err(_) => assert false,
+    }
+    assert stressed.count < wild_pick.count
+    let clean = sow(wheat)
+    grow(mut clean, wheat, bed, 20, 0)
+    let weedy = sow(wheat)
+    grow(mut weedy, wheat, Bed { watered: true, sheltered: true, composted: true, weeds: 2 }, 20, 0)
+    assert clean.progress == 35 && weedy.progress == 25
+    let paused = sow(wheat)
+    grow(mut paused, wheat, Bed { watered: true, sheltered: true, composted: true, stress: 4 }, 20, 0)
+    assert paused.progress == 0
+    let thrifty = sow(wheat)
+    grow(mut thrifty, wheat, Bed { watered: true, sheltered: true, composted: true, strain: Strain { grade: 1, focus: .Balanced } }, 20, 0)
+    assert thrifty.progress == 40
+}
+
+test "soil depletion rotation legume fallow and harvest_site" {
+    let catalog = CropCatalog.new()
+    assert register_crop(mut catalog, "test:wheat", "field", "minecraft:wheat_seeds", "minecraft:wheat").is_ok()
+    assert register_crop(mut catalog, "test:barley", "field", "test:barley_seed", "test:barley").is_ok()
+    assert register_crop(mut catalog, "test:soy", "field", "test:soy", "test:soy").is_ok()
+    catalog.crops[2].nitrogen_fixer = true
+    let wheat = test_wheat()
+    let barley = Crop { id: "test:barley", habit: "field", planting_item: "test:barley_seed", produce: "test:barley", name: "Barley" }
+    let soy = Crop { id: "test:soy", habit: "field", planting_item: "test:soy", produce: "test:soy", name: "Soy", nitrogen_fixer: true }
+    let root = Tile { x: 2, z: 2 }
+    let rich = AgronomyRules { soil_depletion: true, legume_nitrogen: true }
+    let garden = Garden {}
+    on_harvest_ecology(mut garden, root, wheat, Strain {}, rich)
+    assert garden.bed_fertility(root) == 75
+    on_harvest_ecology(mut garden, root, wheat, Strain {}, rich)
+    assert garden.bed_fertility(root) == 30
+    on_harvest_ecology(mut garden, root, barley, Strain {}, rich)
+    assert garden.bed_fertility(root) == 5
+    on_harvest_ecology(mut garden, root, soy, Strain {}, rich)
+    assert garden.bed_fertility(root) == 20
+    let thrifty = Strain { grade: 3, focus: .Thrifty }
+    let garden2 = Garden {}
+    on_harvest_ecology(mut garden2, root, wheat, thrifty, rich)
+    assert garden2.bed_fertility(root) == 90
+    let dry = AgronomyRules { soil_depletion: true }
+    let garden3 = Garden {}
+    on_harvest_ecology(mut garden3, root, soy, Strain {}, dry)
+    assert garden3.bed_fertility(root) == 75
+    let garden4 = Garden {}
+    on_harvest_ecology(mut garden4, root, wheat, Strain {}, AgronomyRules {})
+    assert garden4.fertility.keys_view().is_empty()
+    let terrain = test_square_terrain(6)
+    test_set_cell(mut terrain, Tile { x: 2, z: 2 }, LandCell { kind: .Bed, headroom: 4, depth: 2 })
+    let fallow = Garden { tick: 100 }
+    fallow.fertility.insert(tile_key(root), 50u8)
+    let book = Almanac { crops: CropCatalog.new(), recipes: RecipeBook { recipes: [] }, rules: test_rules() }
+    let dry_field = match survey_field(terrain, fallow, book.crops, Tile { x: 3, z: 0 }, AgronomyRules { soil_depletion: true, soil_fallow_recovery: 5 }) {
+        .Ok(f) => move f,
+        .Err(_) => assert false,
+    }
+    advance_ecology(mut fallow, dry_field, book, mut Vec.new<Change>())
+    assert fallow.bed_fertility(root) == 55
+    let ripe = sow(wheat)
+    grow(mut ripe, wheat, Bed { watered: true }, 1800, 0)
+    let farm = Garden { tick: 4, next_key: 2, sites: [Site { key: 1, row: 0, root, fruit: Spot { at: root }, plant: move ripe }] }
+    let soil_field = match survey_field(terrain, farm, catalog, Tile { x: 3, z: 0 }, rich) {
+        .Ok(f) => move f,
+        .Err(_) => assert false,
+    }
+    let got = match harvest_site(mut farm, 0, soil_field, wheat, 0) {
+        .Ok(h) => move h,
+        .Err(_) => assert false,
+    }
+    assert got.count >= wheat.min_yield
+    assert farm.bed_fertility(root) == 75
+}
+
+test "weeds germinate mulch suppresses spread doubles and weed jobs" {
+    let bare = Site { key: 1, row: 0, root: Tile { x: 1, z: 1 }, fruit: Spot { at: Tile { x: 1, z: 1 } }, plant: sow(test_wheat()) }
+    assert mulch_site(mut bare).is_ok()
+    assert bare.mulched
+    let spent = Site { key: 1, row: 0, root: Tile { x: 1, z: 1 }, fruit: Spot { at: Tile { x: 1, z: 1 } }, plant: Plant { crop_id: "test:wheat", revision: 1, spent: true } }
+    assert mulch_site(mut spent).is_err()
+    let mulched = Site { key: 1, row: 0, root: Tile { x: 1, z: 1 }, fruit: Spot { at: Tile { x: 1, z: 1 } }, plant: sow(test_wheat()), mulched: true }
+    assert mulch_site(mut mulched).is_err()
+    let tidy = Site { key: 1, row: 0, root: Tile { x: 1, z: 1 }, fruit: Spot { at: Tile { x: 1, z: 1 } }, plant: sow(test_wheat()) }
+    assert weed_site(mut tidy).is_err()
+    let weedy = Site { key: 1, row: 0, root: Tile { x: 1, z: 1 }, fruit: Spot { at: Tile { x: 1, z: 1 } }, plant: sow(test_wheat()), weeds: 2, weed_clock: 10 }
+    assert weed_site(mut weedy).is_ok()
+    assert weedy.weeds == 0 && weedy.weed_clock == 0
+    let catalog = CropCatalog.new()
+    assert register_crop(mut catalog, "test:wheat", "field", "minecraft:wheat_seeds", "minecraft:wheat").is_ok()
+    let book = Almanac { crops: catalog, recipes: RecipeBook { recipes: [] }, rules: test_rules() }
+    let terrain = test_square_terrain(6)
+    test_set_cell(mut terrain, Tile { x: 2, z: 2 }, LandCell { kind: .Bed, headroom: 4, depth: 2 })
+    let weed_ag = AgronomyRules { weeds: true, weed_interval_ticks: 100 }
+    let wild = Garden {
+        tick: 4, next_key: 2,
+        sites: [Site { key: 1, row: 0, root: Tile { x: 2, z: 2 }, fruit: Spot { at: Tile { x: 2, z: 2 } }, plant: sow(test_wheat()) }],
+    }
+    let wild_field = match survey_field(terrain, wild, book.crops, Tile { x: 3, z: 0 }, weed_ag) {
+        .Ok(f) => move f,
+        .Err(_) => assert false,
+    }
+    for _ in 0..25 { advance_ecology(mut wild, wild_field, book, mut Vec.new<Change>()) }
+    assert wild.sites[0].weeds == 1
+    let sheltered = Garden {
+        tick: 4, next_key: 2,
+        sites: [Site { key: 1, row: 0, root: Tile { x: 2, z: 2 }, fruit: Spot { at: Tile { x: 2, z: 2 } }, plant: sow(test_wheat()), mulched: true }],
+    }
+    for _ in 0..25 { advance_ecology(mut sheltered, wild_field, book, mut Vec.new<Change>()) }
+    assert sheltered.sites[0].weeds == 0
+    let vigorous = Garden {
+        tick: 4, next_key: 2,
+        sites: [Site { key: 1, row: 0, root: Tile { x: 2, z: 2 }, fruit: Spot { at: Tile { x: 2, z: 2 } }, plant: sow(test_wheat()) }],
+    }
+    vigorous.strains.insert("test:wheat", Strain { grade: 1, focus: .Vigorous })
+    for _ in 0..25 { advance_ecology(mut vigorous, wild_field, book, mut Vec.new<Change>()) }
+    assert vigorous.sites[0].weeds == 0
+    test_set_cell(mut terrain, Tile { x: 3, z: 2 }, LandCell { kind: .Bed, headroom: 4, depth: 2 })
+    let lone = Garden {
+        tick: 4, next_key: 3,
+        sites: [
+            Site { key: 1, row: 0, root: Tile { x: 2, z: 2 }, fruit: Spot { at: Tile { x: 2, z: 2 } }, plant: sow(test_wheat()), weeds: 3 },
+            Site { key: 2, row: 0, root: Tile { x: 3, z: 2 }, fruit: Spot { at: Tile { x: 3, z: 2 } }, plant: sow(test_wheat()) },
+        ],
+    }
+    let spread_ag = AgronomyRules { weeds: true, weed_interval_ticks: 100, weed_spread: true }
+    let spread_field = match survey_field(terrain, lone, book.crops, Tile { x: 3, z: 0 }, spread_ag) {
+        .Ok(f) => move f,
+        .Err(_) => assert false,
+    }
+    advance_ecology(mut lone, spread_field, book, mut Vec.new<Change>())
+    let lone_clock = lone.sites[1].weed_clock
+    let solo = Garden {
+        tick: 4, next_key: 2,
+        sites: [Site { key: 2, row: 0, root: Tile { x: 3, z: 2 }, fruit: Spot { at: Tile { x: 3, z: 2 } }, plant: sow(test_wheat()) }],
+    }
+    let solo_field = match survey_field(terrain, solo, book.crops, Tile { x: 3, z: 0 }, spread_ag) {
+        .Ok(f) => move f,
+        .Err(_) => assert false,
+    }
+    advance_ecology(mut solo, solo_field, book, mut Vec.new<Change>())
+    assert lone_clock == solo.sites[0].weed_clock * 2u32
+    let fleet = Fleet {}
+    assert deploy(mut fleet, Tile { x: 2, z: 2 }, Tile { x: 2, z: 2 }).is_err()
+    let dock = match deploy(mut fleet, Tile { x: 3, z: 2 }, Tile { x: 2, z: 2 }) {
+        .Ok(i) => i,
+        .Err(_) => assert false,
+    }
+    assert assign_work(mut fleet, dock, Job { mode: .Weed }).is_ok()
+    let weed_flag = WorkKind.Weed
+    assert weed_flag.field()
+}
+
+test "botanical pollination gates explicit overrides" {
+    let olive = Crop {
+        id: "test:olive", habit: "tree", planting_item: "test:olive_pit",
+        produce: "test:olive", name: "Olive", headroom: 6, spacing: 5, sites: 4, regrow_ticks: 1000,
+        insect_pollinated: .Some(false),
+    }
+    let sunflower = Crop {
+        id: "test:sunflower", habit: "field", planting_item: "test:sun_seed",
+        produce: "test:sun", name: "Sunflower", insect_pollinated: .Some(true),
+    }
+    assert pollination_bonus_for(olive, false)
+    assert !pollination_bonus_for(olive, true)
+    assert !pollination_bonus_for(sunflower, false)
+    assert pollination_bonus_for(sunflower, true)
+    assert pollination_bonus(olive) == pollination_bonus_for(olive, true)
+    assert pollination_bonus(sunflower) == pollination_bonus_for(sunflower, true)
+    let thirsty = Crop { needs_pollination: true, ..test_wheat() }
+    assert pollination_bonus_for(thirsty, false)
+    assert pollination_bonus_for(thirsty, true)
+    assert pollination_bonus_for(test_wheat(), false) == pollination_bonus(test_wheat())
+}
+
+test "hardiness slows stress and survives lethal nights wild dies" {
+    let catalog = CropCatalog.new()
+    assert register_crop(mut catalog, "test:wheat", "field", "minecraft:wheat_seeds", "minecraft:wheat").is_ok()
+    let book = Almanac { crops: catalog, recipes: RecipeBook { recipes: [] }, rules: test_rules() }
+    let terrain = test_square_terrain(6)
+    test_set_cell(mut terrain, Tile { x: 2, z: 2 }, LandCell { kind: .Bed, headroom: 4, depth: 2 })
+    let wheat = test_wheat()
+    let wild = Garden {
+        tick: 4, next_key: 2,
+        sites: [Site { key: 1, row: 0, root: Tile { x: 2, z: 2 }, fruit: Spot { at: Tile { x: 2, z: 2 } }, plant: sow(wheat), stress: 4 }],
+    }
+    let hazard = AgronomyRules { plant_hazards: true, lethal_stress: 4 }
+    let wild_field = match survey_field(terrain, wild, book.crops, Tile { x: 3, z: 0 }, hazard) {
+        .Ok(f) => move f,
+        .Err(_) => assert false,
+    }
+    advance_ecology(mut wild, wild_field, book, mut Vec.new<Change>())
+    assert wild.sites[0].plant.spent
+    let hardy = Garden {
+        tick: 4, next_key: 2,
+        sites: [Site { key: 1, row: 0, root: Tile { x: 2, z: 2 }, fruit: Spot { at: Tile { x: 2, z: 2 } }, plant: sow(wheat), stress: 4 }],
+    }
+    hardy.strains.insert("test:wheat", Strain { grade: 3, focus: .Hardy })
+    advance_ecology(mut hardy, wild_field, book, mut Vec.new<Change>())
+    assert !hardy.sites[0].plant.spent
+}
+
+test "validate_garden rejects bad ecology state" {
+    let area = Bounds { min_x: 0, min_z: 0, max_x: 6, max_z: 6 }
+    let wheat = test_wheat()
+    let weedy = Garden {
+        next_key: 2,
+        sites: [Site { key: 1, row: 0, root: Tile { x: 2, z: 2 }, fruit: Spot { at: Tile { x: 2, z: 2 } }, plant: sow(wheat), weeds: 4 }],
+    }
+    assert validate_garden(weedy, area).is_err()
+    let frazzled = Garden {
+        next_key: 2,
+        sites: [Site { key: 1, row: 0, root: Tile { x: 2, z: 2 }, fruit: Spot { at: Tile { x: 2, z: 2 } }, plant: sow(wheat), stress: 6 }],
+    }
+    assert validate_garden(frazzled, area).is_err()
+    let bad_soil = Garden {}
+    bad_soil.fertility.insert("2,2", 101u8)
+    assert validate_garden(bad_soil, area).is_err()
+    let far_soil = Garden {}
+    far_soil.fertility.insert("99,99", 50u8)
+    assert validate_garden(far_soil, area).is_err()
+    let bad_strain = Garden {}
+    bad_strain.strains.insert("test:wheat", Strain { grade: 4 })
+    assert validate_garden(bad_strain, area).is_err()
+    let bad_id = Garden {}
+    bad_id.strains.insert("oops", Strain { grade: 1 })
+    assert validate_garden(bad_id, area).is_err()
+    let far_crop = Garden {}
+    far_crop.last_crop.insert("99,99", "test:wheat")
+    assert validate_garden(far_crop, area).is_err()
+    let bad_crop = Garden {}
+    bad_crop.last_crop.insert("2,2", "oops")
+    assert validate_garden(bad_crop, area).is_err()
+    let ok = Garden {}
+    ok.fertility.insert("2,2", 50u8)
+    ok.last_crop.insert("2,2", "test:wheat")
+    ok.strains.insert("test:wheat", Strain { grade: 3, focus: .Thrifty })
+    assert validate_garden(ok, area).is_ok()
+}
+
+test "farmer weed job dispatches and clears the bed" {
+    let terrain = test_square_terrain(6)
+    test_set_cell(mut terrain, Tile { x: 2, z: 2 }, LandCell { kind: .Crate, headroom: 4 })
+    test_set_cell(mut terrain, Tile { x: 3, z: 2 }, LandCell { kind: .Dock, headroom: 4 })
+    test_set_cell(mut terrain, Tile { x: 4, z: 2 }, LandCell { kind: .Bed, headroom: 4, depth: 2 })
+    let catalog = CropCatalog.new()
+    assert register_crop(mut catalog, "test:wheat", "field", "minecraft:wheat_seeds", "minecraft:wheat").is_ok()
+    let wheat = test_wheat()
+    let garden = Garden {
+        next_key: 2,
+        sites: [Site { key: 1, row: 0, root: Tile { x: 4, z: 2 }, fruit: Spot { at: Tile { x: 4, z: 2 } }, plant: sow(wheat), weeds: 1 }],
+    }
+    assert stock_add(mut garden.pantry, "minecraft:coal", 4)
+    assert deploy(mut garden.fleet, Tile { x: 3, z: 2 }, Tile { x: 2, z: 2 }).is_ok()
+    assert assign_work(mut garden.fleet, 0, Job { mode: .Weed }).is_ok()
+    let field = match survey_field(terrain, garden, catalog, Tile { x: 3, z: 0 }) {
+        .Ok(f) => move f,
+        .Err(_) => assert false,
+    }
+    let targets = assignments(garden, field, catalog)
+    assert targets.len() == 1u64 && targets[0].weedy
+    let almanac = Almanac { crops: catalog, recipes: RecipeBook { recipes: [] }, rules: test_rules() }
+    for _ in 0..60 {
+        if garden.sites[0].weeds == 0 { break }
+        let _ = advance_checked(mut garden, field, almanac, { _, _ => true })
+    }
+    assert garden.sites[0].weeds == 0
+}

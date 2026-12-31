@@ -1,0 +1,391 @@
+namespace items
+
+// Field guide: handbook decoding, estate article, chapter selection and the
+// workbench kit computation. Survival data comes from tools/catalog.
+
+priv struct CatKitEntry {
+    pub item: str
+    pub qty: u64
+}
+
+priv struct CatArticle {
+    pub id: str
+    pub chapter: str
+    pub title: str
+    pub body: str
+    pub links: Vec<str>
+    pub tags: Vec<str>
+    pub cues: Vec<str>
+    pub kit: Vec<CatKitEntry>
+}
+
+priv struct GuideDoc {
+    pub articles: Vec<CatArticle>
+    pub labels: Map<str, str>
+}
+
+priv struct CatArticleBool {
+    pub article: CatArticle
+    pub keep: bool
+}
+
+priv struct CatBench {
+    pub value: std.json.Value
+    pub equipment: Vec<str>
+    pub recipes: Vec<str>
+}
+
+priv fn cat_str_list(v: std.json.Value) -> Vec<str> fails { kit.ToolError } {
+    match v {
+        .List { items } => {
+            let out: Vec<str> = []
+            for item in std.buf.view_of(items) {
+                match kit.json_as_str(item) {
+                    .Some(s) => out.push(s),
+                    .None => fail kit.tool_err("Invalid guide list entry")
+                }
+            }
+            out
+        },
+        _ => fail kit.tool_err("Invalid guide list")
+    }
+}
+
+priv fn cat_req_str(v: std.json.Value, key: str) -> str fails { kit.ToolError } {
+    match kit.json_obj_get(v, key) {
+        .Some(f) => match kit.json_as_str(f) {
+            .Some(s) => s,
+            .None => fail kit.tool_err("Invalid guide article '$key'")
+        },
+        .None => fail kit.tool_err("Missing guide article '$key'")
+    }
+}
+
+priv fn cat_opt_str_list(v: std.json.Value, key: str) -> Vec<str> fails { kit.ToolError } {
+    match kit.json_obj_get(v, key) {
+        .Some(f) => cat_str_list(f)?,
+        .None => []
+    }
+}
+
+priv fn cat_decode_guide(text: str) -> GuideDoc fails { kit.ToolError } {
+    let root: std.json.Value = kit.parse_json_str(text)?
+    let labels: Map<str, str> = Map.new<str, str>()
+    match kit.json_obj_get(root, "labels") {
+        .Some(lv) => match lv {
+            .Object { keys, values } => {
+                let i: u64 = 0u64
+                while i < std.buf.len(keys) {
+                    match kit.json_as_str(std.buf.get(values, i)) {
+                        .Some(s) => labels.insert(std.buf.get(keys, i).clone(), s),
+                        .None => fail kit.tool_err("Invalid guide labels")
+                    }
+                    i += 1u64
+                }
+            },
+            _ => fail kit.tool_err("Invalid guide labels")
+        },
+        .None => fail kit.tool_err("Invalid guide handbook")
+    }
+    let articles: Vec<CatArticle> = []
+    match kit.json_obj_get(root, "articles") {
+        .Some(av) => match av {
+            .List { items } => {
+                for a in std.buf.view_of(items) {
+                    articles.push(cat_decode_article(a)?)
+                }
+            },
+            _ => fail kit.tool_err("Invalid guide articles")
+        },
+        .None => fail kit.tool_err("Invalid guide handbook")
+    }
+    GuideDoc { articles: move articles, labels: move labels }
+}
+
+priv fn cat_decode_article(a: std.json.Value) -> CatArticle fails { kit.ToolError } {
+    let kit_entries: Vec<CatKitEntry> = []
+    match kit.json_obj_get(a, "kit") {
+        .Some(kv) => match kv {
+            .Object { keys, values } => {
+                let i: u64 = 0u64
+                while i < std.buf.len(keys) {
+                    let k: str = std.buf.get(keys, i).clone()
+                    match kit.json_as_i64(std.buf.get(values, i)) {
+                        .Some(q) => if q <= 0i64 {
+                            fail kit.tool_err("Invalid kit quantity for $k")
+                        } else {
+                            kit_entries.push(CatKitEntry { item: k, qty: q.to_u64() })
+                        },
+                        .None => fail kit.tool_err("Invalid kit quantity for $k")
+                    }
+                    i += 1u64
+                }
+            },
+            _ => fail kit.tool_err("Invalid guide article kit")
+        },
+        .None => {}
+    }
+    CatArticle {
+        id: cat_req_str(a, "id")?,
+        chapter: cat_req_str(a, "chapter")?,
+        title: cat_req_str(a, "title")?,
+        body: cat_req_str(a, "body")?,
+        links: cat_opt_str_list(a, "links")?,
+        tags: cat_opt_str_list(a, "tags")?,
+        cues: cat_opt_str_list(a, "cues")?,
+        kit: move kit_entries
+    }
+}
+
+priv fn cat_join_head(steps: Vec<str>) -> str {
+    let parts: Vec<str> = ["Start with a crate and leave room for each collection."]
+    for s in steps {
+        parts.push(s.clone())
+    }
+    catalog.craft_join(parts, "\n\n")
+}
+
+priv fn cat_estate_article(article: CatArticle, rules: std.json.Value, available: Map<str, str>, recipes: Vec<catalog.KitchenDef>) -> CatArticleBool {
+    if !catalog.rules_flag(rules, "allow_estate", true) {
+        return CatArticleBool { article: article.clone(), keep: false }
+    }
+    let ids: Set<str> = Set.new<str>()
+    for k in available.keys() {
+        ids.insert(k.clone())
+    }
+    let feed_label: str = match available.lookup("techarium:animal_feed") {
+        .Some(s) => s,
+        .None => "Animal Feed"
+    }
+    let fish_label: str = match available.lookup("techarium:fish_feed") {
+        .Some(s) => s,
+        .None => "Fish Feed"
+    }
+    let eg: catalog.EstateGuide = catalog.estate_guide(rules, ids, feed_label, fish_label)
+    let body: str = cat_join_head(eg.steps)
+    let links: Vec<str> = catalog.estate_links(article.links, recipes, eg.supplies, available.lookup("techarium:compost").is_some())
+    CatArticleBool {
+        article: CatArticle {
+            id: article.id.clone(), chapter: article.chapter.clone(), title: article.title.clone(),
+            body: move body, links: move links, tags: article.tags.clone(),
+            cues: article.cues.clone(), kit: article.kit.clone()
+        },
+        keep: eg.steps.len() > 0u64
+    }
+}
+
+priv struct SelectCtx {
+    pub available: Map<str, str>
+    pub recipes: Vec<catalog.KitchenDef>
+    pub batches: Set<str>
+    pub potatoes: bool
+}
+
+priv fn select_hit(move body: str, on: bool, from: str, to: str) -> str {
+    if on {
+        body.replace(from, to)
+    } else {
+        move body
+    }
+}
+
+priv fn cat_select_handbook(move guide: GuideDoc, crops: Vec<catalog.CropDef>, recipes: Vec<catalog.KitchenDef>, manifest: CatManifest, rules: std.json.Value, market: Vec<str>) -> GuideDoc {
+    let scope: catalog.SelectScope = catalog.select_scope(crops, recipes, rules, market)
+    let available: Map<str, str> = Map.new<str, str>()
+    for rec in manifest.blocks {
+        if rec.enabled {
+            available.insert(rec.id.clone(), rec.name.clone())
+        }
+    }
+    for rec in manifest.items {
+        if rec.enabled {
+            available.insert(rec.id.clone(), rec.name.clone())
+        }
+    }
+    let ctx: SelectCtx = SelectCtx { available: move available, recipes: recipes.clone(), batches: move scope.batches, potatoes: scope.potatoes }
+    let articles: Vec<CatArticle> = []
+    for article in guide.articles {
+        match select_article(article, ctx, scope.automation, scope.hidden, scope.varieties, rules) {
+            .Some(a) => articles.push(a),
+            .None => {}
+        }
+    }
+    guide.articles = move articles
+    select_finish(move guide, recipes, rules)
+}
+
+priv fn select_article(article: CatArticle, ctx: SelectCtx, automation: bool, hidden: Set<str>, varieties: Map<str, catalog.CropDef>, rules: std.json.Value) -> Option<CatArticle> {
+    let key: str = article.id.clone()
+    if hidden.contains(key) {
+        return .None
+    }
+    if select_gated(article.kit, ctx.available) {
+        return .None
+    }
+    if !automation && article.chapter == "farmer" {
+        if key != "crate" {
+            return .None
+        }
+        let cut: str = article.body.split("\n\nLeave a clear square")[0].clone()
+        return .Some(CatArticle {
+            id: key, chapter: "field", title: article.title.clone(),
+            body: move cut, links: article.links.clone(), tags: article.tags.clone(),
+            cues: article.cues.clone(), kit: article.kit.clone()
+        })
+    }
+    if key == "estate" {
+        let out: CatArticleBool = cat_estate_article(CatArticle {
+            id: key, chapter: article.chapter.clone(), title: article.title.clone(),
+            body: article.body.clone(), links: article.links.clone(), tags: article.tags.clone(),
+            cues: article.cues.clone(), kit: article.kit.clone()
+        }, rules, ctx.available, ctx.recipes)
+        if !out.keep {
+            return .None
+        }
+        return .Some(move out.article)
+    }
+    let body: str = article.body.clone()
+    let chapter: str = article.chapter.clone()
+    let links: Vec<str> = article.links.clone()
+    let kit: Vec<CatKitEntry> = article.kit.clone()
+    let out: SelectTweaked = select_tweak_field(key, move body, move links, move kit, ctx, varieties)
+    let done: SelectTweaked = select_tweak_variety(key, move out.body, move out.links, move out.kit, ctx, varieties, rules)
+    .Some(CatArticle {
+        id: key, chapter: chapter, title: article.title.clone(),
+        body: move done.body, links: move done.links, tags: article.tags.clone(),
+        cues: article.cues.clone(), kit: move done.kit
+    })
+}
+
+priv fn select_gated(kit: Vec<CatKitEntry>, available: Map<str, str>) -> bool {
+    for entry in kit {
+        if entry.item.starts_with("techarium:") && available.lookup(entry.item).is_none() {
+            return true
+        }
+    }
+    false
+}
+
+priv struct SelectTweaked {
+    pub body: str
+    pub links: Vec<str>
+    pub kit: Vec<CatKitEntry>
+}
+
+priv fn select_tweak_field(key: str, move body: str, move links: Vec<str>, move kit: Vec<CatKitEntry>, ctx: SelectCtx, varieties: Map<str, catalog.CropDef>) -> SelectTweaked {
+    let tended: str = select_hit(move body, key == "care" && ctx.available.lookup("techarium:apiary").is_none(), "an apiary", "a beehive")
+    let composted: str = select_hit(move tended, key == "care" && ctx.available.lookup("techarium:compost").is_none(), "compost or bone meal", "bone meal")
+    let canopied: str = select_hit(move composted, key == "trellis" && varieties.lookup("techarium:kiwi").is_none(), "For a kiwi row", "For a canopy row")
+    let trimmed: str = if key == "full" && ctx.recipes.len() == 0u64 { canopied.split("\n\nFor a kitchen batch")[0].clone() } else { move canopied }
+    let batched: str = select_tweak_batches(key, move trimmed, ctx)
+    let ordered: str = select_tweak_orders(key, move batched, ctx, mut links)
+    let chained: str = if key == "chain" && !(ctx.batches.contains("techarium:pizza") && ctx.batches.contains("techarium:flour")) { "Follow the links on a recipe to find its ingredients and their sources." } else { ordered }
+    SelectTweaked { body: move chained, links: move links, kit: move kit }
+}
+
+priv fn select_tweak_orders(key: str, move body: str, ctx: SelectCtx, mut links: Vec<str>) -> str {
+    if key == "orders" && ctx.recipes.len() > 0u64 && !ctx.batches.contains("techarium:baked_potato") {
+        let recs: Vec<catalog.KitchenDef> = ctx.recipes.clone()
+        let rid: str = recs[0].id.clone()
+        links.push("${rid}#recipe")
+        body.replace("techarium:baked_potato", rid)
+    } else {
+        move body
+    }
+}
+
+priv fn select_tweak_batches(key: str, move body: str, ctx: SelectCtx) -> str {
+    let nobake: bool = !ctx.batches.contains("techarium:baked_potato")
+    let cut: str = if nobake && key == "kit" { body.split("\n\nLater, add")[0].clone() } else { move body }
+    let start_to: str = cut.replace(" and put another in a crate for the oven", "")
+    let start_from: str = cut.clone()
+    let started: str = select_hit(move cut, nobake && key == "start", start_from, start_to)
+    let end_to: str = started.split("\n\nTry a potato")[0].clone()
+    let end_from: str = started.clone()
+    select_hit(move started, key == "kitchen" && !(ctx.batches.contains("techarium:baked_potato") && ctx.batches.contains("techarium:fruit_plate")), end_from, end_to)
+}
+
+priv fn select_tweak_variety(key: str, move body: str, move links: Vec<str>, move kit: Vec<CatKitEntry>, ctx: SelectCtx, varieties: Map<str, catalog.CropDef>, rules: std.json.Value) -> SelectTweaked {
+    if !ctx.potatoes {
+        if key == "kit" {
+            let kept: Vec<CatKitEntry> = []
+            for entry in kit {
+                if entry.item != "minecraft:potato" {
+                    kept.push(entry.clone())
+                }
+            }
+            let field: str = body.replace("potato patch", "field").replace("a Plot Surveyor, a Row Marker and three potatoes", "a Plot Surveyor and a Row Marker")
+            return SelectTweaked { body: move field, links: move links, kit: move kept }
+        }
+        if key == "start" {
+            let field: str = "Open First field kit under Craft. Survey two opposite stakes, close the boundary and use the Plot Surveyor on the gate.\n\nChoose an enabled variety under Crops. Check its planting stock, spacing and soil before marking the row. Leave a lane for picking."
+            return SelectTweaked { body: move field, links: move links, kit: move kit }
+        }
+    }
+    if key == "stock" {
+        let stale: bool = for link in links {
+            if link.ends_with("#crop") && varieties.lookup(link.replace("#crop", "")).is_none() {
+                break true
+            }
+        } else {
+            false
+        }
+        if stale {
+            let field: str = "Open Crops or search for a variety. Its first lines name the seed, cutting or sapling and show how this pack supplies it. Use Notes to gather the first crafting-table batch."
+            return SelectTweaked { body: move field, links: move links, kit: move kit }
+        }
+    }
+    if key == "start" && catalog.rules_flag(rules, "require_harvest_tool", false) {
+        let field: str = body.replace("with an empty hand", "with Pruning Shears")
+        return SelectTweaked { body: move field, links: move links, kit: move kit }
+    }
+    SelectTweaked { body: move body, links: move links, kit: move kit }
+}
+
+priv fn select_finish(move guide: GuideDoc, recipes: Vec<catalog.KitchenDef>, rules: std.json.Value) -> GuideDoc {
+    let chapters: Set<str> = Set.new<str>()
+    chapters.insert("crops")
+    chapters.insert("craft")
+    for a in guide.articles {
+        chapters.insert(a.chapter.clone())
+    }
+    let tabs: u64 = chapters.len() + if recipes.len() > 0u64 { 1u64 } else { 0u64 }
+    match guide.labels.lookup("keys") {
+        .Some(v) => guide.labels.insert("keys", v.replace("1-6", "1-$tabs")),
+        .None => {}
+    }
+    let ai: u64 = 0u64
+    while ai < guide.articles.len() {
+        if guide.articles[ai].id == "start" {
+            guide.articles[ai].body = guide.articles[ai].body.replace("Press 6 for Craft", "Press $tabs for Craft")
+        }
+        if guide.articles[ai].id == "controls" {
+            guide.articles[ai].body = guide.articles[ai].body.replace("1-6", "1-$tabs")
+        }
+        ai += 1u64
+    }
+    if catalog.rules_flag(rules, "require_harvest_tool", false) {
+        guide.labels.insert("habit.root", "Root bed. Lift the ripe plant with a harvest tool. Keep stock to replant.")
+    }
+    move guide
+}
+
+priv fn cat_workbench(crops: Vec<catalog.CropDef>, manifest: CatManifest, table: std.OrderedMap<str, catalog.CraftRec>, articles: Vec<CatArticle>, recipes: Vec<catalog.KitchenDef>, market: Vec<str>) -> CatBench {
+    let records: Vec<catalog.BenchRecord> = []
+    for rec in manifest.blocks {
+        records.push(catalog.BenchRecord { id: rec.id.clone(), name: rec.name.clone(), source: rec.acquisition.clone(), enabled: rec.enabled })
+    }
+    for rec in manifest.items {
+        records.push(catalog.BenchRecord { id: rec.id.clone(), name: rec.name.clone(), source: rec.acquisition.clone(), enabled: rec.enabled })
+    }
+    let guides: Vec<catalog.BenchArticle> = []
+    for a in articles {
+        let kit: Vec<catalog.BenchEntry> = []
+        for e in a.kit {
+            kit.push(catalog.BenchEntry { item: e.item.clone(), qty: e.qty })
+        }
+        guides.push(catalog.BenchArticle { id: a.id.clone(), kit: move kit })
+    }
+    let bench: catalog.BenchResult = catalog.workbench(records, crops, table, guides, recipes, market)
+    CatBench { value: bench.value, equipment: move bench.equipment, recipes: move bench.recipes }
+}

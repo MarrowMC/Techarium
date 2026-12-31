@@ -1,0 +1,97 @@
+namespace techarium
+
+priv fn stock_page(store: farm.Stock, name: str, selector: str) -> Result<str, str> {
+    let state = if store.locked { " (locked)" } else { "" }
+    if selector.contains(":") {
+        let count = farm.stock_count(store, selector)
+        let available = farm.stock_available(store, selector)
+        return .Ok("$name$state · $selector · $available available of $count.")
+    }
+    // A bare word names a stock item in either namespace; only numbers page.
+    let parsed: Option<u64> = try std.num.parse_u64(selector)
+    if parsed.is_none() {
+        let key = resolve_stock_key(store, selector)
+        let count = farm.stock_count(store, key)
+        let available = farm.stock_available(store, key)
+        return .Ok("$name$state · $key · $available available of $count.")
+    }
+    let (first, end, page) = command_page(selector, store.items.len())?
+    let held = farm.stock_total(store)
+    if store.items.is_empty() { return .Ok("$name$state is empty. Capacity ${store.capacity}.") }
+    let lines = Vec.new<str>()
+    for i in first..end {
+        let slot: view farm.StockItem = store.items[i]
+        let hold = if slot.reserved == 0 { "" } else { " (${slot.reserved} reserved)" }
+        lines.push("${slot.item} × ${slot.count}$hold")
+    }
+    let summary = std.text.join(lines, ", ")
+    .Ok("$name$state · $held/${store.capacity} · page $page · $summary")
+}
+
+fn stock_report(g: farm.Garden, args: [str]) -> Result<str, str> {
+    let usage = "Use /techarium stock [pantry|output|recovery] [page|namespace:item]."
+    if args.len() > 3 { return .Err(usage) }
+    if args.len() == 1 { return stock_page(g.pantry, "Pantry", "1") }
+    let selector = if args.len() == 3 { args[2].clone() } else { "1" }
+    match args[1] {
+        "pantry" => stock_page(g.pantry, "Pantry", selector),
+        "output" => stock_page(g.output, "Output", selector),
+        "recovery" => stock_page(g.recovery, "Gate recovery", selector),
+        _ => if args.len() == 2 { stock_page(g.pantry, "Pantry", args[1]) } else { .Err(usage) },
+    }
+}
+
+fn order_report(g: farm.Garden, args: [str]) -> Result<str, str> {
+    if args.len() > 2 { return .Err("Use /techarium orders [page].") }
+    let page = if args.len() == 2 { args[1].clone() } else { "1" }
+    let (first, end, display) = command_page(page, g.kitchen.orders.len())?
+    if g.kitchen.orders.is_empty() { return .Ok("The order board is empty.") }
+    let lines = Vec.new<str>()
+    for i in first..end {
+        let o: view farm.KitchenOrder = g.kitchen.orders[i]
+        let stage = match o.phase {
+            .Queued => if o.due > g.tick { "due in ${o.due - g.tick}" } else { "queued" },
+            .Reserved(_) => "reserved",
+            .Working { .. } => "cooking",
+            .Ready(_) => "waiting for space",
+        }
+        let repeat = if o.interval == 0 { "" } else { " every ${o.interval}" }
+        lines.push("#${o.id} ${o.recipe.id} × ${o.remaining} $stage$repeat")
+    }
+    let summary = std.text.join(lines, " · ")
+    .Ok("Orders $display · $summary")
+}
+
+fn recipe_slot(book: farm.RecipeBook, name: str) -> Result<u64, str> {
+    let key = resolve_recipe_key(book, name)
+    let .Some(i) = farm.recipe_index(book, key) else { return .Err("No recipe named $key.") }
+    .Ok(i)
+}
+
+// Use the real one-batch planner to explain shortages, including reservations
+// and accepted substitutes, without taking anything out of a store.
+fn recipe_report(g: farm.Garden, field: farm.Field, book: farm.Almanac, args: [str]) -> Result<str, str> {
+    if args.len() < 2 || args.len() > 3 { return .Err("Use /techarium recipe <id> [page].") }
+    let index = recipe_slot(book.recipes, args[1])?
+    let r: view farm.Recipe = book.recipes.recipes[index]
+    let page = if args.len() == 3 { args[2].clone() } else { "1" }
+    let (first, end, display) = command_page(page, r.inputs.len())?
+    let inputs = Vec.new<str>()
+    for i in first..end {
+        let part: view farm.Ingredient = r.inputs[i]
+        let choices = std.text.join(part.substitutes, " or ")
+        let alternatives = if choices.is_empty() { "" } else { " or $choices" }
+        inputs.push("${part.count} × ${part.item}$alternatives")
+    }
+    let bill = std.text.join(inputs, ", ")
+    let status = if !book.rules.allow_kitchen { "Kitchen disabled." }
+        else if !field.stations.contains(r.station) { "Build the ${r.station}." }
+        else if field.crates.is_empty() { "Place a crate." }
+        else {
+            match farm.plan_batch(g.pantry, g.kitchen.stores, book.recipes, r.station, r.id, 1) {
+                .Ok(_) => "Ingredients available.",
+                .Err(reason) => move reason,
+            }
+        }
+    .Ok("${r.name} · ${r.station} · ${r.ticks} ticks · ${r.count} × ${r.output}. Inputs $display · $bill. $status")
+}

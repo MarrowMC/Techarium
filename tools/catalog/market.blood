@@ -1,0 +1,313 @@
+namespace catalog
+
+// Seed market: which enabled, non-specialty varieties the market stocks.
+// A variety is stocked when its seed is not reserved by another route and
+// its supply chain is backed by the base catalog or a crafting-table recipe.
+
+pub fn seed_market(crops: Vec<CropDef>, kitchen: Vec<KitchenDef>, external: Set<str>, table: std.OrderedMap<str, CraftRec>, rules: std.json.Value, base_crops: Vec<CropDef>) -> Vec<str> {
+    if !rules_flag(rules, "allow_seed_market", true) {
+        return []
+    }
+    let vanilla: Set<str> = Set.new<str>()
+    for c in base_crops {
+        if c.enabled && c.habit != "specialty" {
+            vanilla.insert("${c.id}|${c.planting_item}|${c.produce}")
+        }
+    }
+    let reserved: Set<str> = market_reserved(crops, kitchen, external, base_crops)
+    let stock: Vec<CropDef> = []
+    for crop in crops {
+        if market_keep(crop, vanilla, reserved, table) {
+            stock.push(crop.clone())
+        }
+    }
+    stock.sort_by(|a: CropDef, b: CropDef| -> Ordering { market_cmp(a, b) })
+    let out: Vec<str> = []
+    for crop in stock {
+        out.push(crop.id.clone())
+    }
+    out
+}
+
+priv fn market_reserved(crops: Vec<CropDef>, kitchen: Vec<KitchenDef>, external: Set<str>, base_crops: Vec<CropDef>) -> Set<str> {
+    let reserved: Set<str> = restricted_stock(crops, base_crops)
+    for e in external.items_view() {
+        reserved.insert(e.clone())
+    }
+    for item in station_products(kitchen).items_view() {
+        reserved.insert(item.clone())
+    }
+    for name in craft_builtin_names() {
+        reserved.insert(name.clone())
+    }
+    for recipe in kitchen {
+        for g in vessels(recipe) {
+            reserved.insert(g.vessel.clone())
+        }
+    }
+    reserved
+}
+
+pub struct BenchRecord {
+    pub id: str
+    pub name: str
+    pub source: str
+    pub enabled: bool
+}
+
+pub struct BenchEntry {
+    pub item: str
+    pub qty: u64
+}
+
+pub struct BenchArticle {
+    pub id: str
+    pub kit: Vec<BenchEntry>
+}
+
+pub struct BenchResult {
+    pub value: std.json.Value
+    pub equipment: Vec<str>
+    pub recipes: Vec<str>
+}
+
+priv struct BenchCount {
+    pub item: str
+    pub n: u64
+}
+
+priv struct BenchStock {
+    pub name: str
+    pub source: str
+    pub bill: Vec<BenchCount>
+    pub parts: Vec<str>
+}
+
+priv struct BenchFirst {
+    pub count: u64
+    pub inputs: Vec<BenchCount>
+}
+
+priv fn bench_bump(move counts: Vec<BenchCount>, item: str, n: u64) -> Vec<BenchCount> {
+    let i: u64 = 0u64
+    while i < counts.len() {
+        if counts[i].item == item {
+            counts[i].n += n
+            return move counts
+        }
+        i += 1u64
+    }
+    counts.push(BenchCount { item: item.clone(), n: n })
+    move counts
+}
+
+priv fn bench_materials(counts: Vec<BenchCount>) -> Vec<std.json.Value> {
+    let out: Vec<std.json.Value> = []
+    for c in counts {
+        let o: std.json.ObjectBuilder = std.json.object()
+        o.push("count", kit.json_u64(c.n))
+        o.push("item", kit.json_str(c.item.replace("#", "")))
+        o.push("tag", kit.json_bool(c.item.starts_with("#")))
+        out.push(o.finish())
+    }
+    out
+}
+
+priv fn bench_strs(items: Vec<str>) -> std.json.Value {
+    let out: Vec<std.json.Value> = []
+    for s in items {
+        out.push(kit.json_str(s))
+    }
+    kit.json_list(move out)
+}
+
+priv fn bench_push(mut so: std.json.ObjectBuilder, k: str, e: BenchStock) {
+    let eo: std.json.ObjectBuilder = std.json.object()
+    eo.push("bill", kit.json_list(bench_materials(e.bill)))
+    eo.push("name", kit.json_str(e.name))
+    eo.push("parts", bench_strs(e.parts))
+    eo.push("source", kit.json_str(e.source))
+    so.push(k, eo.finish())
+}
+
+priv fn bench_equipment(recipes: Vec<KitchenDef>) -> Vec<str> {
+    let equipment: Vec<str> = []
+    for n in craft_block_names() {
+        equipment.push("techarium:$n")
+    }
+    for n in craft_tool_names() {
+        equipment.push("techarium:$n")
+    }
+    let products: Set<str> = station_products(recipes)
+    for n in ["fish_feed", "animal_feed", "compost"] {
+        if !products.contains("techarium:$n") {
+            equipment.push("techarium:$n")
+        }
+    }
+    move equipment
+}
+
+priv fn bench_wanted(equipment: Vec<str>, crops: Vec<CropDef>) -> Set<str> {
+    let wanted: Set<str> = Set.new<str>()
+    for e in equipment {
+        wanted.insert(e.clone())
+    }
+    for c in crops {
+        if c.enabled {
+            wanted.insert(c.planting_item.clone())
+        }
+    }
+    move wanted
+}
+
+priv fn bench_stock(records: Vec<BenchRecord>, wanted: Set<str>) -> Map<str, BenchStock> {
+    let stock: Map<str, BenchStock> = Map.new<str, BenchStock>()
+    for rec in records {
+        if wanted.contains(rec.id) && rec.enabled {
+            stock.insert(rec.id.clone(), BenchStock { name: rec.name.clone(), source: rec.source.clone(), bill: [], parts: [] })
+        }
+    }
+    move stock
+}
+
+priv fn bench_first(table: std.OrderedMap<str, CraftRec>, mut stock: Map<str, BenchStock>) -> Map<str, BenchFirst> {
+    let first_craft: Map<str, BenchFirst> = Map.new<str, BenchFirst>()
+    for recipe in table.values() {
+        let output: str = craft_result_id(recipe)
+        match stock.remove(output) {
+            .Some(e) => {
+                let cur: Vec<BenchCount> = []
+                for item in craft_ingredients(recipe) {
+                    cur = bench_bump(move cur, item, 1u64)
+                }
+                for c in cur {
+                    if c.item.starts_with("techarium:") && !e.parts.contains(c.item) {
+                        e.parts.push(c.item.clone())
+                    }
+                }
+                if e.bill.len() == 0u64 {
+                    first_craft.insert(output.clone(), BenchFirst { count: recipe.count, inputs: cur.clone() })
+                    e.bill = move cur
+                }
+                stock.insert(move output, move e)
+            },
+            .None => {}
+        }
+    }
+    move first_craft
+}
+
+priv fn bench_kits(articles: Vec<BenchArticle>, first_craft: Map<str, BenchFirst>) -> Map<str, Vec<std.json.Value>> {
+    let kits: Map<str, Vec<std.json.Value>> = Map.new<str, Vec<std.json.Value>>()
+    for article in articles {
+        if article.kit.len() == 0u64 {
+            continue
+        }
+        let acc: Vec<BenchCount> = []
+        for e in article.kit {
+            match first_craft.lookup(e.item) {
+                .Some(f) => {
+                    let batches: u64 = (e.qty + f.count - 1u64) / f.count
+                    for part in f.inputs {
+                        acc = bench_bump(move acc, part.item, part.n * batches)
+                    }
+                },
+                .None => acc = bench_bump(move acc, e.item, e.qty)
+            }
+        }
+        kits.insert(article.id.clone(), bench_materials(acc))
+    }
+    move kits
+}
+
+pub fn workbench(records: Vec<BenchRecord>, crops: Vec<CropDef>, table: std.OrderedMap<str, CraftRec>, articles: Vec<BenchArticle>, recipes: Vec<KitchenDef>, market: Vec<str>) -> BenchResult {
+    let equipment: Vec<str> = bench_equipment(recipes)
+    let wanted: Set<str> = bench_wanted(equipment, crops)
+    let stock: Map<str, BenchStock> = bench_stock(records, wanted)
+    let first_craft: Map<str, BenchFirst> = bench_first(table, mut stock)
+    let kits: Map<str, Vec<std.json.Value>> = bench_kits(articles, first_craft)
+    let recipe_ids: Vec<str> = []
+    for r in recipes {
+        recipe_ids.push(r.id.clone())
+    }
+    let out: std.json.ObjectBuilder = std.json.object()
+    let kept: Vec<str> = []
+    for e in equipment {
+        if stock.contains(e) {
+            kept.push(e.clone())
+        }
+    }
+    out.push("equipment", bench_strs(kept))
+    let kit_keys: Vec<str> = kits.keys()
+    kit_keys.sort()
+    let ko: std.json.ObjectBuilder = std.json.object()
+    for k in kit_keys {
+        match kits.lookup(k) {
+            .Some(v) => ko.push(k, kit.json_list(v)),
+            .None => assert false
+        }
+    }
+    out.push("kits", ko.finish())
+    let mo: std.json.ObjectBuilder = std.json.object()
+    let mi: u64 = 0u64
+    for crop in market {
+        mo.push(crop, kit.json_u64(mi))
+        mi += 1u64
+    }
+    out.push("market", mo.finish())
+    out.push("recipes", bench_strs(recipe_ids))
+    let stock_keys: Vec<str> = stock.keys()
+    stock_keys.sort()
+    let so: std.json.ObjectBuilder = std.json.object()
+    for k in stock_keys {
+        match stock.lookup(k) {
+            .Some(e) => bench_push(mut so, k, e),
+            .None => assert false
+        }
+    }
+    out.push("stock", so.finish())
+    BenchResult { value: out.finish(), equipment: move kept, recipes: move recipe_ids }
+}
+
+priv fn market_keep(crop: CropDef, vanilla: Set<str>, reserved: Set<str>, table: std.OrderedMap<str, CraftRec>) -> bool {
+    let seed: str = crop.planting_item.clone()
+    if !crop.enabled || crop.habit == "specialty" || reserved.contains(seed.clone()) {
+        return false
+    }
+    if seed.starts_with("minecraft:") || crop.produce.starts_with("minecraft:") {
+        if !vanilla.contains("${crop.id}|$seed|${crop.produce}") {
+            return false
+        }
+    }
+    if seed.starts_with("minecraft:") {
+        return true
+    }
+    if !seed.starts_with("techarium:") || (!crop.produce.starts_with("techarium:") && !crop.produce.starts_with("minecraft:")) {
+        return false
+    }
+    let spath: str = seed.split(":")[1].clone()
+    match table.get_view(spath) {
+        .Some(recipe) => craft_result_id(recipe) == seed,
+        .None => false
+    }
+}
+
+priv fn market_cmp(a: CropDef, b: CropDef) -> Ordering {
+    let fa: str = a.name.lower()
+    let fb: str = b.name.lower()
+    if fa != fb {
+        if fa < fb {
+            .Less
+        } else {
+            .Greater
+        }
+    } else if a.id != b.id {
+        if a.id < b.id {
+            .Less
+        } else {
+            .Greater
+        }
+    } else {
+        .Equal
+    }
+}

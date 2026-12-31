@@ -1,0 +1,308 @@
+namespace proof
+
+// JSON field, array and object accessors shared by every proof module.
+@derive(Copy, Eq)
+priv struct Pos3 {
+    pub x: i64
+    pub y: i64
+    pub z: i64
+}
+
+priv fn pos_key(p: Pos3) -> str {
+    "${p.x},${p.y},${p.z}"
+}
+
+priv fn pos_of(x: i64, y: i64, z: i64) -> Pos3 {
+    Pos3 { x: x, y: y, z: z }
+}
+priv fn require(done: bool, message: str) fails { kit.ToolError } {
+    if !done {
+        fail kit.tool_err(message)
+    }
+}
+
+priv fn drv_bad(message: str) -> kit.ToolError {
+    kit.tool_err("drive: $message")
+}
+priv fn jfield(v: std.json.Value, key: str) -> std.json.Value fails { kit.ToolError } {
+    match try v.get(key) {
+        .Ok { value } => move value,
+        .Err { .. } => fail kit.tool_err("missing JSON field: $key")
+    }
+}
+
+priv fn jlist_len(v: std.json.Value) -> u64 {
+    std.json.Value.len(v)
+}
+
+priv fn jlist_at(v: std.json.Value, i: u64) -> std.json.Value fails { kit.ToolError } {
+    match try std.json.Value.at(v, i) {
+        .Ok { value } => move value,
+        .Err { .. } => fail kit.tool_err("JSON index $i out of range")
+    }
+}
+
+priv fn jstr_field(v: std.json.Value, key: str) -> str fails { kit.ToolError } {
+    match kit.json_as_str(jfield(v, key)?) {
+        .Some(s) => s.clone(),
+        .None => fail kit.tool_err("field $key is not a string")
+    }
+}
+
+priv fn jstr_need(v: std.json.Value) -> str fails { kit.ToolError } {
+    match kit.json_as_str(v) {
+        .Some(s) => s.clone(),
+        .None => fail kit.tool_err("expected a string value")
+    }
+}
+
+priv fn jbool_field(v: std.json.Value, key: str) -> bool fails { kit.ToolError } {
+    match kit.json_as_bool(jfield(v, key)?) {
+        .Some(b) => b,
+        .None => fail kit.tool_err("field $key is not a bool")
+    }
+}
+
+priv fn ji64_field(v: std.json.Value, key: str) -> i64 fails { kit.ToolError } {
+    match kit.json_as_i64(jfield(v, key)?) {
+        .Some(n) => n,
+        .None => fail kit.tool_err("field $key is not an integer")
+    }
+}
+
+priv fn obj_new() -> std.json.ObjectBuilder {
+    std.json.ObjectBuilder { keys: std.buf.new<str>(), values: std.buf.new<std.json.Value>() }
+}
+
+priv fn obj_finish(move out: std.json.ObjectBuilder) -> str {
+    std.json.Value.encode(out.finish())
+}
+
+// --- Polling budget shared by every until loop ---
+
+priv fn poll_deadline(timeout_s: u64) -> u64 needs { std.sys.Clock } {
+    std.sys.Clock.now() + timeout_s * 1_000_000_000u64
+}
+
+priv fn poll_expired(deadline: u64) -> bool needs { std.sys.Clock } {
+    std.sys.Clock.now() >= deadline
+}
+
+priv fn poll_tick() needs { std.sys.Clock } {
+    std.sys.Clock.sleep(std.time.millis(250i64))
+}
+
+priv fn drv_lower(s: str) -> str {
+    std.text.ascii_lower_str(s)
+}
+
+priv fn drv_check_reply(mut live: Live, verb: str, move reply: std.json.Value, move out: std.json.ObjectBuilder, ms: u64) -> std.json.Value needs { std.sys.Fs } fails { kit.ToolError } {
+    if verb == "state" {
+        let state: std.json.Value = match kit.json_obj_get(reply, "state") {
+            .Some(s) => move s,
+            .None => reply.clone(),
+        }
+        let frame: i64 = match kit.json_as_i64(match kit.json_obj_get(state, "frame") {
+            .Some(v) => move v,
+            .None => fail drv_bad("state is missing its frame or world status"),
+        }) {
+            .Some(n) => n,
+            .None => fail drv_bad("state is missing its frame or world status"),
+        }
+        let in_world: bool = match kit.json_as_bool(match kit.json_obj_get(state, "in_world") {
+            .Some(v) => move v,
+            .None => fail drv_bad("state is missing its frame or world status"),
+        }) {
+            .Some(b) => b,
+            .None => fail drv_bad("state is missing its frame or world status"),
+        }
+        live.last_frame = frame.to_u64()
+        let r: std.json.ObjectBuilder = obj_new()
+        r.push("frame", kit.json_i64(frame))
+        r.push("in_world", kit.json_bool(in_world))
+        out.push("reply", r.finish())
+        out.push("ok", kit.json_bool(true))
+        out.push("ms", kit.json_u64(ms))
+        live_record(mut live, out.finish())?
+        return state
+    }
+    if verb == "tree" {
+        let nodes: std.json.Value = jfield(reply, "nodes")?
+        let n: u64 = jlist_len(nodes)
+        let r: std.json.ObjectBuilder = obj_new()
+        r.push("nodes", kit.json_u64(n))
+        out.push("reply", r.finish())
+        out.push("ok", kit.json_bool(true))
+        out.push("ms", kit.json_u64(ms))
+        live_record(mut live, out.finish())?
+        return reply
+    }
+    if verb == "logs" {
+        let entries: std.json.Value = jfield(reply, "entries")?
+        let next: std.json.Value = jfield(reply, "next_seq")?
+        match kit.json_as_i64(next) {
+            .Some(_) => {},
+            .None => fail drv_bad("logs is missing its sequence or entries"),
+        }
+        let r: std.json.ObjectBuilder = obj_new()
+        r.push("count", kit.json_u64(jlist_len(entries)))
+        out.push("reply", r.finish())
+        out.push("ok", kit.json_bool(true))
+        out.push("ms", kit.json_u64(ms))
+        live_record(mut live, out.finish())?
+        return reply
+    }
+    match kit.json_as_bool(match kit.json_obj_get(reply, "ok") {
+        .Some(v) => move v,
+        .None => fail drv_bad("missing confirmation: ${kit.slice_str(std.json.Value.encode(reply), 0u64, 240u64)}"),
+    }) {
+        .Some(true) => {},
+        _ => fail drv_bad("missing confirmation: ${kit.slice_str(std.json.Value.encode(reply), 0u64, 240u64)}"),
+    }
+    if verb == "interact" {
+        match kit.json_obj_get(reply, "job_id") {
+            .Some(_) => {},
+            .None => fail drv_bad("interact returned no bot job"),
+        }
+    }
+    let r: std.json.ObjectBuilder = obj_new()
+    match kit.json_obj_get(reply, "job_id") {
+        .Some(v) => r.push("job_id", v),
+        .None => {},
+    }
+    match kit.json_obj_get(reply, "state") {
+        .Some(v) => r.push("state", v),
+        .None => {},
+    }
+    match kit.json_obj_get(reply, "frame") {
+        .Some(v) => r.push("frame", v),
+        .None => {},
+    }
+    match kit.json_obj_get(reply, "bytes") {
+        .Some(v) => r.push("bytes", v),
+        .None => {},
+    }
+    out.push("reply", r.finish())
+    out.push("ok", kit.json_bool(true))
+    out.push("ms", kit.json_u64(ms))
+    live_record(mut live, out.finish())?
+    reply
+}
+
+
+priv struct PickInfo {
+    amount: i64
+    item: str
+    row: i64
+}
+
+priv fn run_parse_pick(message: str) -> PickInfo fails { kit.ToolError } {
+    let tag: i64 = stl_find(message, "Picked ")
+    if tag < 0i64 {
+        fail kit.tool_err("No harvest receipt in $message")
+    }
+    let rest: str = kit.slice_str(message, tag.to_u64() + 7u64, message.len())
+    let amount: i64 = stl_leading_int(rest)
+    if amount < 0i64 {
+        fail kit.tool_err("No harvest receipt in $message")
+    }
+    let row_tag: i64 = stl_find(rest, " · row ")
+    if row_tag < 0i64 {
+        fail kit.tool_err("No harvest receipt in $message")
+    }
+    let item: str = std.text.trim(kit.slice_str(rest, stl_find(rest, " ").to_u64() + 1u64, row_tag.to_u64()))
+    let row: i64 = stl_leading_int(kit.slice_str(rest, row_tag.to_u64() + 7u64, rest.len()))
+    if row < 0i64 {
+        fail kit.tool_err("No harvest receipt in $message")
+    }
+    PickInfo { amount: amount, item: item, row: row }
+}
+
+priv fn run_parse_stock(message: str) -> (i64, i64) fails { kit.ToolError } {
+    let tag: i64 = stl_find(message, " available of ")
+    if tag < 0i64 {
+        fail kit.tool_err("No stock receipt in $message")
+    }
+    let left: i64 = stl_trailing_int(kit.slice_str(message, 0u64, tag.to_u64()))
+    let right: i64 = stl_leading_int(kit.slice_str(message, tag.to_u64() + 14u64, message.len()))
+    if left < 0i64 || right < 0i64 {
+        fail kit.tool_err("No stock receipt in $message")
+    }
+    (left, right)
+}
+
+
+priv fn drv_short_key(id: str) -> str {
+    let after_slash: str = drv_after_last(id, '/')
+    drv_after_last(after_slash, ':')
+}
+
+priv fn drv_after_last(s: str, sep: u8) -> str {
+    let raw: [u8] = std.bytes.of_str(s)
+    let i: u64 = raw.len()
+    while i > 0u64 {
+        i -= 1u64
+        if raw[i] == sep {
+            return kit.slice_str(s, i + 1u64, raw.len())
+        }
+    }
+    s.clone()
+}
+
+
+priv fn stl_find(hay: str, needle: str) -> i64 {
+    let h: [u8] = std.bytes.of_str(hay)
+    let n: [u8] = std.bytes.of_str(needle)
+    if n.len() == 0u64 || n.len() > h.len() {
+        return -1i64
+    }
+    let i: u64 = 0u64
+    while i + n.len() <= h.len() {
+        if std.bytes.eq(h[i..i + n.len()], n) {
+            return i.to_i64()
+        }
+        i += 1u64
+    }
+    -1i64
+}
+
+priv fn stl_trailing_int(s: str) -> i64 {
+    let raw: [u8] = std.bytes.of_str(s)
+    let end: u64 = raw.len()
+    while end > 0u64 && (raw[end - 1u64] < '0' || raw[end - 1u64] > '9') {
+        end -= 1u64
+    }
+    let start: u64 = end
+    while start > 0u64 && raw[start - 1u64] >= '0' && raw[start - 1u64] <= '9' {
+        start -= 1u64
+    }
+    if start == end {
+        return -1i64
+    }
+    let parsed: Option<i64> = try std.text.parse_i64(kit.slice_str(s, start, end))
+    match parsed {
+        .Some(n) => n,
+        .None => -1i64,
+    }
+}
+
+priv fn stl_leading_int(s: str) -> i64 {
+    let raw: [u8] = std.bytes.of_str(s)
+    let start: u64 = 0u64
+    while start < raw.len() && (raw[start] < '0' || raw[start] > '9') {
+        start += 1u64
+    }
+    let end: u64 = start
+    while end < raw.len() && raw[end] >= '0' && raw[end] <= '9' {
+        end += 1u64
+    }
+    if start == end {
+        return -1i64
+    }
+    let parsed: Option<i64> = try std.text.parse_i64(kit.slice_str(s, start, end))
+    match parsed {
+        .Some(n) => n,
+        .None => -1i64,
+    }
+}
+

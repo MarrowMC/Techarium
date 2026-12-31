@@ -1,0 +1,227 @@
+namespace farm_art
+
+// Material ramp parsing (OKLCH, master, hex), 16x16 PNG loading with craft
+// validation, and deterministic OKLCH botanical synthesis for unlisted crops.
+
+priv fn art_parse_mat(entry: std.json.Value, name: str) -> Vec<kit.Rgba> fails { kit.ToolError } {
+    if kit.json_obj_get(entry, "oklch").is_some() {
+        let xs: Vec<std.json.Value> = kit.json_req_list(entry, "oklch", "material $name")?
+        if xs.len() != 3u64 {
+            fail kit.tool_err("material $name: oklch requires 3 numbers")
+        }
+        let l: f64 = match kit.json_as_f64(xs[0].clone()) { .Some(n) => n, .None => fail kit.tool_err("material $name: bad L") }
+        let c: f64 = match kit.json_as_f64(xs[1].clone()) { .Some(n) => n, .None => fail kit.tool_err("material $name: bad C") }
+        let h: f64 = match kit.json_as_f64(xs[2].clone()) { .Some(n) => n, .None => fail kit.tool_err("material $name: bad H") }
+        let fin: str = kit.json_opt_str(entry, "finish")
+        return kit.jappa_ramp(l, c, h, if fin.len() > 0u64 { fin } else { "foliage" })
+    }
+    if kit.json_obj_get(entry, "master").is_some() {
+        let mname: str = kit.json_req_str(entry, "master", "material $name")?
+        let stops: Vec<std.json.Value> = kit.json_req_list(entry, "stops", "material $name")?
+        if stops.len() != 5u64 {
+            fail kit.tool_err("material $name: stops requires 5 indices")
+        }
+        let ramp: Vec<str> = kit.master_ramp(mname)
+        let out: Vec<kit.Rgba> = Vec.with_capacity<kit.Rgba>(5u64)
+        let i: u64 = 0u64
+        while i < 5u64 {
+            let idx: u64 = match kit.json_as_u64(stops[i].clone()) { .Some(n) => n, .None => fail kit.tool_err("material $name: bad stop index") }
+            if idx >= ramp.len() {
+                fail kit.tool_err("material $name: stop index out of range")
+            }
+            out.push(kit.ink(ramp[idx].clone()))
+            i += 1u64
+        }
+        return out
+    }
+    let hexes: Vec<std.json.Value> = match kit.json_obj_get(entry, "hex") {
+        .Some(v) => match kit.json_as_list(v) { .Some(l) => move l, .None => fail kit.tool_err("material $name: hex must be array") },
+        .None => fail kit.tool_err("material $name: requires oklch, hex, or master")
+    }
+    if hexes.len() != 5u64 {
+        fail kit.tool_err("material $name: hex requires 5 stops")
+    }
+    let out: Vec<kit.Rgba> = Vec.with_capacity<kit.Rgba>(5u64)
+    let i: u64 = 0u64
+    while i < 5u64 {
+        let s: str = match kit.json_as_str(hexes[i].clone()) { .Some(t) => move t, .None => fail kit.tool_err("material $name: hex must be string") }
+        out.push(kit.parse_ink(s)?)
+        i += 1u64
+    }
+    out
+}
+
+priv fn art_merge_mats(mut mats: Map<str, Vec<kit.Rgba>>, doc: std.json.Value) fails { kit.ToolError } {
+    match doc {
+        .Object { keys, values } => {
+            let i: u64 = 0u64
+            while i < std.buf.len(keys) {
+                let k: str = std.buf.get(keys, i).clone()
+                let ramp: Vec<kit.Rgba> = art_parse_mat(std.buf.get(values, i).clone(), k)?
+                mats.insert(k, ramp)
+                i += 1u64
+            }
+        },
+        _ => fail kit.tool_err("farm_art materials must be a JSON object")
+    }
+}
+
+priv fn art_find_root(out_dir: str) -> str needs { std.sys.Fs } fails { kit.ToolError } {
+    let candidates: Vec<str> = Vec.new<str>()
+    if out_dir.len() > 0u64 {
+        candidates.push(kit.path_join(out_dir, "tools/farm_art/art"))
+        let p1: str = kit.path_parent(out_dir)
+        if p1.len() > 0u64 {
+            candidates.push(kit.path_join(p1, "tools/farm_art/art"))
+        }
+    }
+    candidates.push("tools/farm_art/art")
+    for c in candidates {
+        if kit.is_file(kit.path_join(c, "materials.json")) {
+            return c.clone()
+        }
+    }
+    fail kit.tool_err("Missing canonical farm block art directory tools/farm_art/art")
+}
+
+priv fn art_mat(lib: ArtLib, name: str) -> Vec<kit.Rgba> fails { kit.ToolError } {
+    match lib.mats.lookup(name.clone()) {
+        .Some(r) => r,
+        .None => fail kit.tool_err("farm_art: unknown material '$name'")
+    }
+}
+
+priv fn art_read_tile_file(path: str) -> Tile needs { std.sys.Fs } fails { kit.ToolError } {
+    let img: kit.Image = kit.read_png(path)?
+    if img.width != 16u32 || img.height != 16u32 {
+        fail kit.tool_err("farm_art texture $path must be 16x16")
+    }
+    if kit.count_pure_bw_opaque(img) > 0u64 {
+        fail kit.tool_err("farm_art texture $path contains pure #000000 or #ffffff pixels")
+    }
+    Tile { img: move img }
+}
+
+priv fn art_pack_override_opt(lib: ArtLib, name: str) -> Option<Tile> needs { std.sys.Fs } fails { kit.ToolError } {
+    if lib.pack_ov_dir.len() > 0u64 {
+        let p: str = kit.path_join(lib.pack_ov_dir, "$name.png")
+        if kit.is_file(p) {
+            return .Some(art_read_tile_file(p)?)
+        }
+    }
+    .None
+}
+
+priv fn art_tex_opt(lib: ArtLib, name: str) -> Option<Tile> needs { std.sys.Fs } fails { kit.ToolError } {
+    match art_pack_override_opt(lib, name)? {
+        .Some(t) => return .Some(move t),
+        .None => {}
+    }
+    let bp: str = kit.path_join(lib.base_tex_dir, "$name.png")
+    if kit.is_file(bp) {
+        return .Some(art_read_tile_file(bp)?)
+    }
+    .None
+}
+
+priv fn art_tex_req(lib: ArtLib, name: str) -> Tile needs { std.sys.Fs } fails { kit.ToolError } {
+    match art_tex_opt(lib, name)? {
+        .Some(t) => move t,
+        .None => fail kit.tool_err("farm_art: missing block texture '$name.png'")
+    }
+}
+
+priv fn art_surfaces(lib: ArtLib) -> Map<str, Tile> needs { std.sys.Fs } fails { kit.ToolError } {
+    let out: Map<str, Tile> = Map.new<str, Tile>()
+    let base_files: Vec<str> = kit.walk_files_sorted(lib.base_tex_dir)?
+    for f in base_files {
+        if std.text.ends_with(f, ".png") {
+            let fname: str = kit.path_name(f)
+            let stem: str = kit.slice_str(fname, 0u64, fname.len() - 4u64)
+            out.insert(stem, art_read_tile_file(f)?)
+        }
+    }
+    if lib.pack_ov_dir.len() > 0u64 {
+        let ov_files: Vec<str> = kit.walk_files_sorted(lib.pack_ov_dir)?
+        for f in ov_files {
+            if std.text.ends_with(f, ".png") {
+                let fname: str = kit.path_name(f)
+                let stem: str = kit.slice_str(fname, 0u64, fname.len() - 4u64)
+                out.insert(stem, art_read_tile_file(f)?)
+            }
+        }
+    }
+    out
+}
+
+priv fn art_hash_id(s: str) -> u64 {
+    let raw: [u8] = std.bytes.of_str(s)
+    let h: u64 = 5381u64
+    let i: u64 = 0u64
+    while i < raw.len() {
+        h = (h * 131u64 + raw[i].to_u64() + 17u64) % 2147483647u64
+        i += 1u64
+    }
+    h
+}
+
+// Deterministic OKLCH botanical fallback for unlisted modpack crops.
+priv fn art_synth_crop(lib: ArtLib, name: str) -> CropVisual fails { kit.ToolError } {
+    let h1: u64 = art_hash_id("foliage:$name")
+    let h2: u64 = art_hash_id("produce:$name")
+    let h3: u64 = art_hash_id("bloom:$name")
+    let g_hue: f64 = 114.0 + (h1 % 34u64).to_f64()
+    let g_l: f64 = 0.52 + ((h1 / 37u64) % 8u64).to_f64() * 0.01
+    let greens: Vec<kit.Rgba> = kit.jappa_ramp(g_l, 0.13, g_hue, "foliage")
+    let c_hue: f64 = (h2 % 360u64).to_f64()
+    let c_l: f64 = 0.58 + ((h2 / 367u64) % 10u64).to_f64() * 0.01
+    let crop: Vec<kit.Rgba> = kit.jappa_ramp(c_l, 0.16, c_hue, "food")
+    let b_hue: f64 = (h3 % 360u64).to_f64()
+    let bloom: Vec<kit.Rgba> = kit.jappa_ramp(0.76, 0.09, b_hue, "cloth")
+    let shapes: Vec<str> = ["heart", "oval", "lobe", "round", "spear", "frond"]
+    let shape: str = shapes[h1 % shapes.len()].clone()
+    let gold: Vec<kit.Rgba> = art_mat(lib, "gold")?
+    CropVisual {
+        greens: greens.clone(),
+        bough_greens: move greens,
+        crop: move crop,
+        bloom: bloom.clone(),
+        shape: move shape,
+        bl_a: bloom[3],
+        bl_b: bloom[4],
+        bl_c: gold[3],
+        fruit_stamp: "addon",
+        bed_stages: "",
+        wet_habit: "",
+        cross_crop: false,
+        curtain_leaves: "",
+        curtain_fruit_tex: "",
+    }
+}
+
+priv fn art_resolve_crop(lib: ArtLib, name: str) -> CropVisual fails { kit.ToolError } {
+    match lib.crops.lookup(name.clone()) {
+        .None => art_synth_crop(lib, name)?,
+        .Some(sp) => {
+            let greens: Vec<kit.Rgba> = art_mat(lib, sp.greens)?
+            let bough_greens: Vec<kit.Rgba> = if sp.bough_green.len() > 0u64 { art_mat(lib, sp.bough_green)? } else { greens.clone() }
+            let crop: Vec<kit.Rgba> = art_mat(lib, sp.crop)?
+            let bloom: Vec<kit.Rgba> = art_mat(lib, sp.bloom)?
+            let gold: Vec<kit.Rgba> = art_mat(lib, "gold")?
+            let bl_a: kit.Rgba = if sp.has_blossom { art_mat(lib, sp.bl_a_mat)?[sp.bl_a_stop] } else { bloom[3] }
+            let bl_b: kit.Rgba = if sp.has_blossom { art_mat(lib, sp.bl_b_mat)?[sp.bl_b_stop] } else { bloom[4] }
+            let bl_c: kit.Rgba = if sp.has_blossom { art_mat(lib, sp.bl_c_mat)?[sp.bl_c_stop] } else { gold[3] }
+            CropVisual {
+                greens: move greens, bough_greens: move bough_greens,
+                crop: move crop, bloom: move bloom, shape: sp.shape.clone(),
+                bl_a: bl_a, bl_b: bl_b, bl_c: bl_c,
+                fruit_stamp: if sp.fruit_stamp.len() > 0u64 { sp.fruit_stamp.clone() } else { "addon" },
+                bed_stages: sp.bed_stages.clone(),
+                wet_habit: sp.wet_habit.clone(),
+                cross_crop: sp.cross_crop,
+                curtain_leaves: sp.curtain_leaves.clone(),
+                curtain_fruit_tex: sp.curtain_fruit_tex.clone(),
+            }
+        }
+    }
+}

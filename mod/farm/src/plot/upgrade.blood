@@ -1,0 +1,41 @@
+namespace farm
+
+/// Measured from live beds. A field can lose a tier and regain it without
+/// changing any saved seed, crop or worker.
+@derive(Copy, Eq)
+pub struct FieldUpgrade {
+    pub tier: u32 = 0
+    pub varieties: u64 = 0
+    pub rows: u64 = 0
+    pub irrigated: bool = false
+    pub sheltered: bool = false
+    pub pollinated: bool = false
+}
+
+pub fn field_upgrade(g: Garden, field: Field, book: Almanac) -> FieldUpgrade {
+    let score = FieldUpgrade {}
+    let varieties = Set.new<u64>()
+    let planted = Set.new<u64>()
+    let marked = Set.new<u64>()
+    for row in g.rows { marked.insert(row.id) }
+    for site in g.sites {
+        if site.plant.spent || !marked.contains(site.row) || field.blocked.contains(site.key) { continue }
+        let .Some(index) = crop_index(book.crops, site.plant.crop_id) else { continue }
+        let crop: view Crop = book.crops.crops[index]
+        if !growth_issue(crop, field.bed_in(site, g)).is_empty() { continue }
+        if varieties.insert(index) { score.varieties += 1 }
+        if planted.insert(site.row) { score.rows += 1 }
+
+        // A bucket or brush helps a plant. Only installed services qualify
+        // the plot, and only where they reach a crop that can use them.
+        let cover = field.coverage.at(site.root)
+        if cover.irrigated || cover.flooded { score.irrigated = true }
+        if cover.sheltered { score.sheltered = true }
+        if cover.pollinated && pollination_bonus_for(crop, book.rules.agronomy.botanical_pollination) { score.pollinated = true }
+    }
+    if book.rules.allow_field_upgrades && field.issue.is_empty() && score.irrigated {
+        if score.varieties >= 2 && score.rows >= 2 { score.tier = 1 }
+        if score.varieties >= 4 && score.rows >= 3 && (score.sheltered || score.pollinated) { score.tier = 2 }
+    }
+    score
+}

@@ -1,0 +1,268 @@
+namespace kit
+
+// Pure-Blood RGBA8 image buffer and pixel-art helpers.
+// Image ops only: no PNG binary encoding here. See png.blood for the codec.
+
+pub struct Image {
+    pub width: u32
+    pub height: u32
+    pub pixels: Vec<u8>
+}
+pub fn Image.new(width: u32, height: u32) -> Image {
+    let n: u64 = width.to_u64() * height.to_u64() * 4u64
+    Image { width: width, height: height, pixels: Vec.filled<u8>(n, 0u8) }
+}
+pub fn Image.filled(width: u32, height: u32, c: Rgba) -> Image {
+    let img: Image = Image.new(width, height)
+    for i in 0..width.to_u64() * height.to_u64() {
+        let o: u64 = i * 4u64
+        img.pixels[o] = c.r
+        img.pixels[o + 1u64] = c.g
+        img.pixels[o + 2u64] = c.b
+        img.pixels[o + 3u64] = c.a
+    }
+    img
+}
+pub fn Image.get(img: Image, x: u32, y: u32) -> Rgba {
+    if x >= img.width || y >= img.height { return TRANSPARENT }
+    let o: u64 = (y.to_u64() * img.width.to_u64() + x.to_u64()) * 4u64
+    Rgba { r: img.pixels[o], g: img.pixels[o + 1u64], b: img.pixels[o + 2u64], a: img.pixels[o + 3u64] }
+}
+pub fn Image.set(mut img: Image, x: u32, y: u32, c: Rgba) {
+    if x >= img.width || y >= img.height { return }
+    let o: u64 = (y.to_u64() * img.width.to_u64() + x.to_u64()) * 4u64
+    img.pixels[o] = c.r
+    img.pixels[o + 1u64] = c.g
+    img.pixels[o + 2u64] = c.b
+    img.pixels[o + 3u64] = c.a
+}
+pub fn Image.set_i32(mut img: Image, x: i32, y: i32, c: Rgba) {
+    if x < 0i32 || y < 0i32 || x >= img.width.to_i32() || y >= img.height.to_i32() { return }
+    img.set(x.to_u32(), y.to_u32(), c)
+}
+pub fn alpha_over(dst: Rgba, src: Rgba) -> Rgba {
+    if src.a == 0u8 { return dst }
+    if src.a == 255u8 || dst.a == 0u8 { return src }
+    let sa: u32 = src.a.to_u32()
+    let da: u32 = dst.a.to_u32()
+    let inv_sa: u32 = 255u32 - sa
+    let out_a_255: u32 = sa * 255u32 + da * inv_sa
+    if out_a_255 == 0u32 { return TRANSPARENT }
+    let out_a: u32 = (out_a_255 + 127u32) / 255u32
+    let r: u32 = (src.r.to_u32() * sa * 255u32 + dst.r.to_u32() * da * inv_sa + out_a_255 / 2u32) / out_a_255
+    let g: u32 = (src.g.to_u32() * sa * 255u32 + dst.g.to_u32() * da * inv_sa + out_a_255 / 2u32) / out_a_255
+    let b: u32 = (src.b.to_u32() * sa * 255u32 + dst.b.to_u32() * da * inv_sa + out_a_255 / 2u32) / out_a_255
+    Rgba {
+        r: if r > 255u32 { 255u8 } else { r.to_u8() },
+        g: if g > 255u32 { 255u8 } else { g.to_u8() },
+        b: if b > 255u32 { 255u8 } else { b.to_u8() },
+        a: if out_a > 255u32 { 255u8 } else { out_a.to_u8() },
+    }
+}
+priv fn fill_impl(mut img: Image, x0: i32, y0: i32, x1: i32, y1: i32, c: Rgba, blend: bool) {
+    let lx: i32 = if x0 < 0i32 { 0i32 } else { x0 }
+    let ly: i32 = if y0 < 0i32 { 0i32 } else { y0 }
+    let rx: i32 = if x1 > img.width.to_i32() { img.width.to_i32() } else { x1 }
+    let ry: i32 = if y1 > img.height.to_i32() { img.height.to_i32() } else { y1 }
+    if lx >= rx || ly >= ry { return }
+    if blend && c.a == 0u8 { return }
+    let opaque: bool = !blend || c.a == 255u8
+    let stride: u64 = img.width.to_u64() * 4u64
+    let lx_u: u64 = lx.to_u64() * 4u64
+    let rx_u: u64 = rx.to_u64() * 4u64
+    for y in ly..ry {
+        let row: u64 = y.to_u64() * stride
+        let o: u64 = row + lx_u
+        let end: u64 = row + rx_u
+        if opaque {
+            while o < end {
+                img.pixels[o] = c.r
+                img.pixels[o + 1u64] = c.g
+                img.pixels[o + 2u64] = c.b
+                img.pixels[o + 3u64] = c.a
+                o += 4u64
+            }
+        } else {
+            while o < end {
+                let dst: Rgba = Rgba { r: img.pixels[o], g: img.pixels[o + 1u64], b: img.pixels[o + 2u64], a: img.pixels[o + 3u64] }
+                let out: Rgba = alpha_over(dst, c)
+                img.pixels[o] = out.r
+                img.pixels[o + 1u64] = out.g
+                img.pixels[o + 2u64] = out.b
+                img.pixels[o + 3u64] = out.a
+                o += 4u64
+            }
+        }
+    }
+}
+pub fn Image.fill_rect(mut img: Image, x0: i32, y0: i32, x1: i32, y1: i32, c: Rgba) {
+    fill_impl(mut img, x0, y0, x1, y1, c, false)
+}
+pub fn Image.blend_rect(mut img: Image, x0: i32, y0: i32, x1: i32, y1: i32, c: Rgba) {
+    fill_impl(mut img, x0, y0, x1, y1, c, true)
+}
+priv fn blit_impl(mut dst: Image, src: Image, dx: i32, dy: i32, blend: bool) {
+    let sx0: i32 = if dx < 0i32 { 0i32 - dx } else { 0i32 }
+    let sy0: i32 = if dy < 0i32 { 0i32 - dy } else { 0i32 }
+    let max_sx: i32 = dst.width.to_i32() - dx
+    let max_sy: i32 = dst.height.to_i32() - dy
+    let sx1: i32 = if src.width.to_i32() < max_sx { src.width.to_i32() } else { max_sx }
+    let sy1: i32 = if src.height.to_i32() < max_sy { src.height.to_i32() } else { max_sy }
+    if sx0 >= sx1 || sy0 >= sy1 { return }
+    let src_stride: u64 = src.width.to_u64() * 4u64
+    let dst_stride: u64 = dst.width.to_u64() * 4u64
+    let cols: u64 = (sx1 - sx0).to_u64() * 4u64
+    let sx0_b: u64 = sx0.to_u64() * 4u64
+    let dx0_b: u64 = (dx + sx0).to_u64() * 4u64
+    for sy in sy0..sy1 {
+        let so: u64 = sy.to_u64() * src_stride + sx0_b
+        let doff: u64 = (dy + sy).to_u64() * dst_stride + dx0_b
+        let send: u64 = so + cols
+        if !blend {
+            while so < send {
+                dst.pixels[doff] = src.pixels[so]
+                dst.pixels[doff + 1u64] = src.pixels[so + 1u64]
+                dst.pixels[doff + 2u64] = src.pixels[so + 2u64]
+                dst.pixels[doff + 3u64] = src.pixels[so + 3u64]
+                so += 4u64
+                doff += 4u64
+            }
+        } else {
+            while so < send {
+                let sa: u8 = src.pixels[so + 3u64]
+                if sa == 255u8 {
+                    dst.pixels[doff] = src.pixels[so]
+                    dst.pixels[doff + 1u64] = src.pixels[so + 1u64]
+                    dst.pixels[doff + 2u64] = src.pixels[so + 2u64]
+                    dst.pixels[doff + 3u64] = 255u8
+                } else if sa != 0u8 {
+                    let s_px: Rgba = Rgba { r: src.pixels[so], g: src.pixels[so + 1u64], b: src.pixels[so + 2u64], a: sa }
+                    let d_px: Rgba = Rgba { r: dst.pixels[doff], g: dst.pixels[doff + 1u64], b: dst.pixels[doff + 2u64], a: dst.pixels[doff + 3u64] }
+                    let out: Rgba = alpha_over(d_px, s_px)
+                    dst.pixels[doff] = out.r
+                    dst.pixels[doff + 1u64] = out.g
+                    dst.pixels[doff + 2u64] = out.b
+                    dst.pixels[doff + 3u64] = out.a
+                }
+                so += 4u64
+                doff += 4u64
+            }
+        }
+    }
+}
+pub fn Image.blit_copy(mut dst: Image, src: Image, dx: i32, dy: i32) {
+    blit_impl(mut dst, src, dx, dy, false)
+}
+pub fn Image.composite(mut dst: Image, src: Image, dx: i32, dy: i32) {
+    blit_impl(mut dst, src, dx, dy, true)
+}
+pub fn Image.crop(img: Image, x0: u32, y0: u32, w: u32, h: u32) -> Image {
+    let out: Image = Image.new(w, h)
+    for y in 0..h {
+        for x in 0..w { out.set(x, y, img.get(x0 + x, y0 + y)) }
+    }
+    out
+}
+pub fn Image.scale_nearest(img: Image, factor: u32) -> Image {
+    assert factor > 0u32
+    let ow: u32 = img.width * factor
+    let oh: u32 = img.height * factor
+    let out: Image = Image.new(ow, oh)
+    let f: u64 = factor.to_u64()
+    let sw: u64 = img.width.to_u64()
+    let dst_stride: u64 = ow.to_u64() * 4u64
+    let so: u64 = 0u64
+    for sy in 0..img.height.to_u64() {
+        let base_row: u64 = sy * f * dst_stride
+        let doff: u64 = base_row
+        for _ in 0..sw {
+            let r: u8 = img.pixels[so]
+            let g: u8 = img.pixels[so + 1u64]
+            let b: u8 = img.pixels[so + 2u64]
+            let a: u8 = img.pixels[so + 3u64]
+            so += 4u64
+            for _ in 0..f {
+                out.pixels[doff] = r
+                out.pixels[doff + 1u64] = g
+                out.pixels[doff + 2u64] = b
+                out.pixels[doff + 3u64] = a
+                doff += 4u64
+            }
+        }
+        for dy in 1..f {
+            let dst_row: u64 = base_row + dy * dst_stride
+            let k: u64 = 0u64
+            while k < dst_stride {
+                out.pixels[dst_row + k] = out.pixels[base_row + k]
+                k += 1u64
+            }
+        }
+    }
+    out
+}
+pub fn Image.resize_nearest(img: Image, nw: u32, nh: u32) -> Image {
+    let out: Image = Image.new(nw, nh)
+    if nw == 0u32 || nh == 0u32 || img.width == 0u32 || img.height == 0u32 { return out }
+    for y in 0..nh {
+        let sy: u32 = ((y.to_u64() * img.height.to_u64()) / nh.to_u64()).to_u32()
+        for x in 0..nw {
+            let sx: u32 = ((x.to_u64() * img.width.to_u64()) / nw.to_u64()).to_u32()
+            out.set(x, y, img.get(sx, sy))
+        }
+    }
+    out
+}
+pub fn Image.flip_h(img: Image) -> Image {
+    let out: Image = Image.new(img.width, img.height)
+    for y in 0..img.height {
+        for x in 0..img.width {
+            out.set(img.width - 1u32 - x, y, img.get(x, y))
+        }
+    }
+    out
+}
+// Shared pure black/white opaque-pixel counter. Pure #000000/#ffffff pixels
+// are slop in Techarium art (see kit.palette); every art gate counts them.
+pub fn count_pure_bw_bytes(px: [u8]) -> u64 {
+    let bad: u64 = 0u64
+    let off: u64 = 0u64
+    while off + 4u64 <= px.len() {
+        if px[off + 3u64] == 255u8 && ((px[off] == 0u8 && px[off + 1u64] == 0u8 && px[off + 2u64] == 0u8) || (px[off] == 255u8 && px[off + 1u64] == 255u8 && px[off + 2u64] == 255u8)) {
+            bad += 1u64
+        }
+        off += 4u64
+    }
+    bad
+}
+pub fn count_pure_bw_opaque(img: Image) -> u64 {
+    count_pure_bw_bytes(img.pixels.view_of())
+}
+pub fn split_nonempty_trimmed_lines(pattern: str) -> Vec<str> {
+    let raw: [u8] = std.bytes.of_str(pattern)
+    let out: Vec<str> = Vec.new<str>()
+    let start: u64 = 0u64
+    for i in 0..=raw.len() {
+        if i == raw.len() || raw[i] == '\n' {
+            let line: str = std.text.trim(slice_str(pattern, start, i))
+            if line.len() > 0u64 { out.push(line) }
+            start = i + 1u64
+        }
+    }
+    out
+}
+pub fn grid_image(pattern: str, pal: Map<u8, Rgba>) -> Image {
+    let rows: Vec<str> = split_nonempty_trimmed_lines(pattern)
+    assert rows.len() > 0u64
+    let img: Image = Image.new(rows[0].len().to_u32(), rows.len().to_u32())
+    for y in 0..rows.len() {
+        let row: [u8] = std.bytes.of_str(rows[y])
+        assert row.len() == img.width.to_u64()
+        for x in 0..row.len() {
+            match pal.lookup(row[x]) {
+                .Some(c) => img.set(x.to_u32(), y.to_u32(), c),
+                .None => { assert false }
+            }
+        }
+    }
+    img
+}

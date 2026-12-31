@@ -1,0 +1,24 @@
+namespace techarium
+
+// Custom sandwich tooltip: two crisp lines decoded from the shared tag.
+
+pub fn on_item_tooltip() needs { marrow.Core, marrow.WorldRead, marrow.Ui } {
+    let ctx = match marrow.Ui.tooltip_context() {
+        .Some(c) => c,
+        .None => return,
+    }
+    if ctx.kind != marrow.TOOLTIP_KIND_LINES { return }
+    if ctx.meta_id == 0u32 || ctx.meta_id == marrow.META_ID_INVALID { return }
+    if ctx.item_hash != std.hash.xxh64(farm.CUSTOM_SANDWICH_ID, 0u64) { return }
+    let hash = std.hash.xxh64("techarium:sandwich", 0u64)
+    let probe: [u8; 0] = []
+    let total = marrow.WorldRead.component_read(ctx.meta_id, hash, mut probe)
+    if total <= 0i64 || total > 1024i64 { return }
+    let buf = Vec.filled<u8>(total.to_u64(), 0u8)
+    if marrow.WorldRead.component_read(ctx.meta_id, hash, mut buf.view_of_mut()) != total { return }
+    let .Ok(tag) = try std.text.from_utf8_slice(buf.view_of()) else { return }
+    let .Some(pair) = farm.decode_sandwich_tag(tag) else { return }
+    let _ = marrow.Ui.tooltip_add_line("Ingredients: ${pair.1}", 0xD4A857FFu32, 0u8)
+    let joined = std.text.join(farm.nutrient_labels(pair.0), ", ")
+    let _ = marrow.Ui.tooltip_add_line("Nutrients: $joined", 0x7CB87EFFu32, 0u8)
+}

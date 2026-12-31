@@ -1,0 +1,126 @@
+namespace techarium
+
+fn trace_field(plot: farm.Plot, mut marks: Vec<Trace>) {
+    marks = boundary(plot.area, plot.y + 1)
+    for row in plot.garden.rows {
+        if marks.len() == 48 { break }
+        marks.push(line(row.cells[0], row.cells[row.cells.len() - 1], plot.y, "row"))
+    }
+    for site in plot.garden.sites {
+        if marks.len() == 64 { break }
+        if site.plant.ripe {
+            let q = site.fruit.at
+            marks.push(line(q, q, plot.y + site.fruit.height + 1, "ready"))
+        }
+    }
+}
+
+fn overview(plot: farm.Plot, problem: str) -> str {
+    let g = plot.garden
+    let ready = 0u64
+    for site in g.sites { if site.plant.ripe { ready += 1 } }
+    let name = plot.name
+    let rows = g.rows.len()
+    let sites = g.sites.len()
+    let stored = farm.stock_total(g.pantry)
+    let served = farm.stock_total(g.output)
+    let workers = g.fleet.workers.len()
+    let row_label = if rows == 1 { "row" } else { "rows" }
+    let worker_label = if workers == 1 { "Farmer" } else { "Farmers" }
+    let msg = "$name · $rows $row_label · $ready/$sites ripe · $stored stored · $served prepared · $workers $worker_label"
+    if !problem.is_empty() { return "$problem  $msg" }
+    if !g.last_receipt.is_empty() { return "$msg · ${g.last_receipt}" }
+    move msg
+}
+
+fn request_guide(mut v: Visitor) -> Result<str, str> {
+    // Opening the reader is silent so the report retains the last field action.
+    v.show_guide = true
+    v.last_sent = 0
+    .Ok("")
+}
+
+fn reply(mut s: Server, visitor_idx: u64, text: str, chat: bool)
+    needs { marrow.WorldWrite, marrow.Core } {
+    let pid = s.visitors[visitor_idx].pid
+    s.visitors[visitor_idx].focus = ""
+    s.visitors[visitor_idx].status = text.clone()
+    s.visitors[visitor_idx].last_sent = 0
+    s.visitors[visitor_idx].expires = s.clock + 180
+    let kind = if chat { marrow.MSG_KIND_SYSTEM } else { marrow.MSG_KIND_ACTIONBAR }
+    let _ = marrow.WorldWrite.send_player_message(pid, kind, text)
+    // Show a concise receipt for server commands, including the real player id.
+    if chat { marrow.Core.log(.Info, "Techarium player $pid · $text") }
+}
+
+priv fn workers_nearby(s: Server, who: Player) -> Vec<ViewFarmer> {
+    let list = Vec.new<ViewFarmer>()
+    let distances = Vec.new<i64>()
+    for i in 0..s.db.plots.len() {
+        let p = s.db.plots[i]
+        if p.dim != who.dim || !p.custody.physical() { continue }
+        for worker in p.garden.fleet.workers {
+            let dx = worker.at.x.to_i64() - who.at.x.to_i64()
+            let dz = worker.at.z.to_i64() - who.at.z.to_i64()
+            let d = dx * dx + dz * dz
+            if d > 96 * 96 || (list.len() == 32 && d >= distances[31]) { continue }
+            let height = if s.regions[i].field is .Some(field) { field.land.at(worker.at).elevation } else { 0i32 }
+            let pose = farmer_view(worker, p.y + height)
+            if worker.progress > 0 && s.regions[i].field is .Some(field) {
+                pose.next_y = p.y + field.land.at(worker.next).elevation
+            }
+            if list.len() < 32 {
+                list.push(move pose)
+                distances.push(d)
+            } else {
+                list[31] = move pose
+                distances[31] = d
+            }
+            let j = list.len() - 1
+            while j > 0 && distances[j - 1] > d {
+                distances.swap(j - 1, j)
+                list.swap(j - 1, j)
+                j -= 1
+            }
+        }
+    }
+    move list
+}
+
+priv fn same_workers(a: [ViewFarmer], b: [ViewFarmer]) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() { if a[i] != b[i] { return false } }
+    true
+}
+
+fn report_nearby(mut s: Server) needs { marrow.Core, marrow.WorldRead, marrow.Net } {
+    for i in 0..s.visitors.len() {
+        let .Some(who) = player_info(s.visitors[i].pid) else { continue }
+        if s.visitors[i].uid != who.uid || s.visitors[i].dim != who.dim { continue }
+        if s.visitors[i].desk.pending { send_desk(mut s.visitors[i].desk, who.pid) }
+        if s.visitors[i].expires != 0 && s.clock >= s.visitors[i].expires {
+            s.visitors[i].traces.clear()
+            s.visitors[i].status = ""
+            s.visitors[i].expires = 0
+            s.visitors[i].last_sent = 0
+        }
+        // Give explicit interactions priority over passive crosshair hints.
+        if s.visitors[i].status.is_empty() && s.clock % 8 == 0 {
+            let focus = field_focus(s, who)
+            if s.visitors[i].focus != focus {
+                s.visitors[i].focus = move focus
+                s.visitors[i].last_sent = 0
+            }
+        }
+        let list = workers_nearby(s, who)
+        let unchanged = same_workers(list.view_of(), s.visitors[i].last_workers.view_of())
+        if unchanged && s.visitors[i].last_sent != 0 && s.clock - s.visitors[i].last_sent < 40 { continue }
+        let text = if s.visitors[i].status.is_empty() { s.visitors[i].focus.clone() } else { s.visitors[i].status.clone() }
+        if emit_report(who.pid, who.dim, text, s.visitors[i].traces.view_of(),
+            list.view_of(), s.visitors[i].show_guide) {
+            s.visitors[i].last_sent = s.clock
+            s.visitors[i].last_workers = move list
+            s.visitors[i].show_guide = false
+        }
+    }
+}

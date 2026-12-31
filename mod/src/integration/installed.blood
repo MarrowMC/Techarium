@@ -1,0 +1,11 @@
+namespace techarium
+
+// The stock adapter handles paid turns only, after a separate technology
+// provider has completed a transfer using a durable world writer. A pack
+// binding can extend this dispatch with its own capture and restore operations.
+fn installation_turn(db: farm.Ledger, index: u64, book: farm.Almanac, now: u64)
+    -> Result<Option<farm.Plot>, str> needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite, marrow.Save } {
+    let current: view farm.Plot = db.plots[index]
+    if !current.custody.stored() { return .Ok(.None) }
+    powered_turn(current, book, now)
+}

@@ -1,0 +1,178 @@
+namespace techarium
+
+// Echo retains exact references alongside these short display labels. A
+// long translation may be shortened for a shopping list, never for identity.
+priv fn guide_list_title(name: str) -> str {
+    if name.len() <= echo.NAME_LIMIT { return name.clone() }
+    let end = 0u64
+    while end < name.len() {
+        let len = std.text.decode_char(name, end).len
+        if end + len + 3 > echo.NAME_LIMIT { break }
+        end += len
+    }
+    "${name[0..end]}..."
+}
+
+// One shopping list follows the default choices for a single batch.
+// Substitutes remain explicit on the page, never extra required items.
+priv fn guide_offer_list(mut catalog: echo.Catalog, r: farm.Recipe) -> Result<(), str> needs { marrow.Assets } {
+    let key = echo.Ref { id: "${r.id}#ingredients", kind: "techarium:ingredients", version: 1 }
+    let materials = Vec.new<echo.Material>()
+    for row in r.inputs {
+        let item = echo.Ref { id: row.item.clone(), kind: "techarium:item", version: 1 }
+        let found = false
+        for i in 0..materials.len() {
+            if materials[i].item is .Some(existing) && existing == item {
+                // The farm decoder bounds the total count of one batch.
+                materials[i].quantity += row.count
+                found = true
+                break
+            }
+        }
+        if !found {
+            let name = guide_list_title(guide_item(row.item))
+            materials.push(echo.Material { name: move name, quantity: row.count, item: .Some(move item) })
+        }
+    }
+    let recipe = echo.Recipe { key: move key, name: guide_list_title(r.name), materials: move materials }
+    let anchor = guide_subject("${r.id}#recipe")
+    if catalog.add_recipe(anchor, recipe) is .Err(error) { return .Err(error.describe()) }
+    .Ok(())
+}
+
+priv enum GuideNotebook {
+    Closed
+    Opening
+    Editing { editor: GuideEditor }
+    Error { message: str }
+}
+
+@derive(Copy)
+priv enum GuideEdit {
+    Idle, Save, Forget, Open, Back, Close, Focus, Update
+    Select { index: u64 }
+    Toggle { row: u64 }
+    Highlight { row: u64 }
+}
+
+priv struct GuideEditor {
+    projects: echo.Projects
+    draft: echo.Plan
+    input: str
+    cursor: u64 = 0
+    editing: bool = false
+    confirm: bool = false
+    feedback: str = ""
+    shown: bool = false
+}
+
+// A fresh widget ID also isolates the host's undo buffer between drafts.
+priv fn guide_note_input() -> str needs { marrow.Core } {
+    "guide.note.${marrow.Core.monotonic_ns()}"
+}
+
+// These keys are declared client-owned in marrow.blood. Echo's document and
+// Marrow's value both cap at 64 KiB, so each edit is a single replacement.
+// Check acceptance here and leave disk flushing to Marrow's debounced writer.
+priv const GUIDE_PINS: str = "client.pins"
+priv fn store_guide_pins(bytes: str) -> bool needs { marrow.Save } {
+    marrow.Save.cfg_set(GUIDE_PINS, bytes)
+    marrow.Save.cfg_get(GUIDE_PINS, "") == bytes
+}
+
+priv fn guide_note_begin(book: GuideBook) -> GuideNotebook needs { marrow.Core, marrow.Save } {
+    let raw = marrow.Save.cfg_get(GUIDE_PINS, "")
+    let saved: Option<str> = if raw.is_empty() { .None } else { .Some(move raw) }
+    let .Ok(projects) = echo.Projects.open("techarium:client", saved) else {
+        return .Error(guide_caption(book, "notes_error"))
+    }
+    let draft = if book.library.reader.draft(projects) is .Some(current) { move current }
+        else if !projects.entries().is_empty() { projects.entries()[0].clone() }
+        else { return .Error(guide_caption(book, "notes_empty")) }
+    let snapshot = book.library.reader.snapshot()
+    if projects.index(draft.anchor).is_none() && snapshot.recipes(draft.anchor) is .Ok(options) && options.len() == 1 {
+        if draft.choose(snapshot, options[0].key) is .Err(_) { return .Error(guide_caption(book, "notes_error")) }
+    }
+    .Editing(GuideEditor { projects: move projects, draft: move draft, input: guide_note_input() })
+}
+
+// Wrap previous/next entry navigation across a nonempty list.
+priv fn step_index(current: Option<u64>, total: u64, forward: bool) -> u64 {
+    if total == 0 { return 0 }
+    if forward { ((current ?? (total - 1)) + 1) % total }
+    else { ((current ?? 0) + total - 1) % total }
+}
+
+priv fn guide_note_keys(editor: GuideEditor) -> GuideEdit needs { marrow.Input } {
+    if marrow.Input.key_just_pressed(marrow.KEY_TAB) { return .Focus }
+    if marrow.Input.key_just_pressed(marrow.KEY_F8) { return .Save }
+    if marrow.Input.key_just_pressed(marrow.KEY_F6) { return .Back }
+    if editor.editing { return .Idle }
+    if marrow.Input.key_just_pressed(marrow.KEY_N) || marrow.Input.key_just_pressed(marrow.KEY_BACKSPACE) { return .Back }
+    if marrow.Input.key_just_pressed(marrow.KEY_R) { return .Open }
+    if marrow.Input.key_just_pressed(marrow.KEY_U) { return .Update }
+    if marrow.Input.key_just_pressed(marrow.KEY_DELETE) { return .Forget }
+    let total = editor.projects.entries().len()
+    let selected = editor.projects.index(editor.draft.anchor)
+    if total > 0 && marrow.Input.key_just_pressed(marrow.KEY_PAGE_UP) {
+        return .Select(step_index(selected, total, false))
+    }
+    if total > 0 && marrow.Input.key_just_pressed(marrow.KEY_PAGE_DOWN) {
+        return .Select(step_index(selected, total, true))
+    }
+    if editor.cursor > 0 && marrow.Input.key_just_pressed(marrow.KEY_UP) { return .Highlight(editor.cursor - 1) }
+    if editor.cursor + 1 < editor.draft.row_count() && marrow.Input.key_just_pressed(marrow.KEY_DOWN) {
+        return .Highlight(editor.cursor + 1)
+    }
+    if editor.draft.row_count() > 0 && marrow.Input.key_just_pressed(marrow.KEY_SPACE) { return .Toggle(editor.cursor) }
+    .Idle
+}
+
+priv fn guide_note_change(mut editor: GuideEditor, book: GuideBook, action: GuideEdit) needs { marrow.Core, marrow.Ui, marrow.Save } {
+    if action is .Idle { return }
+    let confirmed = std.mem.replace(mut editor.confirm, false)
+    editor.feedback = ""
+    match action {
+        .Idle | .Open | .Back | .Close => (),
+        .Focus => {
+            if editor.editing { marrow.Ui.set_focus(0) }
+            else { marrow.Ui.set_focus(std.hash.xxh64("mod:techarium/${editor.input}", 0)) }
+        },
+        .Save => {
+            let result = editor.projects.put(editor.draft, { bytes => store_guide_pins(bytes) })
+            editor.feedback = match result {
+                .Ok(_) => guide_caption(book, "saved"),
+                .Err(.Full) => guide_caption(book, "notes_full"),
+                .Err(.InvalidNote) => guide_caption(book, "notes_invalid"),
+                .Err(_) => guide_caption(book, "notes_error"),
+            }
+        },
+        .Forget => {
+            if editor.projects.index(editor.draft.anchor).is_none() { return }
+            if !confirmed { editor.confirm = true; editor.feedback = guide_caption(book, "confirm_remove"); return }
+            let result = editor.projects.remove(editor.draft.anchor, { bytes => store_guide_pins(bytes) })
+            editor.feedback = if result.is_ok() { guide_caption(book, "unpinned") } else { guide_caption(book, "notes_error") }
+        },
+        .Select(index) => {
+            if index >= editor.projects.entries().len() { return }
+            editor.draft = editor.projects.entries()[index].clone()
+            editor.cursor = 0
+            editor.input = guide_note_input()
+            editor.editing = false
+            marrow.Ui.set_focus(0)
+        },
+        .Highlight(i) => { editor.cursor = i },
+        .Toggle(i) => {
+            if editor.draft.toggle(i) { editor.cursor = i }
+        },
+        .Update => {
+            let snapshot = book.library.reader.snapshot()
+            if snapshot.recipes(editor.draft.anchor) is .Ok(options) && options.len() == 1 {
+                if editor.draft.choose(snapshot, options[0].key).is_ok() {
+                    editor.cursor = 0
+                    editor.feedback = guide_caption(book, "updated")
+                }
+            }
+        },
+    }
+}

@@ -1,0 +1,151 @@
+namespace techarium
+
+// Keep the planner's first failure. A structural issue also carries the
+// exact obstructed column, which can be several blocks from a tree's root.
+priv fn planting_fault(
+    plot: farm.Plot, field: farm.Field, crop: farm.Crop, root: farm.Tile,
+    require_rows: bool, reason: str, mut viewer: Visitor
+) -> str {
+    let need = farm.plant_space(crop.habit, crop.spacing, crop.headroom, crop.root_depth)
+    if (!require_rows || plot.garden.row_at(root).is_some()) && field.land.planting(root, need) is .Some(issue) {
+        let cell = field.land.at(issue.at)
+        let level = plot.y + cell.elevation
+        if issue.reason is .Clearance { level += cell.headroom.to_i32() }
+        viewer.traces = [line(issue.at, issue.at, level, "issue")]
+        let at = "(${issue.at.x}, ${issue.at.z})"
+        if issue.reason is .Spacing && crop.habit == "tree" {
+            return "Leave a clear 5 × 5 crown and ${crop.spacing} blocks between trunks. Check $at."
+        }
+        if issue.reason is .Depth { return "Provide ${crop.root_depth} blocks of soil at $at." }
+        if issue.reason is .Clearance { return "Clear ${crop.headroom} blocks above the bed at $at." }
+        return reason.clone()
+    }
+    viewer.traces = [line(root, root, plot.y + field.land.at(root).elevation, "issue")]
+    "$reason (${root.x}, ${root.z})"
+}
+
+// Use the same placement preflight as hand planting, one piece at a time
+// so a protected branch or occupied fruit slot receives its own marker.
+priv fn inspect_pieces(
+    v: Volume, pid: u32, pieces: [farm.Piece], mut viewer: Visitor
+) -> Result<(), str> needs { marrow.WorldRead } {
+    let draft = v.clone()
+    for i in 0..pieces.len() {
+        let spot = pieces[i].spot
+        let y = v.y + spot.height
+        if v.index(spot).is_none() {
+            viewer.traces = [line(spot.at, spot.at, y, "issue")]
+            return .Err("Keep the whole plant inside the surveyed space at (${spot.at.x}, $y, ${spot.at.z}).")
+        }
+        if arrange(mut draft, pid, pieces[i..i + 1], false) is .Err(reason) {
+            viewer.traces = [line(spot.at, spot.at, y + 1, "issue")]
+            return .Err(reason.clone())
+        }
+    }
+    .Ok(())
+}
+
+// An adjacent work position is useful even before a dock is built. Check
+// the new projection too, since a low cluster can take up part of an aisle.
+priv fn planting_lane(land: farm.Layout, root: farm.Tile, pieces: [farm.Piece]) -> Option<farm.Tile> {
+    let sides = [
+        farm.Tile { x: root.x, z: root.z - 1 }, farm.Tile { x: root.x - 1, z: root.z },
+        farm.Tile { x: root.x + 1, z: root.z }, farm.Tile { x: root.x, z: root.z + 1 }
+    ]
+    for p in sides {
+        let cell = land.at(p)
+        if cell.occupied || !land.can_reach(p, root) { continue }
+        let clear = true
+        for part in pieces {
+            if part.spot.at == p && part.spot.height < cell.elevation + 2 { clear = false; break }
+        }
+        if clear { return .Some(p) }
+    }
+    .None
+}
+
+priv fn show_planting(
+    plot: farm.Plot, field: farm.Field, crop: farm.Crop, plan: farm.Planting,
+    automation: bool, mut viewer: Visitor
+) -> str {
+    let first: view farm.Site = plan.sites[0]
+    let root = first.root
+    let level = plot.y + field.land.at(root).elevation
+    viewer.traces = [line(root, root, level, "row")]
+    if crop.habit == "tree" {
+        let crown = farm.Bounds { min_x: root.x - 2, max_x: root.x + 2, min_z: root.z - 2, max_z: root.z + 2 }
+        for mark in boundary(crown, level + 3) { viewer.traces.push(mark.clone()) }
+    }
+    for site in plan.sites {
+        let fruit = site.fruit
+        if fruit.at != root || plot.y + fruit.height != level {
+            viewer.traces.push(line(fruit.at, fruit.at, plot.y + fruit.height, "survey"))
+        }
+    }
+    let lane = planting_lane(field.land, root, plan.pieces.view_of())
+    let advice = "Hand access only · Clear a lane beside the bed".clone()
+    if lane is .Some(p) {
+        viewer.traces.push(line(root, p, plot.y + field.land.at(p).elevation, "lane"))
+        let access = if field.land.at(p).kind is .Dock { "Dock" } else { "Open lane" }
+        advice = "$access at (${p.x}, ${p.z})"
+    }
+    if !automation { advice = "Manual farming in this pack" }
+    if plot.garden.hand_row(first.row) { advice = "Hand-only row" }
+    let care = farm.growth_issue(crop, field.bed(first))
+    if !care.is_empty() {
+        advice.push(" · $care")
+        let gap = field.coverage.opening(root)
+        if crop.needs_shelter && !field.coverage.at(root).sheltered && gap is .Some(at) {
+            viewer.traces.push(line(at, at, plot.y + field.land.at(at).elevation, "issue"))
+            advice.push(" · Opening at (${at.x}, ${at.z})")
+        }
+    }
+    move advice
+}
+
+/// Inspect one complete planting. Only the requesting viewer's temporary
+/// markers change. The actual seed click will obtain a fresh observation.
+fn planting_preview(
+    plot: farm.Plot, field: farm.Field, almanac: farm.Almanac, v: Volume,
+    who: Player, mut viewer: Visitor, args: [str]
+) -> Result<str, str> needs { marrow.WorldRead } {
+    viewer.traces.clear()
+    if args.len() != 4 { return .Err("Use /techarium preview <crop> <x> <z>.") }
+    let root = command_tile(args[2], args[3])?
+    let tx = root.x
+    let tz = root.z
+    if !plot.area.inside(root) { return .Err("Choose a bed inside the plot boundary.") }
+    let index = command_crop(almanac, args[1])?
+    let crop: view farm.Crop = almanac.crops.crops[index]
+    if !field.issue.is_empty() {
+        if field.land.survey(plot.gate) is .Some(issue) {
+            viewer.traces = [line(issue.at, issue.at, plot.y, "issue")]
+        }
+        return .Err(field.issue.clone())
+    }
+    let plan = match farm.plan_planting(plot.garden, field, almanac.rules, root, crop, false) {
+        .Err(reason) => return .Err(planting_fault(plot, field, crop, root, almanac.rules.require_rows, reason, mut viewer)),
+        .Ok(planting) => move planting,
+    }
+    let bed = farm.Spot { at: root, height: field.land.at(root).elevation - 1 }
+    let y = plot.y + bed.height
+    if !soil(base_name(v.block(bed))) || !may_build(who.pid, plot.dim, y, root) {
+        viewer.traces = [line(root, root, y + 1, "issue")]
+        return .Err("Use an accessible soil bed at ($tx, $y, $tz).")
+    }
+    inspect_pieces(v, who.pid, plan.pieces.view_of(), mut viewer)?
+    let advice = show_planting(plot, field, crop, plan, almanac.rules.allow_automation, mut viewer)
+    let count = plan.sites.len()
+    let low = crop.min_yield.to_u64() * count
+    let high = crop.max_yield.to_u64() * count
+    let amount = if low == high { "$low" } else { "${low}–${high}" }
+    let seed = display_name(crop.planting_item)
+    let item = display_name(crop.produce)
+    let tool = if almanac.rules.require_harvest_tool { "bring pruning shears" } else { "harvest by hand" }
+    let row = plan.sites[0].row
+    let label = if row == 0 { "Open bed" } else { "Row $row" }
+    let yield_text = "$amount × $item"
+    if count > 1 { yield_text.push(" across $count sites") }
+    if crop.seed_return > 0 { yield_text.push(" + ${crop.seed_return.to_u64() * count} × $seed") }
+    .Ok("$label · Plant 1 × $seed · $yield_text · $tool · $advice")
+}

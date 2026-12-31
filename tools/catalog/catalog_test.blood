@@ -1,0 +1,266 @@
+namespace catalog
+
+// Hermetic tests for the canonical survival domain: tables, rules helpers,
+// the recipe book, the reachability fixpoint and the seed market.
+
+priv fn catalog_test_rules(text: str) -> std.json.Value {
+    match try kit.parse_json_str(text) {
+        .Ok { value } => move value,
+        .Err { .. } => std.json.Value.Null
+    }
+}
+
+priv fn catalog_test_wheat() -> Vec<CropDef> {
+    [CropDef { id: "test:wheat", name: "Wheat", habit: "field", planting_item: "minecraft:wheat_seeds", produce: "minecraft:wheat", enabled: true }]
+}
+
+test "workshop book holds 43 recipes" {
+    assert craft_workshop().values().len() == 43u64
+}
+
+test "wok, steamer and custom sandwich stay reachable" {
+    let shop: std.OrderedMap<str, CraftRec> = craft_workshop()
+    let wok: CraftRec = match shop.get_cloned("wok") {
+        .Some(r) => r,
+        .None => assert false
+    }
+    assert wok.pattern == ["I I", "ISI", "CFC"]
+    let steamer: CraftRec = match shop.get_cloned("steamer") {
+        .Some(r) => r,
+        .None => assert false
+    }
+    assert steamer.pattern == ["BBB", "B B", "PCP"]
+    assert shop.contains("fryer")
+    assert craft_dynamic_items() == ["custom_sandwich"]
+    assert craft_is_builtin("techarium:custom_sandwich")
+    assert craft_builtin_names().contains("techarium:custom_sandwich")
+    assert craft_builtin_names().contains("techarium:wok")
+    assert craft_builtin_names().contains("techarium:steamer")
+    let crops: Vec<CropDef> = catalog_test_wheat()
+    let rules: std.json.Value = catalog_test_rules("{\"allow_estate\":false}")
+    let routes: SurvivalRoutes = match try survival_routes(crops, [], Set.new<str>(), rules, catalog_test_wheat(), []) {
+        .Ok { value } => move value,
+        .Err { .. } => assert false
+    }
+    assert routes.available.contains("techarium:custom_sandwich")
+    assert routes.available.contains("techarium:wok")
+    assert routes.available.contains("techarium:steamer")
+    assert routes.available.contains("techarium:fryer")
+    assert routes.table.contains("wok")
+    assert routes.table.contains("steamer")
+    assert routes.table.contains("fryer")
+    let idle: Vec<KitchenDef> = []
+    let deferred: Set<str> = deferred_hardware(idle, rules)
+    assert !deferred.contains("techarium:wok")
+    assert !deferred.contains("techarium:steamer")
+    assert !deferred.contains("techarium:fryer")
+    assert deferred.contains("techarium:board")
+    assert deferred.contains("techarium:mixer")
+    assert deferred.contains("techarium:dryer")
+    assert deferred.contains("techarium:brewer")
+}
+
+test "kitchen decodes culinary metadata with defaults" {
+    let row: std.json.Value = match try kit.parse_json_str("{\"id\":\"t:ramen\",\"name\":\"Ramen\",\"station\":\"wok\",\"output\":\"t:ramen\",\"count\":1,\"ticks\":100,\"inputs\":[{\"item\":\"minecraft:wheat\",\"count\":1}],\"cuisine\":\"japanese\",\"course\":\"noodle\",\"nutrients\":[\"grain\",\"protein\"],\"saturation\":60,\"consume_ticks\":24,\"effects\":[\"warmth\"]}") {
+        .Ok { value } => move value,
+        .Err { .. } => assert false
+    }
+    let dish: KitchenDef = kitchen_from_json(row)
+    assert dish.cuisine == "japanese"
+    assert dish.course == "noodle"
+    assert dish.nutrients == ["grain", "protein"]
+    assert dish.saturation == 60u64
+    assert dish.consume_ticks == 24u64
+    assert dish.effects == ["warmth"]
+    let plain: std.json.Value = match try kit.parse_json_str("{\"id\":\"t:plain\",\"station\":\"oven\",\"output\":\"t:plain\",\"count\":1}") {
+        .Ok { value } => move value,
+        .Err { .. } => assert false
+    }
+    let base: KitchenDef = kitchen_from_json(plain)
+    assert base.cuisine == ""
+    assert base.course == ""
+    assert base.nutrients.len() == 0u64
+    assert base.saturation == 0u64
+    assert base.consume_ticks == 0u64
+    assert base.effects.len() == 0u64
+}
+
+test "starter bills qualify vanilla items" {
+    let bill: Vec<str> = craft_starter_bill("apple_sapling")
+    assert bill.len() == 2u64
+    assert bill[0] == "#minecraft:saplings"
+    assert bill[1] == "minecraft:apple"
+    assert craft_starter_bill("dragon_egg").len() == 0u64
+    assert craft_is_starter("apple_sapling")
+    assert !craft_is_starter("dragon_egg")
+}
+
+test "gate ingredients expand the pattern" {
+    let gate: CraftRec = match craft_workshop().get_cloned("gate") {
+        .Some(r) => r,
+        .None => assert false
+    }
+    let parts: Vec<str> = craft_ingredients(gate)
+    assert parts.len() == 7u64
+    assert parts[0] == "minecraft:stick"
+    assert parts[1] == "#minecraft:planks"
+    let crops: Vec<CropDef> = catalog_test_wheat()
+    let rules: std.json.Value = catalog_test_rules("{\"allow_estate\":false}")
+    let routes: SurvivalRoutes = match try survival_routes(crops, [], Set.new<str>(), rules, catalog_test_wheat(), []) {
+        .Ok { value } => move value,
+        .Err { .. } => assert false
+    }
+    let named: CraftRec = match routes.table.get_cloned("gate") {
+        .Some(r) => r,
+        .None => assert false
+    }
+    assert craft_result_id(named) == "techarium:gate"
+}
+
+test "rules helpers fall back cleanly" {
+    let empty: std.json.Value = catalog_test_rules("{}")
+    assert rules_flag(empty, "allow_kitchen", true)
+    assert !rules_flag(empty, "allow_kitchen", false)
+    let off: std.json.Value = catalog_test_rules("{\"allow_kitchen\":false}")
+    assert !rules_flag(off, "allow_kitchen", true)
+    assert rules_child(empty, "estate").is_object()
+}
+
+test "disabled hardware blocks automation" {
+    let rules: std.json.Value = catalog_test_rules("{\"allow_automation\":false,\"allow_estate\":false}")
+    let blocked: Set<str> = disabled_items(rules)
+    assert blocked.contains("techarium:farmer")
+    assert blocked.contains("techarium:dock")
+    assert blocked.contains("techarium:trough")
+    let open: Set<str> = disabled_items(catalog_test_rules("{}"))
+    assert !open.contains("techarium:farmer")
+}
+
+test "wheat pack reaches its harvest" {
+    let crops: Vec<CropDef> = catalog_test_wheat()
+    let rules: std.json.Value = catalog_test_rules("{\"allow_estate\":false}")
+    let routes: SurvivalRoutes = match try survival_routes(crops, [], Set.new<str>(), rules, catalog_test_wheat(), []) {
+        .Ok { value } => move value,
+        .Err { .. } => assert false
+    }
+    assert routes.available.contains("minecraft:wheat")
+    assert routes.table.contains("survey_stake")
+    assert routes.active.len() == 0u64
+}
+
+test "wheat pack stocks the seed market" {
+    let crops: Vec<CropDef> = catalog_test_wheat()
+    let rules: std.json.Value = catalog_test_rules("{\"allow_estate\":false}")
+    let routes: SurvivalRoutes = match try survival_routes(crops, [], Set.new<str>(), rules, catalog_test_wheat(), []) {
+        .Ok { value } => move value,
+        .Err { .. } => assert false
+    }
+    let market: Vec<str> = seed_market(crops, [], Set.new<str>(), routes.table, rules, catalog_test_wheat())
+    assert market.len() == 1u64
+    assert market[0] == "test:wheat"
+}
+
+test "crop decoder fills a display name" {
+    let crops: Vec<CropDef> = match try decode_crops("{\"id\":\"test:wheat\",\"habit\":\"field\",\"planting_item\":\"minecraft:wheat_seeds\",\"produce\":\"minecraft:wheat\"}") {
+        .Ok { value } => move value,
+        .Err { .. } => assert false
+    }
+    assert crops.len() == 1u64
+    assert crops[0].name == "Wheat"
+    assert crops[0].enabled
+}
+
+test "survival reachability solves multi-step kitchen chains and blocks unreachable cycles" {
+    let crops: Vec<CropDef> = [
+        CropDef { id: "test:wheat", name: "Wheat", habit: "field", planting_item: "minecraft:wheat_seeds", produce: "minecraft:wheat", enabled: true },
+        CropDef { id: "test:loop", name: "Loop", habit: "field", planting_item: "test:loop_seed", produce: "test:loop_fruit", enabled: true },
+    ]
+    let recipes: Vec<KitchenDef> = [
+        KitchenDef {
+            id: "test:flour",
+            station: "mill",
+            inputs: [IngredientSlot { item: "minecraft:wheat", count: 1u64, substitutes: [], returns: .None }],
+            output: "test:flour",
+            count: 1u64,
+        },
+        KitchenDef {
+            id: "test:bread",
+            station: "oven",
+            inputs: [IngredientSlot { item: "test:flour", count: 1u64, substitutes: [], returns: .None }],
+            output: "test:loaf",
+            count: 1u64,
+        },
+        KitchenDef {
+            id: "test:cycle_seed",
+            station: "counter",
+            inputs: [IngredientSlot { item: "test:loop_fruit", count: 1u64, substitutes: [], returns: .None }],
+            output: "test:loop_seed",
+            count: 1u64,
+        },
+    ]
+    let rules: std.json.Value = catalog_test_rules("{\"allow_estate\":false}")
+    let routes: SurvivalRoutes = match try survival_routes(crops, recipes, Set.new<str>(), rules, crops, []) {
+        .Ok { value } => move value,
+        .Err { .. } => assert false
+    }
+    // Multi-step fixpoint: wheat_seeds -> wheat -> flour -> loaf.
+    assert routes.available.contains("test:flour")
+    assert routes.available.contains("test:loaf")
+    // Unseeded mutual cycle (loop_seed <-> loop_fruit) must remain unreachable.
+    assert !routes.available.contains("test:loop_seed")
+    assert !routes.available.contains("test:loop_fruit")
+    // Disabling the kitchen blocks downstream dishes cleanly.
+    let no_kitchen: std.json.Value = catalog_test_rules("{\"allow_kitchen\":false,\"allow_estate\":false}")
+    let routes2: SurvivalRoutes = match try survival_routes(crops, recipes, Set.new<str>(), no_kitchen, crops, []) {
+        .Ok { value } => move value,
+        .Err { .. } => assert false
+    }
+    assert !routes2.available.contains("test:flour")
+    assert !routes2.available.contains("test:loaf")
+}
+
+test "nursery crops get harvest propagation recipes and climate hardware honors string providers" {
+    let crops: Vec<CropDef> = [
+        CropDef { id: "techarium:mango", name: "Mango", habit: "tree", planting_item: "techarium:mango_sapling", produce: "techarium:mango", enabled: true },
+        CropDef { id: "techarium:ginger", name: "Ginger", habit: "root", planting_item: "techarium:ginger_root", produce: "techarium:ginger", enabled: true },
+    ]
+    let rules: std.json.Value = catalog_test_rules("{\"allow_estate\":false,\"season_provider\":\"seasons:cal\"}")
+    let routes: SurvivalRoutes = match try survival_routes(crops, [], Set.new<str>(), rules, crops, []) {
+        .Ok { value } => move value,
+        .Err { .. } => assert false
+    }
+    assert routes.table.contains("mango_sapling")
+    assert routes.table.contains("mango_sapling_from_harvest")
+    assert routes.table.contains("ginger_root")
+    assert routes.table.contains("ginger_root_from_harvest")
+    let deferred: Set<str> = deferred_hardware([], rules)
+    assert !deferred.contains("techarium:grow_light")
+    assert !deferred.contains("techarium:climate_controller")
+}
+
+// The custom sandwich rides on the kitchen: without it the dish is unreachable.
+test "kitchen gate hides the custom sandwich" {
+    let crops: Vec<CropDef> = catalog_test_wheat()
+    let open: std.json.Value = catalog_test_rules("{\"allow_estate\":false}")
+    let lit: SurvivalRoutes = match try survival_routes(crops, [], Set.new<str>(), open, catalog_test_wheat(), []) {
+        .Ok { value } => move value,
+        .Err { .. } => assert false
+    }
+    assert lit.available.contains("techarium:custom_sandwich")
+    let shut: std.json.Value = catalog_test_rules("{\"allow_kitchen\":false,\"allow_estate\":false}")
+    let dark: SurvivalRoutes = match try survival_routes(crops, [], Set.new<str>(), shut, catalog_test_wheat(), []) {
+        .Ok { value } => move value,
+        .Err { .. } => assert false
+    }
+    assert !dark.available.contains("techarium:custom_sandwich")
+}
+
+// Two enabled crops must never share one planting item.
+test "duplicate planting items fail the route build" {
+    let crops: Vec<CropDef> = [
+        CropDef { id: "test:a", name: "A", habit: "field", planting_item: "minecraft:wheat_seeds", produce: "minecraft:wheat", enabled: true },
+        CropDef { id: "test:b", name: "B", habit: "field", planting_item: "minecraft:wheat_seeds", produce: "minecraft:wheat", enabled: true },
+    ]
+    let rules: std.json.Value = catalog_test_rules("{\"allow_estate\":false}")
+    assert (try survival_routes(crops, [], Set.new<str>(), rules, crops, [])).is_err()
+}

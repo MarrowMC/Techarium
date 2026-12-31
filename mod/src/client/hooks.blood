@@ -1,0 +1,184 @@
+namespace techarium
+
+// The client owns only observations, guide navigation and render resources.
+// A network callback simply posts a complete report for the next client tick.
+priv struct Incoming {
+    world: marrow.WorldIdentity
+    report: FieldReport
+}
+
+priv struct FieldClient {
+    world: marrow.WorldIdentity = marrow.world_identity_empty()
+    tick: u64 = 0
+    received: u64 = 0
+    incoming: Option<Incoming> = .None
+    status: str = ""
+    marks: Vec<Trace> = []
+    tracks: Vec<FarmerTrack> = []
+    guide: GuideState = GuideState {}
+    desk: DeskState = DeskState {}
+    desk_mail: Option<DeskDelivery> = .None
+    markers: MarkerArt = MarkerArt {}
+    art: FarmerArt = FarmerArt {}
+    appearance: u64 = 0
+}
+
+priv fn claim_field_client() -> Option<marrow.StateLease<std.Box<FieldClient>>> needs { marrow.Core } {
+    marrow.state_claim_client<std.Box<FieldClient>>(|| std.Box.new<FieldClient>(FieldClient {}))
+}
+
+priv fn FieldClient.expire(mut c: FieldClient) {
+    c.status = ""
+    c.marks.clear()
+    c.tracks.clear()
+}
+
+priv fn FieldClient.leave(mut c: FieldClient) needs { marrow.Core, marrow.Ui, marrow.Gpu } {
+    desk_close(mut c.desk)
+    guide_close(mut c.guide)
+    release_farmer_art(mut c.art)
+    release_markers(mut c.markers)
+    c.expire()
+}
+
+/// Safe from the exclusive Shutdown hook on both kinds of hosts. Dedicated
+/// servers have no GPU service and Marrow denies access to the client domain.
+pub fn client_close() needs { marrow.Core, marrow.Ui, marrow.Gpu } {
+    if (marrow.Core.host_caps_mask() & marrow.CALLER_CAP_GPU) == 0 { return }
+    let .Ready { lease } = marrow.state_try_claim_client<std.Box<FieldClient>>() else { return }
+    let client = std.Box.view_of_mut<FieldClient>(mut lease.value)
+    client[0].leave()
+    marrow.state_release(move lease)
+    marrow.state_drop_client<std.Box<FieldClient>>()
+}
+
+priv fn FieldClient.enqueue(mut c: FieldClient, world: marrow.WorldIdentity, move report: FieldReport) {
+    // A periodic report arriving in the same tick must not swallow a
+    // deliberate guide-item click.
+    if c.incoming is .Some(old) && same_level(old.world, world) && old.report.open {
+        report.open = true
+    }
+    c.incoming = .Some(Incoming { world, report: move report })
+}
+
+pub fn on_net_s2c() needs { marrow.Core, marrow.Net, marrow.WorldRead } {
+    let channel = marrow.channel_hash(FIELD_CHANNEL)
+    let prefix: [u8; 1] = [0u8; 1]
+    let .Some(lease) = claim_field_client() else { return }
+    defer marrow.state_release<std.Box<FieldClient>>(move lease)
+    let client = std.Box.view_of_mut<FieldClient>(mut lease.value)
+    let world = marrow.WorldRead.world_identity()
+    if receive_desk(world) is .Some(page) {
+        client[0].desk_mail = .Some(DeskDelivery { world, page: move page })
+    }
+    let count = 0u32
+    while count < 8 {
+        let .Some(meta) = marrow.Net.peek(channel, mut prefix) else { break }
+        count += 1
+        let size = meta.payload_len.to_u64()
+        if size == 0 || size > FIELD_BYTES || !marrow.world_identity_is_connected(world) {
+            let _ = marrow.Net.recv_seq(channel, meta.seq, mut prefix)
+            continue
+        }
+        let data = Vec.filled<u8>(size, 0u8)
+        if marrow.Net.recv_seq(channel, meta.seq, mut data.view_of_mut()).is_none() { continue }
+        let .Some(report) = field_report(data.view_of()) else { continue }
+        if report.dim != world.dim { continue }
+        client[0].enqueue(world, move report)
+    }
+}
+
+priv fn FieldClient.accept(mut c: FieldClient, move report: FieldReport) {
+    let next = Vec.with_capacity<FarmerTrack>(report.workers.len())
+    for worker in report.workers {
+        next.push(follow_farmer(worker, c.tracks.view_of(), c.tick))
+    }
+    c.tracks = move next
+    c.status = move report.status
+    c.marks = move report.marks
+    c.received = c.tick
+    if report.open { guide_open(mut c.guide) }
+}
+
+priv fn FieldClient.step(mut c: FieldClient, world: marrow.WorldIdentity)
+    needs { marrow.Core, marrow.WorldRead, marrow.Input, marrow.Assets, marrow.Ui, marrow.Gpu, marrow.Save } {
+    if !same_level(c.world, world) {
+        if c.world.world_epoch == world.world_epoch {
+            desk_close(mut c.desk)
+            guide_change_level(mut c.guide)
+            c.expire()
+        } else { c.leave() }
+        c.world = world
+    }
+    c.tick += 1
+    let incoming = std.mem.replace(mut c.incoming, .None)
+    match move incoming {
+        .Some(packet) => {
+            if same_level(packet.world, world) { c.accept(move packet.report) }
+        }
+        .None => {}
+    }
+    if c.tick - c.received == 100 { c.expire() }
+    if !c.tracks.is_empty() {
+        let epoch = marrow.WorldRead.appearance_epoch()
+        if epoch != c.appearance {
+            release_farmer_art(mut c.art)
+            c.appearance = epoch
+        }
+    }
+    let mail = std.mem.replace(mut c.desk_mail, .None)
+    desk_tick(mut c.desk, move mail, world)
+    if c.desk.page.is_none() { guide_tick(mut c.guide) }
+}
+
+pub fn on_client_tick() needs { marrow.Core, marrow.WorldRead, marrow.Input, marrow.Assets, marrow.Ui, marrow.Gpu, marrow.Save } {
+    let world = marrow.WorldRead.world_identity()
+    if !marrow.world_identity_is_connected(world) {
+        client_close()
+        return
+    }
+    let .Some(lease) = claim_field_client() else { return }
+    defer marrow.state_release<std.Box<FieldClient>>(move lease)
+    let client = std.Box.view_of_mut<FieldClient>(mut lease.value)
+    client[0].step(world)
+}
+
+pub fn on_input() needs { marrow.Core, marrow.Input, marrow.Ui } {
+    let .Ready { lease } = marrow.state_try_claim_client<std.Box<FieldClient>>() else { return }
+    defer marrow.state_release<std.Box<FieldClient>>(move lease)
+    let client = std.Box.view_of_mut<FieldClient>(mut lease.value)
+    guide_input(mut client[0].guide)
+}
+
+priv fn FieldClient.hud(mut c: FieldClient) needs { marrow.Core, marrow.Input, marrow.Assets, marrow.Ui, marrow.Save } {
+    if c.desk.page.is_some() { desk_draw(mut c.desk) }
+    else { guide_draw(mut c.guide, c.status) }
+}
+
+pub fn on_hud_2d() needs { marrow.Core, marrow.Input, marrow.Assets, marrow.Ui, marrow.Save } {
+    let .Ready { lease } = marrow.state_try_claim_client<std.Box<FieldClient>>() else { return }
+    defer marrow.state_release<std.Box<FieldClient>>(move lease)
+    let client = std.Box.view_of_mut<FieldClient>(mut lease.value)
+    client[0].hud()
+}
+
+priv fn FieldClient.draw(mut c: FieldClient) needs { marrow.Core, marrow.WorldRead, marrow.Gpu, marrow.Assets } {
+    if c.marks.is_empty() && c.tracks.is_empty() { return }
+    let camera = marrow.Gpu.camera_pose()
+    if c.world.dim != camera.dim || !same_level(c.world, marrow.WorldRead.world_identity()) { return }
+    draw_markers(mut c.markers, c.marks.view_of())
+    let failed = c.art.unavailable()
+    for track in c.tracks {
+        draw_track(mut c.art, track, c.tick, camera)
+    }
+    if !failed && c.art.unavailable() {
+        marrow.Core.log(.Warn, "Could not load the Farmer mesh or atlas. A resource reload will retry.")
+    }
+}
+
+pub fn on_world_render_instanced() needs { marrow.Core, marrow.WorldRead, marrow.Gpu, marrow.Assets } {
+    let .Ready { lease } = marrow.state_try_claim_client<std.Box<FieldClient>>() else { return }
+    defer marrow.state_release<std.Box<FieldClient>>(move lease)
+    let client = std.Box.view_of_mut<FieldClient>(mut lease.value)
+    client[0].draw()
+}

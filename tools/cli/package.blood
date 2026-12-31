@@ -1,0 +1,17 @@
+Package {
+    name: "cli"
+    caps: [.Fs, .Process, .Env, .Clock, .Stdio]
+    deps: [
+        Dep { name: "kit", caps: [.Fs, .Process, .Env, .Clock, .Stdio] }
+        Dep { name: "pack", caps: [.Fs, .Process, .Env, .Clock, .Stdio] }
+        Dep { name: "registry", caps: [.Fs, .Process, .Env, .Clock, .Stdio] }
+        Dep { name: "verify", caps: [.Fs, .Process, .Env, .Clock, .Stdio] }
+        Dep { name: "release", caps: [.Fs, .Process, .Env, .Clock, .Stdio] }
+        Dep { name: "farmer_art", caps: [.Fs, .Process, .Env, .Clock, .Stdio] }
+        Dep { name: "ui_art", caps: [.Fs, .Process, .Env, .Clock, .Stdio] }
+        Dep { name: "farm_art", caps: [.Fs, .Process, .Env, .Clock, .Stdio] }
+        Dep { name: "items", caps: [.Fs, .Process, .Env, .Clock, .Stdio] }
+        Dep { name: "proof", caps: [.Fs, .Process, .Env, .Clock, .Stdio] }
+        Dep { name: "showcase", caps: [.Fs, .Process, .Env, .Clock, .Stdio] }
+    ]
+}

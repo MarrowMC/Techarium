@@ -1,0 +1,358 @@
+namespace farm
+
+pub const NUTRIENT_GRAIN: u8 = 1u8
+pub const NUTRIENT_PROTEIN: u8 = 2u8
+pub const NUTRIENT_VEGETABLE: u8 = 4u8
+pub const NUTRIENT_FRUIT: u8 = 8u8
+pub const NUTRIENT_DAIRY_OIL: u8 = 16u8
+pub const NUTRIENT_SPICE_FERMENT: u8 = 32u8
+pub const MAX_DIET_PLAYERS: u64 = 4096
+pub const MAX_TASTED_DISHES: u64 = 4096
+
+@derive(Copy, Eq, std.Json)
+@std.Json(deny_unknown_fields: true)
+pub struct DietRules {
+    pub enabled: bool = true
+    pub reward_buffs: bool = true
+    pub fatigue: bool = false
+    pub decay_per_meal: u32 = 8
+    pub gain_per_group: u32 = 28
+    pub buff_threshold_groups: u32 = 4
+    pub fatigue_window: u32 = 10
+    pub fatigue_floor_pct: u32 = 50
+}
+
+pub fn DietRules.validate(r: DietRules) -> Result<(), str> {
+    if r.decay_per_meal > 50 { return .Err("decay_per_meal must be 0 to 50") }
+    if r.gain_per_group == 0 || r.gain_per_group > 100 {
+        return .Err("gain_per_group must be 1 to 100")
+    }
+    if r.buff_threshold_groups == 0 || r.buff_threshold_groups > 6 {
+        return .Err("buff_threshold_groups must be 1 to 6")
+    }
+    if r.fatigue_window == 0 || r.fatigue_window > 32 {
+        return .Err("fatigue_window must be 1 to 32")
+    }
+    if r.fatigue_floor_pct < 10 || r.fatigue_floor_pct > 100 {
+        return .Err("fatigue_floor_pct must be 10 to 100")
+    }
+    .Ok(())
+}
+
+@derive(std.Json)
+pub struct PlayerDiet {
+    pub player: str
+    pub grain: u8 = 50
+    pub protein: u8 = 50
+    pub vegetable: u8 = 50
+    pub fruit: u8 = 50
+    pub dairy_oil: u8 = 50
+    pub spice_ferment: u8 = 50
+    pub tasted: Vec<str> = []
+    pub recent: Vec<str> = []
+    pub meals_eaten: u64 = 0
+}
+
+@derive(Copy, Eq)
+pub struct MealOutcome {
+    pub balanced_groups: u32
+    pub buff_tier: u8
+    pub newly_tasted: bool
+    pub total_tasted: u64
+    pub fatigue_pct: u32
+}
+
+priv fn nutrient_bit(name: str) -> u8 {
+    match name {
+        "grain" => NUTRIENT_GRAIN
+        "protein" => NUTRIENT_PROTEIN
+        "vegetable" => NUTRIENT_VEGETABLE
+        "fruit" => NUTRIENT_FRUIT
+        "dairy_oil" => NUTRIENT_DAIRY_OIL
+        "spice_ferment" => NUTRIENT_SPICE_FERMENT
+        _ => 0u8
+    }
+}
+
+priv fn nutrient_mask(names: Vec<str>) -> u8 {
+    let mask = 0u8
+    for n in names {
+        mask = mask | nutrient_bit(n)
+    }
+    mask
+}
+
+priv fn nutrient_names(mask: u8) -> Vec<str> {
+    let out = Vec.new<str>()
+    if mask & NUTRIENT_GRAIN != 0u8 { out.push("grain") }
+    if mask & NUTRIENT_PROTEIN != 0u8 { out.push("protein") }
+    if mask & NUTRIENT_VEGETABLE != 0u8 { out.push("vegetable") }
+    if mask & NUTRIENT_FRUIT != 0u8 { out.push("fruit") }
+    if mask & NUTRIENT_DAIRY_OIL != 0u8 { out.push("dairy_oil") }
+    if mask & NUTRIENT_SPICE_FERMENT != 0u8 { out.push("spice_ferment") }
+    move out
+}
+
+pub fn nutrient_labels(mask: u8) -> Vec<str> {
+    let out = Vec.new<str>()
+    if mask & NUTRIENT_GRAIN != 0u8 { out.push("Grain") }
+    if mask & NUTRIENT_PROTEIN != 0u8 { out.push("Protein") }
+    if mask & NUTRIENT_VEGETABLE != 0u8 { out.push("Vegetable") }
+    if mask & NUTRIENT_FRUIT != 0u8 { out.push("Fruit") }
+    if mask & NUTRIENT_DAIRY_OIL != 0u8 { out.push("Dairy & Oil") }
+    if mask & NUTRIENT_SPICE_FERMENT != 0u8 { out.push("Spice & Ferment") }
+    move out
+}
+
+priv fn nutrient_count(mask: u8) -> u32 {
+    let n = 0u32
+    if mask & NUTRIENT_GRAIN != 0u8 { n += 1u32 }
+    if mask & NUTRIENT_PROTEIN != 0u8 { n += 1u32 }
+    if mask & NUTRIENT_VEGETABLE != 0u8 { n += 1u32 }
+    if mask & NUTRIENT_FRUIT != 0u8 { n += 1u32 }
+    if mask & NUTRIENT_DAIRY_OIL != 0u8 { n += 1u32 }
+    if mask & NUTRIENT_SPICE_FERMENT != 0u8 { n += 1u32 }
+    n
+}
+
+priv fn balanced_groups(diet: PlayerDiet) -> u32 {
+    let n = 0u32
+    if diet.grain >= 40u8 { n += 1u32 }
+    if diet.protein >= 40u8 { n += 1u32 }
+    if diet.vegetable >= 40u8 { n += 1u32 }
+    if diet.fruit >= 40u8 { n += 1u32 }
+    if diet.dairy_oil >= 40u8 { n += 1u32 }
+    if diet.spice_ferment >= 40u8 { n += 1u32 }
+    n
+}
+
+pub fn diet_index(db: Ledger, player: str) -> Option<u64> {
+    for i in 0..db.diets.len() {
+        if db.diets[i].player == player { return .Some(i) }
+    }
+    .None
+}
+
+pub fn diet_for(mut db: Ledger, player: str) -> Result<u64, str> {
+    if player.is_empty() { return .Err("Missing player identity") }
+    if diet_index(db, player) is .Some(i) { return .Ok(i) }
+    if db.diets.len() >= MAX_DIET_PLAYERS { return .Err("Too many diet records") }
+    let index = db.diets.len()
+    db.diets.push(PlayerDiet { player: player.clone() })
+    .Ok(index)
+}
+
+priv fn fallback_nutrients(item_id: str) -> (u8, str) {
+    match item_id {
+        "minecraft:bread" | "minecraft:cookie" | "techarium:pav" | "techarium:naan"
+        | "techarium:garlic_naan" | "techarium:roti" | "techarium:paratha"
+        | "techarium:baguette" | "techarium:mantou" | "techarium:gua_bao_bun"
+        | "techarium:corn_tortilla" | "techarium:flour_tortilla" | "techarium:pita"
+        | "techarium:brioche" | "techarium:focaccia" | "techarium:injera"
+        | "techarium:bakery_bread" | "techarium:bread" | "techarium:cooked_rice"
+        | "techarium:rice_cake" => (NUTRIENT_GRAIN, "farmhouse"),
+        "minecraft:cooked_beef" | "minecraft:cooked_porkchop" | "minecraft:cooked_chicken"
+        | "minecraft:cooked_mutton" | "minecraft:cooked_rabbit" | "minecraft:cooked_cod"
+        | "minecraft:cooked_salmon" | "minecraft:cod" | "minecraft:salmon"
+        | "minecraft:tropical_fish" | "minecraft:pufferfish" | "minecraft:egg"
+        | "techarium:cheese" | "techarium:paneer" | "techarium:tofu" | "techarium:curds"
+        | "techarium:mozzarella" | "techarium:feta" | "techarium:parmesan"
+        | "techarium:fish_fillet" | "techarium:char_siu" | "techarium:peanut"
+        | "techarium:soybean" | "techarium:bean" | "techarium:chickpea"
+        | "techarium:lentil" | "techarium:urad" | "techarium:mung_bean"
+        | "techarium:black_bean" | "techarium:azuki" | "techarium:peanut_butter"
+        | "techarium:pistachio" | "techarium:almond" => (NUTRIENT_PROTEIN, "farmhouse"),
+        "minecraft:baked_potato" | "minecraft:potato" | "minecraft:carrot"
+        | "minecraft:golden_carrot" | "minecraft:beetroot" | "minecraft:mushroom_stew"
+        | "minecraft:beetroot_soup" | "minecraft:dried_kelp" | "techarium:tomato"
+        | "techarium:tomato_slices" | "techarium:tomato_sauce" | "techarium:onion"
+        | "techarium:pepper" | "techarium:gourd" | "techarium:corn"
+        | "techarium:water_chestnut" | "techarium:truffle" | "techarium:lettuce"
+        | "techarium:cucumber" | "techarium:spinach" | "techarium:avocado"
+        | "techarium:fries" | "techarium:bok_choy" | "techarium:cabbage"
+        | "techarium:cauliflower" | "techarium:celery" | "techarium:eggplant"
+        | "techarium:okra" | "techarium:zucchini" | "techarium:tomatillo"
+        | "techarium:daikon" | "techarium:sweet_potato" | "techarium:taro"
+        | "techarium:cassava" | "techarium:lotus_root" | "techarium:shiitake"
+        | "techarium:oyster_mushroom" | "techarium:pea" | "techarium:scallion"
+        | "techarium:cilantro" | "techarium:mint" | "techarium:basil"
+        | "techarium:oregano" => (NUTRIENT_VEGETABLE, "farmhouse"),
+        "minecraft:apple" | "minecraft:golden_apple" | "minecraft:enchanted_golden_apple"
+        | "minecraft:melon_slice" | "minecraft:sweet_berries" | "minecraft:glow_berries"
+        | "minecraft:chorus_fruit" | "techarium:strawberry" | "techarium:blueberry"
+        | "techarium:kiwi" | "techarium:pear" | "techarium:peach" | "techarium:cherry"
+        | "techarium:orange" | "techarium:lemon" | "techarium:lime" | "techarium:grape"
+        | "techarium:cranberry" | "techarium:redcurrant" | "techarium:passion_fruit"
+        | "techarium:mango" | "techarium:coconut" | "techarium:plantain"
+        | "techarium:tamarind" | "techarium:pomegranate" | "techarium:date"
+        | "techarium:fig" | "techarium:pineapple" | "techarium:raspberry"
+        | "techarium:fruit_plate" | "techarium:apple_juice" | "techarium:grape_juice"
+        | "techarium:citrus_juice" | "techarium:berry_preserves"
+        | "techarium:orchard_preserves" | "techarium:cider" => (NUTRIENT_FRUIT, "farmhouse"),
+        "minecraft:milk_bucket" | "techarium:milk_bottle" | "techarium:butter"
+        | "techarium:cream" | "techarium:ghee" | "techarium:yogurt" | "techarium:olive"
+        | "techarium:cooking_oil" | "techarium:latte" => (NUTRIENT_DAIRY_OIL, "farmhouse"),
+        "minecraft:honey_bottle" | "techarium:honey_jar" | "techarium:kimchi"
+        | "techarium:pickles" | "techarium:pickled_mustard" | "techarium:coffee"
+        | "techarium:honey_tea" | "techarium:citrus_tea" | "techarium:ginger"
+        | "techarium:garlic" | "techarium:chili_pepper" | "techarium:turmeric"
+        | "techarium:wasabi" | "techarium:syrup" => (NUTRIENT_SPICE_FERMENT, "farmhouse"),
+        "minecraft:rabbit_stew" => (NUTRIENT_PROTEIN | NUTRIENT_VEGETABLE, "farmhouse"),
+        "minecraft:suspicious_stew" => (NUTRIENT_VEGETABLE | NUTRIENT_SPICE_FERMENT, "farmhouse"),
+        "minecraft:pumpkin_pie" | "techarium:apple_pie" | "techarium:orchard_tart"
+        | "techarium:jam_toast" | "techarium:honey_cake" => (NUTRIENT_GRAIN | NUTRIENT_FRUIT, "farmhouse"),
+        "techarium:herbed_potato" | "techarium:truffle_omelette" => (NUTRIENT_VEGETABLE | NUTRIENT_PROTEIN | NUTRIENT_DAIRY_OIL, "farmhouse"),
+        "techarium:garden_sandwich" | "techarium:pizza" | "techarium:pasta" => (NUTRIENT_GRAIN | NUTRIENT_VEGETABLE | NUTRIENT_DAIRY_OIL, "farmhouse"),
+        "techarium:trail_sandwich" => (NUTRIENT_GRAIN | NUTRIENT_PROTEIN | NUTRIENT_FRUIT, "farmhouse"),
+        "techarium:rice_bowl" => (NUTRIENT_GRAIN | NUTRIENT_PROTEIN | NUTRIENT_VEGETABLE, "farmhouse"),
+        "techarium:fish_chowder" | "techarium:fish_and_chips" => (NUTRIENT_GRAIN | NUTRIENT_PROTEIN | NUTRIENT_VEGETABLE | NUTRIENT_DAIRY_OIL, "farmhouse"),
+        _ => (0u8, ""),
+    }
+}
+
+/// Look up a recipe result first, then fall back to vanilla and Techarium staples.
+pub fn food_nutrients(item_id: str, book: RecipeBook) -> (u8, str) {
+    for i in 0..book.recipes.len() {
+        let r: view Recipe = book.recipes[i]
+        if r.output == item_id && !r.nutrients.is_empty() {
+            let cuisine_name = if r.cuisine.is_empty() { "farmhouse" } else { r.cuisine.clone() }
+            return (nutrient_mask(r.nutrients), move cuisine_name)
+        }
+    }
+    fallback_nutrients(item_id)
+}
+
+priv fn decay_meter(value: u8, decay: u32) -> u8 {
+    if decay >= value.to_u32() { 0u8 } else { (value.to_u32() - decay).to_u8() }
+}
+
+priv fn boost_meter(value: u8, gain: u32) -> u8 {
+    std.num.min(100u32, value.to_u32() + gain).to_u8()
+}
+
+priv fn boost_diet(mut diet: PlayerDiet, mask: u8, gain: u32) {
+    if mask & NUTRIENT_GRAIN != 0u8 { diet.grain = boost_meter(diet.grain, gain) }
+    if mask & NUTRIENT_PROTEIN != 0u8 { diet.protein = boost_meter(diet.protein, gain) }
+    if mask & NUTRIENT_VEGETABLE != 0u8 { diet.vegetable = boost_meter(diet.vegetable, gain) }
+    if mask & NUTRIENT_FRUIT != 0u8 { diet.fruit = boost_meter(diet.fruit, gain) }
+    if mask & NUTRIENT_DAIRY_OIL != 0u8 { diet.dairy_oil = boost_meter(diet.dairy_oil, gain) }
+    if mask & NUTRIENT_SPICE_FERMENT != 0u8 { diet.spice_ferment = boost_meter(diet.spice_ferment, gain) }
+}
+
+/// Eat one dish. Decay applies first, then the dish groups recover.
+pub fn record_meal(mut diet: PlayerDiet, rules: DietRules, item_id: str, mask: u8) -> MealOutcome {
+    if !rules.enabled {
+        return MealOutcome {
+            balanced_groups: balanced_groups(diet), buff_tier: 0u8,
+            newly_tasted: false, total_tasted: diet.tasted.len(), fatigue_pct: 100u32,
+        }
+    }
+    diet.grain = decay_meter(diet.grain, rules.decay_per_meal)
+    diet.protein = decay_meter(diet.protein, rules.decay_per_meal)
+    diet.vegetable = decay_meter(diet.vegetable, rules.decay_per_meal)
+    diet.fruit = decay_meter(diet.fruit, rules.decay_per_meal)
+    diet.dairy_oil = decay_meter(diet.dairy_oil, rules.decay_per_meal)
+    diet.spice_ferment = decay_meter(diet.spice_ferment, rules.decay_per_meal)
+    boost_diet(mut diet, mask, rules.gain_per_group)
+    let seen = false
+    for t in diet.tasted {
+        if t == item_id { seen = true }
+    }
+    let newly = false
+    if !seen && diet.tasted.len() < MAX_TASTED_DISHES {
+        diet.tasted.push(item_id.clone())
+        newly = true
+    }
+    let repeats = 0u32
+    for r in diet.recent {
+        if r == item_id { repeats += 1u32 }
+    }
+    let fatigue = 100u32
+    if rules.fatigue {
+        if rules.fatigue_window == 0 {
+            fatigue = rules.fatigue_floor_pct
+        } else {
+            let span = if rules.fatigue_floor_pct >= 100u32 { 0u32 } else { 100u32 - rules.fatigue_floor_pct }
+            let drop = span * repeats / rules.fatigue_window
+            let plain = if drop >= 100u32 { 0u32 } else { 100u32 - drop }
+            fatigue = std.num.max(rules.fatigue_floor_pct, std.num.min(100u32, plain))
+        }
+    }
+    diet.recent.push(item_id.clone())
+    let keep = rules.fatigue_window.to_u64()
+    if diet.recent.len() > keep {
+        diet.recent.reverse()
+        diet.recent.truncate(keep)
+        diet.recent.reverse()
+    }
+    let balanced = balanced_groups(diet)
+    let tier = 0u8
+    if rules.reward_buffs && balanced >= rules.buff_threshold_groups {
+        if balanced >= 6u32 {
+            tier = 3u8
+        } else if balanced >= 5u32 || balanced > rules.buff_threshold_groups {
+            tier = 2u8
+        } else {
+            tier = 1u8
+        }
+    }
+    if diet.meals_eaten < std.u64.MAX { diet.meals_eaten += 1u64 }
+    MealOutcome {
+        balanced_groups: balanced, buff_tier: tier,
+        newly_tasted: newly, total_tasted: diet.tasted.len(), fatigue_pct: fatigue,
+    }
+}
+
+priv fn diet_tier(balanced: u32, rules: DietRules) -> u8 {
+    if !rules.enabled || !rules.reward_buffs || balanced < rules.buff_threshold_groups {
+        return 0u8
+    }
+    if balanced >= 6u32 {
+        3u8
+    } else if balanced >= 5u32 || balanced > rules.buff_threshold_groups {
+        2u8
+    } else {
+        1u8
+    }
+}
+
+priv fn edible_outputs(book: RecipeBook, cuisine_filter: str) -> Set<str> {
+    let out = Set.new<str>()
+    for i in 0..book.recipes.len() {
+        let r: view Recipe = book.recipes[i]
+        if r.nutrition == 0u32 { continue }
+        let cuisine_name = if r.cuisine.is_empty() { "farmhouse" } else { r.cuisine.clone() }
+        if !cuisine_filter.is_empty() && cuisine_name != cuisine_filter { continue }
+        let _ = out.insert(r.output.clone())
+    }
+    move out
+}
+
+/// Plain-text status: meters, balance, tier, and unique edible Tasting Log progress.
+pub fn diet_summary(diet: PlayerDiet, rules: DietRules, book: RecipeBook, cuisine_filter: str) -> str {
+    let balanced = balanced_groups(diet)
+    let tier = diet_tier(balanced, rules)
+    let dishes = edible_outputs(book, cuisine_filter)
+    let tasted_known = 0u64
+    for t in diet.tasted {
+        if dishes.contains(t) { tasted_known += 1u64 }
+    }
+    let total = dishes.len()
+    let scope = if cuisine_filter.is_empty() { "dishes" } else { cuisine_filter.clone() }
+    "Grain ${diet.grain} Protein ${diet.protein} Vegetable ${diet.vegetable} Fruit ${diet.fruit} DairyOil ${diet.dairy_oil} SpiceFerment ${diet.spice_ferment} Balanced $balanced/6 Tier $tier Tasted $tasted_known/$total $scope"
+}
+
+pub fn validate_diet(diet: PlayerDiet) -> Result<(), str> {
+    if diet.player.is_empty() { return .Err("Diet needs a player") }
+    if diet.grain > 100u8 || diet.protein > 100u8 || diet.vegetable > 100u8
+        || diet.fruit > 100u8 || diet.dairy_oil > 100u8 || diet.spice_ferment > 100u8 {
+        return .Err("Diet meters must be 0 to 100")
+    }
+    if diet.tasted.len() > MAX_TASTED_DISHES { return .Err("Too many tasted dishes") }
+    if diet.recent.len() > 32u64 { return .Err("Recent meals exceed 32 entries") }
+    let seen = Set.new<str>()
+    for t in diet.tasted {
+        if !seen.insert(t.clone()) { return .Err("Repeated tasted dish $t") }
+    }
+    .Ok(())
+}

@@ -1,0 +1,341 @@
+namespace farm_art
+
+// Voxel model assembly, boxes, panels and pack writing.
+@derive(Copy)
+priv struct N {
+    pub i: i64
+    pub f: f64
+    pub is_int: bool
+}
+
+priv fn num_i(x: i64) -> N {
+    N { i: x, f: 0.0, is_int: true }
+}
+
+priv fn num_f(x: f64) -> N {
+    N { i: 0, f: x, is_int: false }
+}
+
+priv fn nval(n: N) -> f64 {
+    if n.is_int { n.i.to_f64() } else { n.f }
+}
+
+priv fn nsub16(n: N) -> N {
+    if n.is_int { num_i(16 - n.i) } else { num_f(16.0 - n.f) }
+}
+
+priv fn py_float(x: f64) -> str {
+    if x == std.f64.trunc(x) && x > -1000000000000000.0 && x < 1000000000000000.0 {
+        let s: str = ""
+        s.push_i64(x.to_i64())
+        s.push(".0")
+        return s
+    }
+    let s: str = ""
+    std.text.push_f64_shortest(mut s, x)
+    s
+}
+
+priv fn nadd(a: N, b: N) -> N {
+    if a.is_int && b.is_int { num_i(a.i + b.i) } else { num_f(nval(a) + nval(b)) }
+}
+
+priv fn nsub(a: N, b: N) -> N {
+    if a.is_int && b.is_int { num_i(a.i - b.i) } else { num_f(nval(a) - nval(b)) }
+}
+
+priv fn nj(n: N) -> str {
+    if n.is_int {
+        let s: str = ""
+        s.push_i64(n.i)
+        s
+    } else {
+        py_float(n.f)
+    }
+}
+
+priv struct Swatch {
+    pub name: str
+    pub u0: N
+    pub v0: N
+    pub u1: N
+    pub v1: N
+}
+
+priv fn sw_full(name: str) -> Swatch {
+    Swatch { name: name.clone(), u0: num_i(0), v0: num_i(0), u1: num_i(16), v1: num_i(16) }
+}
+
+priv fn sw(name: str, u0: N, v0: N, u1: N, v1: N) -> Swatch {
+    Swatch { name: name.clone(), u0: u0, v0: v0, u1: u1, v1: v1 }
+}
+
+priv struct FaceMat {
+    pub is_sw: bool
+    pub name: str
+    pub sw: Swatch
+}
+
+priv fn fm_mat(name: str) -> FaceMat {
+    FaceMat { is_sw: false, name: name.clone(), sw: sw_full("") }
+}
+
+priv fn fm_sw(s: Swatch) -> FaceMat {
+    FaceMat { is_sw: true, name: "", sw: Swatch { name: s.name.clone(), u0: s.u0, v0: s.v0, u1: s.u1, v1: s.v1 } }
+}
+
+priv struct FaceOpt {
+    pub mode: u8
+    pub name: str
+    pub sw: Swatch
+}
+
+priv fn face_inherit() -> FaceOpt {
+    FaceOpt { mode: 0u8, name: "", sw: sw_full("") }
+}
+
+priv fn face_hide() -> FaceOpt {
+    FaceOpt { mode: 1u8, name: "", sw: sw_full("") }
+}
+
+priv fn face_mat(name: str) -> FaceOpt {
+    FaceOpt { mode: 2u8, name: name.clone(), sw: sw_full("") }
+}
+
+priv fn face_swatch(s: Swatch) -> FaceOpt {
+    FaceOpt { mode: 3u8, name: "", sw: Swatch { name: s.name.clone(), u0: s.u0, v0: s.v0, u1: s.u1, v1: s.v1 } }
+}
+
+priv struct RotOpt {
+    pub has: bool
+    pub axis: str
+    pub angle: N
+    pub ox: N
+    pub oy: N
+    pub oz: N
+}
+
+priv fn no_rot() -> RotOpt {
+    RotOpt { has: false, axis: "", angle: num_i(0), ox: num_i(0), oy: num_i(0), oz: num_i(0) }
+}
+
+priv fn rot(axis: str, angle: N, ox: N, oy: N, oz: N) -> RotOpt {
+    RotOpt { has: true, axis: axis.clone(), angle: angle, ox: ox, oy: oy, oz: oz }
+}
+
+priv struct Model {
+    pub name: str
+    pub tiles: Map<str, Tile>
+    pub particle: str
+    pub foliage: bool
+    pub parts: Vec<Part>
+}
+
+priv fn model_new(name: str, move tile: Tile, foliage: bool) -> Model {
+    let tiles: Map<str, Tile> = Map.new<str, Tile>()
+    tiles.insert(name.clone(), move tile)
+    Model { name: name.clone(), tiles: move tiles, particle: name.clone(), foliage: foliage, parts: Vec.new<Part>() }
+}
+
+priv fn model_detail(mut m: Model, tag: str, move tile: Tile) -> str {
+    let name: str = m.name.clone()
+    name.push("_")
+    name.push(tag)
+    m.tiles.insert(name.clone(), move tile)
+    name
+}
+
+priv fn box6_check_tall(ax: f64, ay: f64, az: f64, bx: f64, by: f64, bz: f64) {
+    assert ax >= 0.0 && ax < bx && bx <= 16.0 && az >= 0.0 && az < bz && bz <= 16.0
+    assert ay >= -16.0 && ay < by && by <= 32.0
+}
+priv fn box6_check_unit(ax: f64, ay: f64, az: f64, bx: f64, by: f64, bz: f64) {
+    assert ax >= 0.0 && ax < bx && bx <= 16.0 && ay >= 0.0 && ay < by && by <= 16.0 && az >= 0.0 && az < bz && bz <= 16.0
+}
+priv fn box6_is_outside(ax: f64, ay: f64, az: f64, bx: f64, by: f64, bz: f64) -> bool {
+    ax < 0.0 || bx > 16.0 || ay < 0.0 || by > 16.0 || az < 0.0 || bz > 16.0
+}
+priv fn box6_opts_sw(ow: FaceOpt, oe: FaceOpt, od: FaceOpt, ou: FaceOpt, ono: FaceOpt, os: FaceOpt) -> bool {
+    ow.mode == 3u8 || oe.mode == 3u8 || od.mode == 3u8 || ou.mode == 3u8 || ono.mode == 3u8 || os.mode == 3u8
+}
+priv fn box6_faces(ow: FaceOpt, oe: FaceOpt, od: FaceOpt, ou: FaceOpt, ono: FaceOpt, os: FaceOpt, mat: FaceMat, proj: Proj) -> Vec<FaceSlot> {
+    let faces: Vec<FaceSlot> = Vec.new<FaceSlot>()
+    faces.push(resolve_face(ow, mat, proj.west))
+    faces.push(resolve_face(oe, mat, proj.east))
+    faces.push(resolve_face(od, mat, proj.down))
+    faces.push(resolve_face(ou, mat, proj.up))
+    faces.push(resolve_face(ono, mat, proj.north))
+    faces.push(resolve_face(os, mat, proj.south))
+    faces
+}
+priv fn model_box6(mut m: Model, mat: FaceMat, x: N, y: N, z: N, tx: N, ty: N, tz: N, tall: bool, rot: RotOpt, ow: FaceOpt, oe: FaceOpt, od: FaceOpt, ou: FaceOpt, ono: FaceOpt, os: FaceOpt) -> u64 {
+    let ax: f64 = nval(x)
+    let ay: f64 = nval(y)
+    let az: f64 = nval(z)
+    let bx: f64 = nval(tx)
+    let by: f64 = nval(ty)
+    let bz: f64 = nval(tz)
+    if tall {
+        box6_check_tall(ax, ay, az, bx, by, bz)
+    } else {
+        box6_check_unit(ax, ay, az, bx, by, bz)
+    }
+    let outside: bool = box6_is_outside(ax, ay, az, bx, by, bz)
+    let proj: Proj = projection(x, y, z, tx, ty, tz)
+    let opts_is_sw: bool = box6_opts_sw(ow, oe, od, ou, ono, os)
+    if outside {
+        assert mat.is_sw || opts_is_sw
+    }
+    let faces: Vec<FaceSlot> = box6_faces(ow, oe, od, ou, ono, os, mat, proj)
+    let sides: Vec<str> = ["west", "east", "down", "up", "north", "south"]
+    let idx: u64 = m.parts.len()
+    m.parts.push(Part { fx: x, fy: y, fz: z, tx: tx, ty: ty, tz: tz, panel: false, shade_off: false, has_rot: rot.has, raxis: rot.axis.clone(), rangle: rot.angle, rox: rot.ox, roy: rot.oy, roz: rot.oz, sides: move sides, faces: move faces })
+    idx
+}
+
+priv fn model_box(mut m: Model, mat: str, x: N, y: N, z: N, tx: N, ty: N, tz: N, tall: bool, rot: RotOpt) -> u64 {
+    model_box6(mut m, fm_mat(mat), x, y, z, tx, ty, tz, tall, rot, face_inherit(), face_inherit(), face_inherit(), face_inherit(), face_inherit(), face_inherit())
+}
+
+priv fn model_panel_turn(mut m: Model, tex: Swatch, x: N, y: N, z: N, tx: N, ty: N, tz: N, tall: bool, axis: str, angle: N) -> u64 {
+    assert sw_in_range(tex)
+    let ax: f64 = nval(x)
+    let ay: f64 = nval(y)
+    let az: f64 = nval(z)
+    let bx: f64 = nval(tx)
+    let by: f64 = nval(ty)
+    let bz: f64 = nval(tz)
+    if tall {
+        assert ax >= -16.0 && ax <= bx && bx <= 32.0 && ay >= -16.0 && ay <= by && by <= 32.0 && az >= -16.0 && az <= bz && bz <= 32.0
+    } else {
+        assert ax >= 0.0 && ax <= bx && bx <= 16.0 && ay >= 0.0 && ay <= by && by <= 16.0 && az >= 0.0 && az <= bz && bz <= 16.0
+    }
+    let flat_x: bool = ax == bx
+    let flat_y: bool = ay == by
+    let flat_z: bool = az == bz
+    let flat_count: u64 = (if flat_x { 1u64 } else { 0u64 }) + (if flat_y { 1u64 } else { 0u64 }) + (if flat_z { 1u64 } else { 0u64 })
+    assert flat_count == 1u64
+    let faxis: u64 = if flat_x { 0u64 } else if flat_y { 1u64 } else { 2u64 }
+    let front: str = if faxis == 0u64 { "east" } else if faxis == 1u64 { "up" } else { "south" }
+    let back: str = if faxis == 0u64 { "west" } else if faxis == 1u64 { "down" } else { "north" }
+    let rev: Swatch = if faxis == 1u64 { Swatch { name: tex.name.clone(), u0: tex.u0, v0: tex.v1, u1: tex.u1, v1: tex.v0 } } else { Swatch { name: tex.name.clone(), u0: tex.u1, v0: tex.v0, u1: tex.u0, v1: tex.v1 } }
+    let fwd: Swatch = Swatch { name: tex.name.clone(), u0: tex.u0, v0: tex.v0, u1: tex.u1, v1: tex.v1 }
+    let faces: Vec<FaceSlot> = Vec.new<FaceSlot>()
+    faces.push(FaceSlot { set: true, sw: move fwd })
+    faces.push(FaceSlot { set: true, sw: move rev })
+    let sides: Vec<str> = [front, back]
+    let idx: u64 = m.parts.len()
+    m.parts.push(Part { fx: x, fy: y, fz: z, tx: tx, ty: ty, tz: tz, panel: true, shade_off: m.foliage, has_rot: true, raxis: axis.clone(), rangle: angle, rox: num_f((ax + bx) / 2.0), roy: num_f((ay + by) / 2.0), roz: num_f((az + bz) / 2.0), sides: move sides, faces: move faces })
+    idx
+}
+
+priv fn model_panel(mut m: Model, tex: Swatch, x: N, y: N, z: N, tx: N, ty: N, tz: N, tall: bool) -> u64 {
+    assert sw_in_range(tex)
+    let ax: f64 = nval(x)
+    let ay: f64 = nval(y)
+    let az: f64 = nval(z)
+    let bx: f64 = nval(tx)
+    let by: f64 = nval(ty)
+    let bz: f64 = nval(tz)
+    if tall {
+        assert ax >= -16.0 && ax <= bx && bx <= 32.0 && ay >= -16.0 && ay <= by && by <= 32.0 && az >= -16.0 && az <= bz && bz <= 32.0
+    } else {
+        assert ax >= 0.0 && ax <= bx && bx <= 16.0 && ay >= 0.0 && ay <= by && by <= 16.0 && az >= 0.0 && az <= bz && bz <= 16.0
+    }
+    let flat_x: bool = ax == bx
+    let flat_y: bool = ay == by
+    let flat_z: bool = az == bz
+    let flat_count: u64 = (if flat_x { 1u64 } else { 0u64 }) + (if flat_y { 1u64 } else { 0u64 }) + (if flat_z { 1u64 } else { 0u64 })
+    assert flat_count == 1u64
+    let faxis: u64 = if flat_x { 0u64 } else if flat_y { 1u64 } else { 2u64 }
+    let front: str = if faxis == 0u64 { "east" } else if faxis == 1u64 { "up" } else { "south" }
+    let back: str = if faxis == 0u64 { "west" } else if faxis == 1u64 { "down" } else { "north" }
+    let rev: Swatch = if faxis == 1u64 { Swatch { name: tex.name.clone(), u0: tex.u0, v0: tex.v1, u1: tex.u1, v1: tex.v0 } } else { Swatch { name: tex.name.clone(), u0: tex.u1, v0: tex.v0, u1: tex.u0, v1: tex.v1 } }
+    let fwd: Swatch = Swatch { name: tex.name.clone(), u0: tex.u0, v0: tex.v0, u1: tex.u1, v1: tex.v1 }
+    let faces: Vec<FaceSlot> = Vec.new<FaceSlot>()
+    faces.push(FaceSlot { set: true, sw: move fwd })
+    faces.push(FaceSlot { set: true, sw: move rev })
+    let sides: Vec<str> = [front, back]
+    let idx: u64 = m.parts.len()
+    m.parts.push(Part { fx: x, fy: y, fz: z, tx: tx, ty: ty, tz: tz, panel: true, shade_off: m.foliage, has_rot: false, raxis: "", rangle: num_i(0), rox: num_i(0), roy: num_i(0), roz: num_i(0), sides: move sides, faces: move faces })
+    idx
+}
+
+// Two intersecting, double-sided sprigs rooted at the given point.
+priv fn model_cross(mut m: Model, tex: Swatch, x: N, y: N, z: N, w: N, h: N, tall: bool) -> u64 {
+    let hw: N = num_f(nval(w) / 2.0)
+    let x0: N = nsub(x, hw)
+    let x1: N = nadd(x, hw)
+    let y1: N = nadd(y, h)
+    model_panel_turn(mut m, tex, x0, y, z, x1, y1, z, tall, "y", num_i(-45))
+    model_panel_turn(mut m, tex, x0, y, z, x1, y1, z, tall, "y", num_i(45))
+}
+
+priv fn write_pack_tex(png_path: str, tname: str, m: Model, materials: Map<str, Tile>, lib: ArtLib) needs { std.sys.Fs } fails { kit.ToolError } {
+    match art_pack_override_opt(lib, tname)? {
+        .Some(ov) => {
+            kit.write_staged_bytes(png_path, tile_png(ov))?
+            return
+        },
+        .None => {}
+    }
+    match m.tiles.get_view(tname.clone()) {
+        .Some { value } => kit.write_staged_bytes(png_path, tile_png(value))?,
+        .None => match materials.get_view(tname.clone()) {
+            .Some { value } => kit.write_staged_bytes(png_path, tile_png(value))?,
+            .None => fail kit.tool_err("missing texture $tname")
+        }
+    }
+}
+
+priv fn write_pack(out: str, models: Vec<Model>, materials: Map<str, Tile>, lib: ArtLib) needs { std.sys.Fs } fails { kit.ToolError } {
+    let root: str = kit.path_join(kit.path_join(out, "assets"), "techarium")
+    let tex_dir: str = kit.path_join(kit.path_join(root, "textures"), "block")
+    let mdl_dir: str = kit.path_join(kit.path_join(root, "models"), "block")
+    let state_dir: str = kit.path_join(root, "blockstates")
+    kit.ensure_dir(tex_dir)?
+    kit.ensure_dir(mdl_dir)?
+    kit.ensure_dir(state_dir)?
+    let mats_opaque: Vec<str> = opaque_names(materials)
+    let written: Vec<str> = Vec.new<str>()
+    let seen: Vec<str> = Vec.new<str>()
+    let i: u64 = 0u64
+    while i < models.len() {
+        let mname: str = models[i].name.clone()
+        if seen.contains(mname.clone()) {
+            fail kit.tool_err("Duplicate block path techarium:$mname")
+        }
+        seen.push(mname.clone())
+        let enc: Encoded = model_encode(models[i], mats_opaque)
+        let t: u64 = 0u64
+        while t < enc.names.len() {
+            let tname: str = enc.names[t].clone()
+            if !written.contains(tname.clone()) {
+                let png_name: str = tname.clone()
+                png_name.push(".png")
+                let png_path: str = kit.path_join(tex_dir, png_name)
+                write_pack_tex(png_path, tname, models[i], materials, lib)?
+                written.push(tname.clone())
+            }
+            t += 1u64
+        }
+        let mp: str = models[i].particle.clone()
+        if !written.contains(mp.clone()) {
+            let png_name: str = mp.clone()
+            png_name.push(".png")
+            let png_path: str = kit.path_join(tex_dir, png_name)
+            write_pack_tex(png_path, mp, models[i], materials, lib)?
+            written.push(mp)
+        }
+        let body: str = enc.json.clone()
+        body.push("\n")
+        let model_name: str = mname.clone()
+        model_name.push(".json")
+        kit.write_staged_text(kit.path_join(mdl_dir, model_name), body)?
+        let state: str = "{\"variants\":{\"\":{\"model\":\"techarium:block/$mname\"}}}\n"
+        let state_name: str = mname.clone()
+        state_name.push(".json")
+        kit.write_staged_text(kit.path_join(state_dir, state_name), state)?
+        i += 1u64
+    }
+}

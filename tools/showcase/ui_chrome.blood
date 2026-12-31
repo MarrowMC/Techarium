@@ -1,0 +1,433 @@
+namespace showcase
+
+// Showcase UI chrome in pure Blood: the Ui canvas, 9-slice panels, the
+// honey-oak desk shell, Mojang buttons, protruding tabs, mineral slots,
+// and optically centered text.
+//
+// Built over the canonical generators: every chrome color comes from
+// ui_art.ui_color, every panel/slice geometry from ui_art.slice_specs, the
+// atlas pixels from ui_art.build_ui_atlas, and the hero item sprites from
+// items.hero_sprites.
+
+@derive(Copy)
+priv struct IconRect {
+    pub x: u32
+    pub y: u32
+    pub w: u32
+    pub h: u32
+}
+
+priv fn ui_icon_rects() -> Map<str, IconRect> {
+    let m: Map<str, IconRect> = Map.new<str, IconRect>()
+    m.insert("slot", IconRect { x: 130u32, y: 78u32, w: 18u32, h: 18u32 })
+    m.insert("slot_selected", IconRect { x: 152u32, y: 78u32, w: 18u32, h: 18u32 })
+    m.insert("trade_arrow", IconRect { x: 0u32, y: 106u32, w: 16u32, h: 9u32 })
+    m.insert("tack", IconRect { x: 20u32, y: 106u32, w: 5u32, h: 5u32 })
+    m.insert("page_next", IconRect { x: 30u32, y: 106u32, w: 18u32, h: 9u32 })
+    m.insert("page_prev", IconRect { x: 52u32, y: 106u32, w: 18u32, h: 9u32 })
+    m.insert("ico_refresh", IconRect { x: 74u32, y: 106u32, w: 9u32, h: 9u32 })
+    m.insert("ico_close", IconRect { x: 88u32, y: 106u32, w: 9u32, h: 9u32 })
+    m.insert("ico_search", IconRect { x: 102u32, y: 106u32, w: 9u32, h: 9u32 })
+    m.insert("compass", IconRect { x: 116u32, y: 106u32, w: 11u32, h: 11u32 })
+    m.insert("sprout", IconRect { x: 132u32, y: 106u32, w: 14u32, h: 14u32 })
+    m.insert("farmer_mini", IconRect { x: 150u32, y: 106u32, w: 12u32, h: 12u32 })
+    m
+}
+
+priv struct UiBox {
+    pub label: str
+    pub bx: i32
+    pub by: i32
+    pub bw: i32
+    pub bh: i32
+    pub ix0: i32
+    pub iy0: i32
+    pub ix1: i32
+    pub iy1: i32
+}
+
+priv struct UiGuide {
+    pub label: str
+    pub pos: i32
+    pub kind: u64
+}
+
+priv struct Ui {
+    pub img: kit.Image
+    pub atlas: kit.Image
+    pub slices: Map<str, ui_art.SliceSpec>
+    pub icons: Map<str, IconRect>
+    pub audit: Vec<str>
+    pub boxes: Vec<UiBox>
+    pub guides_x: Vec<UiGuide>
+    pub guides_y: Vec<UiGuide>
+}
+
+priv fn ui_new(w: u32, h: u32) -> Ui {
+    Ui {
+        img: kit.Image.new(w, h),
+        atlas: ui_art.build_ui_atlas(),
+        slices: ui_art.slice_specs(),
+        icons: ui_icon_rects(),
+        audit: Vec.new<str>(),
+        boxes: Vec.new<UiBox>(),
+        guides_x: Vec.new<UiGuide>(),
+        guides_y: Vec.new<UiGuide>(),
+    }
+}
+
+priv fn ui_fill(mut ui: Ui, x: i32, y: i32, w: i32, h: i32, color: kit.Rgba) {
+    if w <= 0i32 || h <= 0i32 {
+        return
+    }
+    ui.img.fill_rect(x, y, x + w, y + h, color)
+}
+
+priv fn ui_fill_key(mut ui: Ui, x: i32, y: i32, w: i32, h: i32, key: str) {
+    ui_fill(mut ui, x, y, w, h, ui_art.ui_color(key))
+}
+
+priv fn ui_fill_hex(mut ui: Ui, x: i32, y: i32, w: i32, h: i32, hex: str) {
+    ui_fill(mut ui, x, y, w, h, kit.hex_rgba(hex))
+}
+
+priv fn ui_blend_key(mut ui: Ui, x: i32, y: i32, w: i32, h: i32, key: str, alpha: u8) {
+    if w <= 0i32 || h <= 0i32 {
+        return
+    }
+    let c: kit.Rgba = ui_art.ui_color(key)
+    ui.img.blend_rect(x, y, x + w, y + h, kit.rgba(c.r, c.g, c.b, alpha))
+}
+
+priv fn ui_sprite(mut ui: Ui, name: str, x: i32, y: i32) {
+    match ui.icons.lookup(name.clone()) {
+        .Some(r) => {
+            let piece: kit.Image = ui.atlas.crop(r.x, r.y, r.w, r.h)
+            ui.img.composite(piece, x, y)
+        },
+        .None => ui.audit.push("MISSING_ICON $name"),
+    }
+}
+
+priv fn ui_blit(mut ui: Ui, src: kit.Image, sx: u32, sy: u32, sw: u32, sh: u32, dx: i32, dy: i32, dw: i32, dh: i32) {
+    if sw == 0u32 || sh == 0u32 || dw <= 0i32 || dh <= 0i32 {
+        return
+    }
+    let piece: kit.Image = src.crop(sx, sy, sw, sh)
+    let sized: kit.Image = if dw.to_u32() != sw || dh.to_u32() != sh {
+        piece.resize_nearest(dw.to_u32(), dh.to_u32())
+    } else {
+        piece
+    }
+    ui.img.composite(sized, dx, dy)
+}
+
+priv fn ui_nine_slice(mut ui: Ui, key: str, x: i32, y: i32, w: i32, h: i32) {
+    match ui.slices.lookup(key.clone()) {
+        .Some(s) => {
+            let bl: i32 = s.left.to_i32()
+            let bt: i32 = s.top.to_i32()
+            let br: i32 = s.right.to_i32()
+            let bb: i32 = s.bottom.to_i32()
+            let cw: i32 = w - bl - br
+            let ch: i32 = h - bt - bb
+            let scw: u32 = s.w - s.left - s.right
+            let sch: u32 = s.h - s.top - s.bottom
+            ui_blit(mut ui, ui.atlas, s.x, s.y, s.left, s.top, x, y, bl, bt)
+            ui_blit(mut ui, ui.atlas, s.x + s.w - s.right, s.y, s.right, s.top, x + w - br, y, br, bt)
+            ui_blit(mut ui, ui.atlas, s.x, s.y + s.h - s.bottom, s.left, s.bottom, x, y + h - bb, bl, bb)
+            ui_blit(mut ui, ui.atlas, s.x + s.w - s.right, s.y + s.h - s.bottom, s.right, s.bottom, x + w - br, y + h - bb, br, bb)
+            ui_blit(mut ui, ui.atlas, s.x + s.left, s.y, scw, s.top, x + bl, y, cw, bt)
+            ui_blit(mut ui, ui.atlas, s.x + s.left, s.y + s.h - s.bottom, scw, s.bottom, x + bl, y + h - bb, cw, bb)
+            ui_blit(mut ui, ui.atlas, s.x, s.y + s.top, s.left, sch, x, y + bt, bl, ch)
+            ui_blit(mut ui, ui.atlas, s.x + s.w - s.right, s.y + s.top, s.right, sch, x + w - br, y + bt, br, ch)
+            ui_blit(mut ui, ui.atlas, s.x + s.left, s.y + s.top, scw, sch, x + bl, y + bt, cw, ch)
+        },
+        .None => ui.audit.push("MISSING_SLICE $key"),
+    }
+}
+
+priv fn ui_has_seq(text: str, a: u8, b: u8, c: u8) -> bool {
+    let raw: [u8] = std.bytes.of_str(text)
+    if 3u64 > raw.len() {
+        return false
+    }
+    let i: u64 = 0u64
+    while i + 3u64 <= raw.len() {
+        if raw[i] == a && raw[i + 1u64] == b && raw[i + 2u64] == c {
+            return true
+        }
+        i += 1u64
+    }
+    false
+}
+
+priv fn ui_text_font(mut ui: Ui, font: Font, txt: str, x: i32, y: i32, color: kit.Rgba, shadow: kit.Rgba, has_shadow: bool, max_w: u64, has_max: bool) {
+    if ui_has_seq(txt, 0xE2u8, 0x80u8, 0xA7u8) || ui_has_seq(txt, 0xE2u8, 0x80u8, 0x94u8) {
+        ui.audit.push("COPY_SLOP $txt")
+    }
+    if has_max && font_measure(font, txt) > max_w {
+        ui.audit.push("CLIP $txt")
+    }
+    let _ = font_draw(mut ui.img, font, txt, x, y, color, shadow, has_shadow, max_w, has_max)
+}
+
+priv fn ui_text(mut ui: Ui, font: Font, txt: str, x: i32, y: i32, key: str) {
+    ui_text_font(mut ui, font, txt, x, y, ui_art.ui_color(key), kit.TRANSPARENT, false, 0u64, false)
+}
+
+priv fn ui_text_shadow(mut ui: Ui, font: Font, txt: str, x: i32, y: i32, key: str, shadow_key: str) {
+    ui_text_font(mut ui, font, txt, x, y, ui_art.ui_color(key), ui_art.ui_color(shadow_key), true, 0u64, false)
+}
+
+priv fn ui_text_max(mut ui: Ui, font: Font, txt: str, x: i32, y: i32, key: str, max_w: u64) {
+    ui_text_font(mut ui, font, txt, x, y, ui_art.ui_color(key), kit.TRANSPARENT, false, max_w, true)
+}
+
+priv fn ui_guide_x(mut ui: Ui, label: str, x: i32, kind: u64) {
+    ui.guides_x.push(UiGuide { label: label.clone(), pos: x, kind: kind })
+}
+
+priv fn ui_guide_y(mut ui: Ui, label: str, y: i32) {
+    ui.guides_y.push(UiGuide { label: label.clone(), pos: y, kind: 0u64 })
+}
+
+priv fn ui_check_edge(mut ui: Ui, label: str, actual: i32, expected: i32, tol: i32) {
+    let d: i32 = if actual >= expected { actual - expected } else { expected - actual }
+    if d > tol {
+        let msg: str = "GRIDLINE_MISS $label"
+        ui.audit.push(msg)
+    }
+}
+
+// Integer round-half-even of d/2 (matches the reference caption math).
+priv fn ui_div2_round(d: i32) -> i32 {
+    if d < 0i32 {
+        d / 2i32
+    } else {
+        let q: i32 = d / 2i32
+        if d - q * 2i32 == 0i32 {
+            q
+        } else if q - (q / 2i32) * 2i32 == 0i32 {
+            q
+        } else {
+            q + 1i32
+        }
+    }
+}
+
+priv fn ui_check_center(mut ui: Ui, label: str, bx: i32, by: i32, bw: i32, bh: i32, ink: InkBounds) {
+    ui.boxes.push(UiBox { label: label.clone(), bx: bx, by: by, bw: bw, bh: bh, ix0: ink.x0, iy0: ink.y0, ix1: ink.x1, iy1: ink.y1 })
+    let icx2: i32 = ink.x0 + ink.x1
+    let icy2: i32 = ink.y0 + ink.y1
+    let bcx2: i32 = 2i32 * bx + bw - 1i32
+    let bcy2: i32 = 2i32 * by + bh - 1i32
+    let dx: i32 = if icx2 >= bcx2 { icx2 - bcx2 } else { bcx2 - icx2 }
+    let dy: i32 = if icy2 >= bcy2 { icy2 - bcy2 } else { bcy2 - icy2 }
+    if dx > 1i32 || dy > 1i32 {
+        ui.audit.push("CENTER_MISS $label")
+    }
+}
+
+// Optically center cap-height glyph ink inside (bx, by, bw, bh).
+priv fn ui_centered(mut ui: Ui, font: Font, tag: str, label: str, bx: i32, by: i32, bw: i32, bh: i32, key: str, shadow_key: str, has_shadow: bool) {
+    let cb: InkBounds = font_cap_bounds(font, label)
+    let ink_w: i32 = cb.x1 - cb.x0 + 1i32
+    let ink_h: i32 = cb.y1 - cb.y0 + 1i32
+    if ink_w > bw - 4i32 {
+        ui.audit.push("BUTTON_TIGHT $tag")
+    }
+    let tx: i32 = if bw - ink_w < 0i32 { bx - cb.x0 } else { bx + ui_div2_round(bw - ink_w) - cb.x0 }
+    let ty: i32 = if bh - ink_h < 0i32 { by - cb.y0 } else { by + ui_div2_round(bh - ink_h) - cb.y0 }
+    if has_shadow {
+        ui_text_font(mut ui, font, label, tx, ty, ui_art.ui_color(key), ui_art.ui_color(shadow_key), true, 0u64, false)
+    } else {
+        ui_text(mut ui, font, label, tx, ty, key)
+    }
+    ui_check_center(mut ui, tag, bx, by, bw, bh, InkBounds { x0: tx + cb.x0, y0: ty + cb.y0, x1: tx + cb.x1, y1: ty + cb.y1 })
+}
+
+priv fn ui_button(mut ui: Ui, font: Font, label: str, x: i32, y: i32, w: i32, h: i32, style: str) {
+    if style == "hover" {
+        ui_nine_slice(mut ui, "btn_hover", x, y, w, h)
+        ui_centered(mut ui, font, "btn:$label", label, x + 1i32, y + 1i32, w - 2i32, h - 2i32, "ink", "", false)
+    } else if style == "sunken" {
+        ui_nine_slice(mut ui, "btn_sunken", x, y, w, h)
+        ui_centered(mut ui, font, "btn:$label", label, x + 1i32, y + 1i32, w - 2i32, h - 2i32, "light_text", "dark_shadow", true)
+    } else if style == "disabled" {
+        ui_nine_slice(mut ui, "btn_disabled", x, y, w, h)
+        ui_centered(mut ui, font, "btn:$label", label, x + 1i32, y + 1i32, w - 2i32, h - 2i32, "ink_faint", "", false)
+    } else if style == "primary" {
+        ui_nine_slice(mut ui, "btn_primary", x, y, w, h)
+        ui_centered(mut ui, font, "btn:$label", label, x + 1i32, y + 1i32, w - 2i32, h - 2i32, "light_text", "light_shadow", true)
+    } else if style == "primary_hover" {
+        ui_nine_slice(mut ui, "btn_primary_hover", x, y, w, h)
+        ui_centered(mut ui, font, "btn:$label", label, x + 1i32, y + 1i32, w - 2i32, h - 2i32, "light_text", "light_shadow", true)
+    } else {
+        ui_nine_slice(mut ui, "btn_normal", x, y, w, h)
+        ui_centered(mut ui, font, "btn:$label", label, x + 1i32, y + 1i32, w - 2i32, h - 2i32, "ink", "", false)
+    }
+}
+
+priv fn ui_icon_ink(ui: Ui, name: str) -> InkBounds {
+    match ui.icons.lookup(name) {
+        .Some(r) => {
+            let x0: i32 = 1000000i32
+            let y0: i32 = 1000000i32
+            let x1: i32 = -1i32
+            let y1: i32 = -1i32
+            let yy: u32 = 0u32
+            while yy < r.h {
+                let xx: u32 = 0u32
+                while xx < r.w {
+                    if ui.atlas.get(r.x + xx, r.y + yy).a > 10u8 {
+                        let px: i32 = xx.to_i32()
+                        let py: i32 = yy.to_i32()
+                        if px < x0 {
+                            x0 = px
+                        }
+                        if py < y0 {
+                            y0 = py
+                        }
+                        if px > x1 {
+                            x1 = px
+                        }
+                        if py > y1 {
+                            y1 = py
+                        }
+                    }
+                    xx += 1u32
+                }
+                yy += 1u32
+            }
+            if x1 < 0i32 {
+                InkBounds { x0: 0i32, y0: 0i32, x1: 0i32, y1: 0i32 }
+            } else {
+                InkBounds { x0: x0, y0: y0, x1: x1, y1: y1 }
+            }
+        },
+        .None => InkBounds { x0: 0i32, y0: 0i32, x1: 0i32, y1: 0i32 },
+    }
+}
+
+priv fn ui_icon_button(mut ui: Ui, icon_name: str, x: i32, y: i32, size: i32, style: str) {
+    if style == "sunken" {
+        ui_nine_slice(mut ui, "btn_sunken", x, y, size, size)
+    } else {
+        ui_nine_slice(mut ui, "btn_normal", x, y, size, size)
+    }
+    let ib: InkBounds = ui_icon_ink(ui, icon_name)
+    let glyph_w: i32 = ib.x1 - ib.x0 + 1i32
+    let glyph_h: i32 = ib.y1 - ib.y0 + 1i32
+    let bx: i32 = x + 1i32
+    let by: i32 = y + 1i32
+    let bw: i32 = size - 2i32
+    let bh: i32 = size - 2i32
+    let dx: i32 = bx + ui_div2_round(bw - glyph_w) - ib.x0
+    let dy: i32 = by + ui_div2_round(bh - glyph_h) - ib.y0
+    ui_sprite(mut ui, icon_name, dx, dy)
+    ui_check_center(mut ui, "icon:$icon_name", bx, by, bw, bh, InkBounds { x0: dx + ib.x0, y0: dy + ib.y0, x1: dx + ib.x1, y1: dy + ib.y1 })
+}
+
+priv fn ui_slot(mut ui: Ui, sprites: Map<str, kit.Image>, font: Font, key: str, has_item: bool, x: i32, y: i32, selected: bool, count: u64, has_count: bool) {
+    if selected {
+        ui_sprite(mut ui, "slot_selected", x, y)
+    } else {
+        ui_sprite(mut ui, "slot", x, y)
+    }
+    if has_item {
+        match sprites.lookup(key.clone()) {
+            .Some(sp) => ui.img.composite(sp, x + 1i32, y + 1i32),
+            .None => ui.audit.push("MISSING_SPRITE $key"),
+        }
+    }
+    if has_count && count > 1u64 {
+        let cs: str = ""
+        cs.push_u64(count)
+        let tw: u64 = font_measure(font, cs)
+        ui_text_shadow(mut ui, font, cs, x + 16i32 - tw.to_u32().to_i32(), y + 9i32, "light_text", "oak_ink")
+    }
+}
+
+priv const UI_DESK_W: i32 = 468i32
+priv const UI_BODY_Y: i32 = 20i32
+priv const UI_BODY_H: i32 = 264i32
+priv const UI_LEFT_RAIL: i32 = 14i32
+priv const UI_RIGHT_RAIL: i32 = 454i32
+
+priv fn ui_desk_tabs() -> Vec<str> {
+    ["Map", "Rows", "Farmers", "Pantry", "Kitchen", "Orders", "Market"]
+}
+
+priv fn ui_draw_desk_shell(mut ui: Ui, font: Font, title: str, active_tab: i32) {
+    ui_guide_x(mut ui, "left_rail", UI_LEFT_RAIL, 0u64)
+    ui_guide_x(mut ui, "right_rail", UI_RIGHT_RAIL, 1u64)
+    ui_guide_y(mut ui, "header_center", UI_BODY_Y + 17i32)
+    let tabs: Vec<str> = ui_desk_tabs()
+    let widths: Vec<i32> = ui_distribute(UI_RIGHT_RAIL - UI_LEFT_RAIL, 7i32, 3i32)
+    let cx: i32 = UI_LEFT_RAIL
+    let last_x: i32 = 0i32
+    let last_w: i32 = 0i32
+    let i: i32 = 0i32
+    while i < 7i32 {
+        let tw: i32 = widths[i.to_u64()]
+        let name: str = tabs[i.to_u64()].clone()
+        last_x = cx
+        last_w = tw
+        if i != active_tab {
+            ui_nine_slice(mut ui, "tab_oak_inactive", cx, 3i32, tw, 19i32)
+            ui_centered(mut ui, font, "tab:$name", name, cx + 2i32, 5i32, tw - 4i32, 15i32, "ink_muted", "", false)
+        }
+        cx += tw + 3i32
+        i += 1i32
+    }
+    ui_check_edge(mut ui, "tabs_right_rail", last_x + last_w, UI_RIGHT_RAIL, 0i32)
+    ui_nine_slice(mut ui, "oak_desk", 0i32, UI_BODY_Y, UI_DESK_W, UI_BODY_H)
+    let atabs: Vec<str> = ui_desk_tabs()
+    let aw: Vec<i32> = ui_distribute(UI_RIGHT_RAIL - UI_LEFT_RAIL, 7i32, 3i32)
+    let ax: i32 = UI_LEFT_RAIL
+    let ai: i32 = 0i32
+    while ai < active_tab {
+        ax += aw[ai.to_u64()] + 3i32
+        ai += 1i32
+    }
+    let atw: i32 = aw[active_tab.to_u64()]
+    let aname: str = atabs[active_tab.to_u64()].clone()
+    ui_nine_slice(mut ui, "tab_oak_active", ax, 0i32, atw, 27i32)
+    ui_fill_key(mut ui, ax + 3i32, UI_BODY_Y + 2i32, atw - 6i32, 8i32, "stone")
+    ui_centered(mut ui, font, "tab_active:$aname", aname, ax + 3i32, 4i32, atw - 6i32, 17i32, "ink", "", false)
+    ui_sprite(mut ui, "sprout", UI_LEFT_RAIL, UI_BODY_Y + 10i32)
+    ui_text(mut ui, font, title, UI_LEFT_RAIL + 18i32, UI_BODY_Y + 14i32, "ink")
+    ui_icon_button(mut ui, "ico_refresh", UI_RIGHT_RAIL - 15i32 - 4i32 - 15i32, UI_BODY_Y + 10i32, 15i32, "normal")
+    ui_icon_button(mut ui, "ico_close", UI_RIGHT_RAIL - 15i32, UI_BODY_Y + 10i32, 15i32, "normal")
+    ui_check_edge(mut ui, "header_close_right", UI_RIGHT_RAIL, UI_RIGHT_RAIL, 0i32)
+    ui_fill_key(mut ui, UI_LEFT_RAIL, UI_BODY_Y + 29i32, UI_RIGHT_RAIL - UI_LEFT_RAIL, 1i32, "stone_rule")
+}
+
+priv fn ui_distribute(total: i32, count: i32, gap: i32) -> Vec<i32> {
+    let out: Vec<i32> = Vec.new<i32>()
+    let avail: i32 = total - gap * (count - 1i32)
+    let base: i32 = avail / count
+    let rem: i32 = avail - base * count
+    let i: i32 = 0i32
+    while i < count {
+        if i < rem {
+            out.push(base + 1i32)
+        } else {
+            out.push(base)
+        }
+        i += 1i32
+    }
+    out
+}
+
+priv fn ui_px(mut ui: Ui, x: i32, y: i32, color: kit.Rgba) {
+    ui.img.set_i32(x, y, color)
+}
+
+priv fn ui_blend(mut ui: Ui, x: i32, y: i32, w: i32, h: i32, color: kit.Rgba, alpha: u8) {
+    if w <= 0i32 || h <= 0i32 {
+        return
+    }
+    ui.img.blend_rect(x, y, x + w, y + h, kit.rgba(color.r, color.g, color.b, alpha))
+}

@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Sunfield · Techarium field journal</title>
+<style>
+:root{--paper:#f4efe1;--gold:#ffd395;--fern:#c2d798;--muted:#acbdb4;--line:#344a42;--panel:#20352f;--rail:clamp(233px,22vw,306px);color:var(--paper);background:#101d19;font:16px/1.5 system-ui,sans-serif}
+*{box-sizing:border-box}
+body{margin:auto;padding:clamp(14px,3vw,38px);max-width:1630px}
+button,a{font:inherit;color:inherit;text-decoration:none;cursor:pointer}
+button{background:none;padding:0;border:0}
+a:hover,button:hover{color:var(--gold)}
+:focus-visible{outline:3px solid var(--gold);outline-offset:3px}
+header,nav,footer,.byline,.controls,.brand{display:flex;align-items:center;gap:14px}
+header,footer,.byline{justify-content:space-between}
+.brand{font:600 22px/1.2 system-ui;letter-spacing:-.7px;gap:10px}
+.brand span{font:italic 21px/1.2 Georgia,serif;color:var(--muted);margin-left:4px}
+.meta,footer,.download,.count{font:12px/1.55 ui-monospace,monospace;letter-spacing:.02em;color:var(--muted)}
+.meta{display:flex;align-items:center;flex-wrap:wrap;gap:4px 14px}
+.meta span{white-space:nowrap}
+nav{margin:20px 0 23px;gap:clamp(16px,3.1vw,50px);border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:thin}
+nav button{padding:8px 0 12px;white-space:nowrap;color:var(--muted);font-size:15px;font-weight:500;border-bottom:3px solid transparent}
+nav button[aria-current]{color:var(--gold);border-color:currentColor}
+nav b{font:12px ui-monospace,monospace;margin-right:7px;color:var(--fern)}
+main{display:grid;gap:clamp(18px,2.3vw,36px);grid-template-columns:minmax(0,1fr) var(--rail)}
+figure{margin:0;min-width:0}
+#original{display:block;position:relative;background:#0a110e;cursor:zoom-in}
+#photo{display:block;width:100%;height:auto;aspect-ratio:16/9;object-fit:contain}
+.byline{margin-top:15px}
+h1{margin:0;font:normal clamp(24px,2.6vw,39px)/1.12 Georgia,serif;letter-spacing:-.025em}
+p{color:#c5d2cb;max-width:75ch;font-size:16px;margin:10px 0 14px;text-wrap:pretty}
+.download,.count{color:var(--gold)}
+.download:hover,footer a:hover{text-decoration:underline}
+.count{min-width:55px;text-align:center}
+.controls{gap:6px;flex-shrink:0}
+.controls button{border:1px solid #52685e;width:39px;height:39px;font-size:21px;line-height:1}
+.controls button:hover{background:var(--panel)}
+#shelf{min-width:0}
+section{display:grid;gap:9px}
+h2{font-size:18px}
+.shot{display:flex;gap:13px;align-items:center;color:var(--muted);padding:7px;font-size:14px;line-height:1.35;border:1px solid transparent}
+.shot img{width:96px;height:auto;flex-shrink:0}
+.shot span{font-weight:550}
+.enhanced .shot img{object-fit:contain}
+.shot:hover{background:var(--panel);color:var(--paper)}
+.shot[aria-current]{background:var(--panel);border-color:#72875b;color:var(--fern)}
+.enhanced section{max-height:calc((min(100vw,1630px) - 108px - var(--rail)) * .5625 + 138px);overflow:auto;scrollbar-width:thin;scrollbar-color:#496355 transparent;padding:3px 7px 4px 3px}
+.enhanced h2,.enhanced small,[hidden]{display:none!important}
+footer{border-top:1px solid var(--line);padding-top:18px;margin-top:25px;flex-wrap:wrap;gap:10px}
+footer a{color:var(--fern)}
+footer div{display:flex;gap:19px;flex-wrap:wrap}
+body:not(.enhanced) main{display:block}
+body:not(.enhanced) .shot span{min-width:23%}
+@media(max-width:975px){
+  main{display:flex;flex-direction:column;gap:12px}
+  .enhanced section{display:flex;gap:4px;max-height:none;overflow-x:auto;scroll-snap-type:x proximity}
+  .shot{display:grid;font-size:13px;flex:0 0 145px;gap:7px;align-content:start;scroll-snap-align:start}
+  .shot img{width:100%}
+  .byline{margin-top:12px}
+  p{font-size:15px;margin:8px 0}
+  nav{margin:12px 0 15px}
+  nav button{font-size:14px}
+  .brand span{display:none}
+}
+@media(max-width:580px){
+  header{align-items:flex-start;flex-direction:column;gap:6px}
+  .meta,footer,.download{font-size:11px}
+  .byline{flex-wrap:wrap;gap:10px}
+  h1{font-size:26px;flex:1 1 175px}
+  .controls button{width:34px;height:36px}
+  .controls{gap:3px}
+  .shot{flex-basis:124px}
+  nav{gap:0 9px;flex-wrap:wrap;justify-content:space-between;overflow:visible}
+  nav button{font-size:12px;padding-bottom:7px}
+  nav b{display:none}
+  .meta{gap:3px 10px;font-size:10.5px}
+  footer div{gap:8px 15px}
+  p{font-size:14px}
+  footer{margin-top:15px}
+}
+</style>
+<body>
+<header>
+  <div class="brand"><svg viewBox="0 0 32 32" width="33" height="33" aria-hidden="true" shape-rendering="crispEdges">
+    <path fill="#a6cc7e" d="M2 6h9v3h4v4h2v-3h3V6h3V3h8v8h-4v3h-7v3h-2v6h-4v-7H7v-3H4v-3H2z"/>
+    <path fill="#e9efa2" d="M2 6h9v3H5v2H2zm21-3h8v3h-8z"/>
+    <path fill="#de925c" d="M6 20h20v4h-3v5H9v-5H6z"/>
+    <path fill="#ffd395" d="M6 20h20v3H6zm4 3h3v4h-3z"/>
+  </svg>Techarium <span>Field journal</span></div>
+  <div class="meta"><span>Minecraft 26.4.1</span><span>Marrow 0.3.25</span><span>Techarium 0.2.0</span></div>
+</header>
+<nav id="chapters" aria-label="Chapters"></nav>
+<main>
+  <figure id="viewer" hidden>
+    <a id="original" title="Open the original PNG"><img id="photo" alt="" width="1280" height="720"></a>
+    <figcaption>
+      <div class="byline">
+        <h1 id="name" aria-live="polite"></h1>
+        <div class="controls">
+          <button id="back" aria-label="Previous photograph" title="Previous (left arrow)">←</button>
+          <span class="count" id="counter"></span>
+          <button id="next" aria-label="Next photograph" title="Next (right arrow)">→</button>
+        </div>
+      </div>
+      <p id="caption"></p>
+      <a class="download" id="save" download>↓ Original PNG &nbsp; 1280 × 720</a>
+    </figcaption>
+  </figure>
+  <aside id="shelf" aria-label="Photographs">
+    <section><h2>Sunfield overview and orchards</h2>
+<a class="shot" href="sunfield.png"><img src="sunfield.png" alt="" width="1280" height="720" loading="lazy"><span>Sunfield overview</span><small>Full 21x17 farm with flush emerald root rows, airy vine pergola, glasshouse, rounded Apple and Pear orchard trees, and kitchen apron.</small></a>
+<a class="shot" href="orchard.png"><img src="orchard.png" alt="" width="1280" height="720" loading="lazy"><span>Standing orchard bay</span><small>Full 16x16 bark trunks, airy cutout leaf domes, blooming and fruiting Apple and Pear boughs, and golden wheat and barley behind.</small></a>
+<a class="shot" href="pear-tree.png"><img src="pear-tree.png" alt="" width="1280" height="720" loading="lazy"><span>Under the pear crown</span><small>Close view of golden teardrop pears nestled inside airy cutout leafy boughs beside full-width vertical oak bark.</small></a>
+<a class="shot" href="apple-tree.png"><img src="apple-tree.png" alt="" width="1280" height="720" loading="lazy"><span>Apple orchard canopy</span><small>Glossy crimson apples nestled inside the lower leafy boughs at picking height against the glasshouse and wheat strip.</small></a>
+<a class="shot" href="sunrise.png"><img src="sunrise.png" alt="" width="1280" height="720" loading="lazy"><span>Sunfield at sunrise</span><small>Early-morning lighting across the rounded orchard domes, airy pergola, hedged rows, and surrounding Plains woodland.</small></a>
+<a class="shot" href="evening.png"><img src="evening.png" alt="" width="1280" height="720" loading="lazy"><span>Sunfield at dusk</span><small>Warm lantern glow along the stone gate posts, Seed Market stall, and kitchen stations.</small></a>
+<a class="shot" href="gate.png"><img src="gate.png" alt="" width="1280" height="720" loading="lazy"><span>Farm gate and path</span><small>Packed-mud approach leading to the Farm Gate, living hedges, and central walking lane.</small></a>
+<a class="shot" href="rows.png"><img src="rows.png" alt="" width="1280" height="720" loading="lazy"><span>Irrigated root rows</span><small>Flush 4-plane emerald potato foliage rooted at y=-1 into 15px Soil Beds, with lilac blossoms and subtle furrow tubers.</small></a>
+<a class="shot" href="kiwi.png"><img src="kiwi.png" alt="" width="1280" height="720" loading="lazy"><span>Overhead kiwi pergola</span><small>Airy 2D kiwi and grape vine curtains draping beneath honey-oak pergola beams with clear walking light below.</small></a>
+<a class="shot" href="vineyard.png"><img src="vineyard.png" alt="" width="1280" height="720" loading="lazy"><span>Pergola grapes and tomatoes</span><small>Draping grape curtains, upright tomato trellis, glasshouse berries, and blooming orchard trees behind.</small></a>
+<a class="shot" href="berries.png"><img src="berries.png" alt="" width="1280" height="720" loading="lazy"><span>Sheltered berry bushes</span><small>Lush rounded blueberry and strawberry bushes inside the glasshouse modeled on vanilla sweet berry craft.</small></a>
+<a class="shot" href="workbench.png"><img src="workbench.png" alt="" width="1280" height="720" loading="lazy"><span>Sunfield kitchen apron</span><small>Brick oven, mill, counter, press, harvest crate, and Farmer dock lined cleanly along the south edge.</small></a>
+<a class="shot" href="world-kitchen.png"><img src="world-kitchen.png" alt="" width="1280" height="720" loading="lazy"><span>Wok Range and Bamboo Steamer</span><small>Player-placed Wok Range, Bamboo Steamer, and Crafting Table on Sunfield&#x27;s north terrace ready for world cooking.</small></a>
+<a class="shot" href="stall-front.png"><img src="stall-front.png" alt="" width="1280" height="720" loading="lazy"><span>Two-block Seed Market</span><small>Walk-up timber and striped emerald-linen Seed Market stall standing at full player height.</small></a>
+</section>
+<section><h2>Farmer robot in action</h2>
+<a class="shot" href="dock.png"><img src="dock.png" alt="" width="1280" height="720" loading="lazy"><span>Dock and Harvest Crate</span><small>Linen and Copper Farmer stationed beside its Dock and Harvest Crate on the southern lane.</small></a>
+<a class="shot" href="farmer-at-rest.png"><img src="farmer-at-rest.png" alt="" width="1280" height="720" loading="lazy"><span>Farmer Option A detail</span><small>Sun-bleached linen chassis, copper pauldrons, botanical emerald apron, seafoam visor eyes, and tilted straw hat.</small></a>
+<a class="shot" href="farmer.png"><img src="farmer.png" alt="" width="1280" height="720" loading="lazy"><span>Farmer harvesting row 2</span><small>Active Farmer advancing along the root lane to pick and replant potatoes.</small></a>
+<a class="shot" href="replanted.png"><img src="replanted.png" alt="" width="1280" height="720" loading="lazy"><span>Replanted potato bed</span><small>Fresh sprout left behind immediately after the Farmer harvested row 2 and delivered produce to the crate.</small></a>
+<a class="shot" href="aisle.png"><img src="aisle.png" alt="" width="1280" height="720" loading="lazy"><span>Central walkway</span><small>Clear 1-block lane passing the upright tomato trellis, beehives, and orchard edge.</small></a>
+</section>
+<section><h2>Marrow native UI and Field Almanac</h2>
+<a class="shot" href="guide.png"><img src="guide.png" alt="" width="1280" height="720" loading="lazy"><span>Field Almanac spread</span><small>Botanical forest-cloth hardcover and rag-ivory pages opened with G, showing the Sunfield route diagram and 6-item legend.</small></a>
+<a class="shot" href="craft.png"><img src="craft.png" alt="" width="1280" height="720" loading="lazy"><span>Craft chapter</span><small>Starter field kit recipe list inside the Field Almanac.</small></a>
+<a class="shot" href="shopping-list.png"><img src="shopping-list.png" alt="" width="1280" height="720" loading="lazy"><span>Field Notes checklist</span><small>Pinned shopping list and note controls inside Field Notes.</small></a>
+<a class="shot" href="map.png"><img src="map.png" alt="" width="1280" height="720" loading="lazy"><span>Field Desk Map</span><small>Sunfield 21x17 map showing 16 rows, 11 varieties, and dedicated green crown and oak trunk orchard glyphs.</small></a>
+<a class="shot" href="irrigation.png"><img src="irrigation.png" alt="" width="1280" height="720" loading="lazy"><span>Water coverage layer</span><small>Field Desk Water layer highlighting channels, sprinklers, and irrigated beds.</small></a>
+<a class="shot" href="row-list.png"><img src="row-list.png" alt="" width="1280" height="720" loading="lazy"><span>Rows tab</span><small>Row assignments and Locate controls across Sunfield&#x27;s 16 marked rows.</small></a>
+<a class="shot" href="workers.png"><img src="workers.png" alt="" width="1280" height="720" loading="lazy"><span>Farmers tab</span><small>Farmer status, job settings, and Start/Pause controls on the Field Desk.</small></a>
+<a class="shot" href="recipes.png"><img src="recipes.png" alt="" width="1280" height="720" loading="lazy"><span>Kitchen tab</span><small>Kitchen recipes (732 active across 10 stations and 12 cuisines) with single-bevel Mojang buttons and centered typography.</small></a>
+<a class="shot" href="custom-sandwich.png"><img src="custom-sandwich.png" alt="" width="1280" height="720" loading="lazy"><span>Custom Sandwich crafting and tooltip</span><small>Live Crafting Table assembling Mantou, Cooked Beef, Sliced Tomato, and Honey Bottle into a Custom Sandwich with dynamic gold and sage nutrient tooltip.</small></a>
+<a class="shot" href="pantry.png"><img src="pantry.png" alt="" width="1280" height="720" loading="lazy"><span>Pantry tab</span><small>Plot pantry stock and deposit controls inside the Field Desk.</small></a>
+<a class="shot" href="orders.png"><img src="orders.png" alt="" width="1280" height="720" loading="lazy"><span>Orders tab</span><small>Queued kitchen batch progress for Baked Potato at the Brick Oven.</small></a>
+<a class="shot" href="market.png"><img src="market.png" alt="" width="1280" height="720" loading="lazy"><span>Seed Market stall menu</span><small>Alphabetical Seed Market starting with Apple saplings, Beetroot selected for the emerald Buy 2 CTA.</small></a>
+<a class="shot" href="market-receipt.png"><img src="market-receipt.png" alt="" width="1280" height="720" loading="lazy"><span>Seed Market purchase receipt</span><small>Exact trade deduction of 4 wheat for 2 beetroot seeds with zero double-charge.</small></a>
+</section>
+<section><h2>Survival progression and live harvests</h2>
+<a class="shot" href="hand-pick.png"><img src="hand-pick.png" alt="" width="1280" height="720" loading="lazy"><span>Direct right-click harvest</span><small>Single right-click picking 3 potatoes from row 3 with Techarium&#x27;s 32px HUD toast beside vanilla&#x27;s recipe toast.</small></a>
+<a class="shot" href="survival-plot.png"><img src="survival-plot.png" alt="" width="1280" height="720" loading="lazy"><span>Survival starter plot</span><small>Player-built 7x7 hedged plot claimed in Survival mode with three Soil Beds and first potato sprout.</small></a>
+<a class="shot" href="market-garden.png"><img src="market-garden.png" alt="" width="1280" height="720" loading="lazy"><span>Mixed garden in Survival</span><small>Player plot expanded with a Seed Market stall, paddy water beds, bushes, beehive, and flowers.</small></a>
+<a class="shot" href="thriving-map.png"><img src="thriving-map.png" alt="" width="1280" height="720" loading="lazy"><span>Thriving farm map</span><small>Field Desk Map confirming Thriving farm (+50% growth) across 4 varieties and 3 planted rows.</small></a>
+<a class="shot" href="fuller-harvest.png"><img src="fuller-harvest.png" alt="" width="1280" height="720" loading="lazy"><span>Thriving harvest comparison</span><small>Same bed ripening in 800 ticks for 4 potatoes vs 1,203 ticks for 2 potatoes in Open field.</small></a>
+</section>
+  </aside>
+</main>
+<footer>
+  <span>One headless visit · Original game frames · Use ← → to browse</span>
+  <div><a href="README.md">Session notes</a><a href="captures.json">Image records</a><a href="results.json">Farm data</a><a href="mc-driver/report.json">Marrow report</a></div>
+</footer>
+<script>
+'use strict';
+const byId = id => document.getElementById(id);
+const sections = Array.from(document.querySelectorAll('section'));
+const shots = Array.from(document.querySelectorAll('.shot'));
+const number = n => String(n).padStart(2, '0');
+let current = 0;
+function bringIntoView(element) {
+  const strip = element.parentElement;
+  const target = element.getBoundingClientRect(), bounds = strip.getBoundingClientRect();
+  if (target.top < bounds.top || target.bottom > bounds.bottom)
+    strip.scrollTop += target.top - bounds.top - (bounds.height - target.height) / 2;
+  if (target.left < bounds.left || target.right > bounds.right)
+    strip.scrollLeft += target.left - bounds.left - (bounds.width - target.width) / 2;
+}
+function show(wanted, reveal = true) {
+  const i = (wanted + shots.length) % shots.length;
+  const shot = shots[i], file = shot.getAttribute('href');
+  const title = shot.querySelector('span').textContent;
+  const text = shot.querySelector('small').textContent;
+  shots[current].removeAttribute('aria-current');
+  current = i;
+  shot.setAttribute('aria-current','true');
+  sections.forEach((section, j) => {
+    section.hidden = section !== shot.parentElement;
+    const button = byId('chapters').children[j];
+    if (section.hidden) button.removeAttribute('aria-current');
+    else {
+      button.setAttribute('aria-current','true');
+      if (reveal) bringIntoView(button);
+    }
+  });
+  byId('photo').alt = title + '. ' + text;
+  byId('photo').src = shot.querySelector('img').getAttribute('src');
+  byId('original').href = byId('save').href = file;
+  byId('name').textContent = title;
+  byId('caption').textContent = text;
+  byId('counter').textContent = number(i + 1) + ' / ' + number(shots.length);
+  if (reveal) bringIntoView(shot);
+}
+sections.forEach((section, i) => {
+  const tab = document.createElement('button');
+  const index = document.createElement('b');
+  index.textContent = number(i + 1);
+  tab.append(index, section.querySelector('h2').textContent);
+  tab.onclick = () => show(shots.indexOf(section.querySelector('.shot')));
+  byId('chapters').appendChild(tab);
+});
+shots.forEach((shot, i) => shot.addEventListener('click', event => {
+  if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  show(i);
+}));
+byId('back').onclick = () => show(current - 1);
+byId('next').onclick = () => show(current + 1);
+document.addEventListener('keydown', event => {
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+    event.preventDefault();
+    show(current + (event.key === 'ArrowLeft' ? -1 : 1));
+  }
+});
+document.body.classList.add('enhanced');
+byId('viewer').hidden = false;
+show(0, false);
+</script>
+</body>
+</html>

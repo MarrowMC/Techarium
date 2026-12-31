@@ -1,0 +1,49 @@
+namespace miniature
+
+// Receipt lookup and execution share the server's writer lease. The writer
+// must still enforce uniqueness during execution, including after a crash.
+priv fn serve_effect(
+    effect: farm.TransferEffect,
+    reload: str -> Result<farm.Plot, str>,
+    receipt: farm.TransferId -> Result<Option<farm.TransferOutcome>, str>,
+    execute: farm.TransferEffect -> Result<farm.TransferOutcome, str>
+) -> Result<farm.TransferOutcome, str> from { reload, receipt, execute } {
+    if !effect.probe && effect.id.stage == .Preserve {
+        let saved = reload(effect.id.plot)?
+        return saved.miniature_readback()
+    }
+    let known = receipt(effect.id)?
+    if known is .Some(answer) { return .Ok(move answer) }
+    if effect.probe { return .Ok(.Unknown("No conclusive durable receipt for the pending transfer")) }
+    execute(effect)
+}
+
+/// Dispatch one effect. During a provider outage an authorized ordered
+/// recovery writer may consult a receipt or finish compensation. It cannot
+/// apply a new forward edit without current terms.
+pub fn Array.service_plot(
+    a: Array, mut p: farm.Plot, book: farm.Almanac, link: Link,
+    reload: str -> Result<farm.Plot, str>,
+    receipt: farm.TransferId -> Result<Option<farm.TransferOutcome>, str>,
+    execute: farm.TransferEffect -> Result<farm.TransferOutcome, str>,
+    save: farm.Plot -> Result<(), str>
+) -> Result<farm.TransferStage, str> from { reload, receipt, execute, save } {
+    let terms = a.plot_terms(p, book.rules, link)
+    p.service_miniature(book, terms, { effect => serve_effect(effect, reload, receipt, execute) }, save)
+}
+
+/// Paid slices are full four-tick turns. One successful compare-and-set
+/// persists the new array account and the staged plot at the same revision.
+pub fn Array.power_plot(
+    mut a: Array, mut p: farm.Plot, book: farm.Almanac, link: Link,
+    sequence: u64, ticks: u32, reading: farm.Reading,
+    commit: (Array, farm.Plot) -> Result<(), str>
+) -> Result<u64, str> from { commit } {
+    let terms = a.plot_terms(p, book.rules, link)
+    let account = a.clone()
+    p.run_miniature(mut a.joules, book, terms, sequence, ticks, reading, { draft, remaining =>
+        let next = account.clone()
+        next.joules = remaining
+        commit(next, draft)
+    })
+}

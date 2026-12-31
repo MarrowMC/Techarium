@@ -1,0 +1,323 @@
+namespace pack
+
+// Pack art tests: art.json validation plus art/overrides PNG merging.
+// Assembly tests stage the synthetic catalog, then assert exact outputs.
+
+priv fn pack_art_parse_ok(text: str) -> bool {
+    match try pack_art(pack_test_parse(text), "test") {
+        .Ok { .. } => true,
+        .Err { .. } => false
+    }
+}
+
+priv fn pack_art_doc() -> str {
+    "{\"materials\":{\"test_earth\":{\"oklch\":[0.55,0.12,140.0],\"finish\":\"foliage\"},\"test_gold\":{\"hex\":[\"#72491e\",\"#9d6d28\",\"#c59437\",\"#dfb650\",\"#ebd074\"]},\"test_clay\":{\"master\":\"brick_clay\",\"stops\":[0,1,2,3,4]}},\"items\":{\"my_meal\":{\"preset\":\"wok_plate\",\"mats\":[\"test_gold\",\"test_earth\"]},\"my_dish\":{\"layers\":[{\"part\":\"bowl_base\",\"mat\":\"test_clay\",\"dx\":1,\"dy\":-1,\"ao\":true}],\"outline\":true,\"outline_mat\":\"test_earth\",\"tint_shift\":5}}}"
+}
+
+priv fn pack_art_red() -> kit.Rgba {
+    kit.rgba(200u8, 60u8, 40u8, 255u8)
+}
+
+priv fn pack_art_png(path: str, w: u32, h: u32) needs { std.sys.Fs } fails { kit.ToolError } {
+    kit.write_png(path, kit.Image.filled(w, h, pack_art_red()))?
+}
+
+priv fn pack_art_pack(dir: str, doc: str) needs { std.sys.Fs } fails { kit.ToolError } {
+    kit.write_text_file(kit.path_join(dir, "art.json"), doc)?
+}
+
+priv fn pack_art_assemble(out: str, packs: Vec<str>) -> Result<AssembleSummary, kit.ToolError> needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } {
+    let prism: Option<str> = .Some(PRISM.clone())
+    try assemble_layers(packs, out, prism, true)
+}
+
+test "pack art accepts all material and item forms" {
+    assert pack_art_parse_ok(pack_art_doc())
+    assert pack_art_parse_ok("{\"materials\":{\"m\":{\"oklch\":[0.5,0.1,90.0]}}}")
+    assert pack_art_parse_ok("{\"items\":{\"x\":{\"preset\":\"wok_plate\"}}}")
+    assert !pack_art_parse_ok("{}")
+    assert !pack_art_parse_ok("{\"bogus\":{}}")
+    assert !pack_art_parse_ok("{\"materials\":{\"m\":{\"oklch\":[0.5,0.1,90.0],\"bogus\":1}}}")
+    assert !pack_art_parse_ok("{\"materials\":{\"m\":{\"oklch\":[0.5,0.1,90.0],\"hex\":[\"#72491e\",\"#9d6d28\",\"#c59437\",\"#dfb650\",\"#ebd074\"]}}}")
+    assert !pack_art_parse_ok("{\"materials\":{\"m\":{\"oklch\":[0.5,0.1,90.0]},\"Bad Name\":{\"hex\":[\"#72491e\",\"#9d6d28\",\"#c59437\",\"#dfb650\",\"#ebd074\"]}}}")
+    assert !pack_art_parse_ok("{\"materials\":{\"m\":{\"oklch\":[1.5,0.1,90.0]}}}")
+    assert !pack_art_parse_ok("{\"materials\":{\"m\":{\"oklch\":[0.5,0.5,90.0]}}}")
+    assert !pack_art_parse_ok("{\"materials\":{\"m\":{\"oklch\":[0.5,0.1,400.0]}}}")
+    assert !pack_art_parse_ok("{\"materials\":{\"m\":{\"oklch\":[\"L\",0.1,90.0]}}}")
+    assert !pack_art_parse_ok("{\"materials\":{\"m\":{\"oklch\":[0.5,0.1,90.0],\"finish\":\"lava\"}}}")
+    assert !pack_art_parse_ok("{\"materials\":{\"m\":{\"hex\":[\"#000000\",\"#9d6d28\",\"#c59437\",\"#dfb650\",\"#ebd074\"]}}}")
+    assert !pack_art_parse_ok("{\"materials\":{\"m\":{\"hex\":[\"#FFFFFF\",\"#9d6d28\",\"#c59437\",\"#dfb650\",\"#ebd074\"]}}}")
+    assert !pack_art_parse_ok("{\"materials\":{\"m\":{\"hex\":[\"#12345\",\"#9d6d28\",\"#c59437\",\"#dfb650\",\"#ebd074\"]}}}")
+    assert !pack_art_parse_ok("{\"materials\":{\"m\":{\"master\":\"nope\",\"stops\":[0,1,2,3,4]}}}")
+    assert !pack_art_parse_ok("{\"materials\":{\"m\":{\"master\":\"brick_clay\",\"stops\":[0,1,2,3,9]}}}")
+    assert !pack_art_parse_ok("{\"materials\":{\"m\":{\"master\":\"brick_clay\",\"stops\":[0,1,2,3]}}}")
+    assert !pack_art_parse_ok("{\"items\":{\"x\":{\"mats\":[\"a\"]}}}")
+    assert !pack_art_parse_ok("{\"items\":{\"x\":{\"preset\":\"ok\",\"bogus\":1}}}")
+    assert !pack_art_parse_ok("{\"items\":{\"x\":{\"preset\":\"HasCaps\"}}}")
+    assert !pack_art_parse_ok("{\"items\":{\"x\":{\"layers\":[{\"mat\":\"m\"}]}}}")
+    assert !pack_art_parse_ok("{\"items\":{\"x\":{\"layers\":[{\"part\":\"p\",\"mat\":\"m\",\"dx\":9}]}}}")
+    assert !pack_art_parse_ok("{\"items\":{\"x\":{\"layers\":[{\"part\":\"p\",\"mat\":\"m\",\"ao\":\"yes\"}]}}}")
+    assert !pack_art_parse_ok("{\"items\":{\"x\":{\"preset\":\"p\",\"tint_shift\":31}}}")
+    assert !pack_art_parse_ok("{\"items\":{\"x\":{\"preset\":\"p\",\"outline\":\"yes\"}}}")
+}
+
+test "pack art assembles and publishes overrides" {
+    provide { std.sys.Host } {
+    let out: str = kit.make_temp_dir("/tmp", "test-art-")?
+    let staged: Result<(), kit.ToolError> = try pack_test_synth_pack(out)
+    assert staged.is_ok()
+    let packdir: str = kit.make_temp_dir("/tmp", "test-art-pack-")?
+    pack_art_pack(packdir, pack_art_doc())?
+    let odir: str = kit.path_join(packdir, "art/overrides")
+    kit.ensure_dir(odir)?
+    pack_art_png(kit.path_join(odir, "my_dish.png"), 16u32, 16u32)?
+    let done: Result<AssembleSummary, kit.ToolError> = pack_art_assemble(out, [packdir.clone()])
+    assert done.is_ok()
+    let doc: std.json.Value = kit.parse_json_file(kit.path_join(out, "techarium-art.json"))?
+    match kit.json_obj_get(doc, "materials") {
+        .Some(m) => {
+            assert kit.json_obj_has(m, "test_earth")
+            assert kit.json_obj_has(m, "test_gold")
+            assert kit.json_obj_has(m, "test_clay")
+        },
+        .None => assert false
+    }
+    match kit.json_obj_get(doc, "items") {
+        .Some(items) => {
+            assert kit.json_obj_has(items, "my_meal")
+            assert kit.json_obj_has(items, "my_dish")
+        },
+        .None => assert false
+    }
+    let back: kit.Image = kit.read_png(kit.path_join(out, "techarium-art-overrides/my_dish.png"))?
+    assert back.width == 16u32 && back.height == 16u32
+    assert kit.count_pure_bw_opaque(back) == 0u64
+    kit.remove_tree_if_exists(out)?
+    kit.remove_tree_if_exists(packdir)?
+    let bare: str = kit.make_temp_dir("/tmp", "test-art-")?
+    let staged_bare: Result<(), kit.ToolError> = try pack_test_synth_pack(bare)
+    assert staged_bare.is_ok()
+    let done_bare: Result<AssembleSummary, kit.ToolError> = pack_art_assemble(bare, Vec.new<str>())
+    assert done_bare.is_ok()
+    assert !kit.is_file(kit.path_join(bare, "techarium-art.json"))
+    assert !kit.is_dir(kit.path_join(bare, "techarium-art-overrides"))
+    kit.remove_tree_if_exists(bare)?
+    }
+}
+
+test "pack art rejects bad override pngs" {
+    provide { std.sys.Host } {
+    let out: str = kit.make_temp_dir("/tmp", "test-art-")?
+    let staged: Result<(), kit.ToolError> = try pack_test_synth_pack(out)
+    assert staged.is_ok()
+    let packdir: str = kit.make_temp_dir("/tmp", "test-art-pack-")?
+    pack_art_pack(packdir, "{\"items\":{\"my_dish\":{\"preset\":\"wok_plate\"}}}")?
+    let odir: str = kit.path_join(packdir, "art/overrides")
+    kit.ensure_dir(odir)?
+    pack_art_png(kit.path_join(odir, "my_dish.png"), 8u32, 8u32)?
+    let small: Result<AssembleSummary, kit.ToolError> = pack_art_assemble(out, [packdir.clone()])
+    assert small.is_err()
+    let img: kit.Image = kit.Image.filled(16u32, 16u32, pack_art_red())
+    img.set(3u32, 5u32, kit.rgba(0u8, 0u8, 0u8, 255u8))
+    kit.write_png(kit.path_join(odir, "my_dish.png"), img)?
+    let inky: Result<AssembleSummary, kit.ToolError> = pack_art_assemble(out, [packdir.clone()])
+    assert inky.is_err()
+    kit.write_text_file(kit.path_join(odir, "notes.txt"), "not art\n")?
+    let noted: Result<AssembleSummary, kit.ToolError> = pack_art_assemble(out, [packdir.clone()])
+    assert noted.is_err()
+    kit.remove_tree_if_exists(out)?
+    kit.remove_tree_if_exists(packdir)?
+    }
+}
+
+test "pack art detects cross-layer conflicts" {
+    provide { std.sys.Host } {
+    let out: str = kit.make_temp_dir("/tmp", "test-art-")?
+    let staged: Result<(), kit.ToolError> = try pack_test_synth_pack(out)
+    assert staged.is_ok()
+    let first: str = kit.make_temp_dir("/tmp", "test-art-a-")?
+    let second: str = kit.make_temp_dir("/tmp", "test-art-b-")?
+    pack_art_pack(first, "{\"materials\":{\"same_mat\":{\"oklch\":[0.5,0.1,90.0]}}}")?
+    pack_art_pack(second, "{\"materials\":{\"same_mat\":{\"oklch\":[0.6,0.1,90.0]}}}")?
+    let clash_mat: Result<AssembleSummary, kit.ToolError> = pack_art_assemble(out, [first.clone(), second.clone()])
+    assert clash_mat.is_err()
+    pack_art_pack(first, "{\"items\":{\"same_item\":{\"preset\":\"a\"}}}")?
+    pack_art_pack(second, "{\"items\":{\"same_item\":{\"preset\":\"b\"}}}")?
+    let clash_item: Result<AssembleSummary, kit.ToolError> = pack_art_assemble(out, [first.clone(), second.clone()])
+    assert clash_item.is_err()
+    pack_art_pack(first, "{\"items\":{\"item_a\":{\"preset\":\"a\"}}}")?
+    pack_art_pack(second, "{\"items\":{\"item_b\":{\"preset\":\"b\"}}}")?
+    let odir_a: str = kit.path_join(first, "art/overrides")
+    let odir_b: str = kit.path_join(second, "art/overrides")
+    kit.ensure_dir(odir_a)?
+    kit.ensure_dir(odir_b)?
+    pack_art_png(kit.path_join(odir_a, "dup.png"), 16u32, 16u32)?
+    pack_art_png(kit.path_join(odir_b, "dup.png"), 16u32, 16u32)?
+    let clash_png: Result<AssembleSummary, kit.ToolError> = pack_art_assemble(out, [first.clone(), second.clone()])
+    assert clash_png.is_err()
+    kit.remove_file_if_exists(kit.path_join(odir_b, "dup.png"))?
+    pack_art_png(kit.path_join(odir_b, "other.png"), 16u32, 16u32)?
+    let merged: Result<AssembleSummary, kit.ToolError> = pack_art_assemble(out, [first.clone(), second.clone()])
+    assert merged.is_ok()
+    let doc: std.json.Value = kit.parse_json_file(kit.path_join(out, "techarium-art.json"))?
+    match kit.json_obj_get(doc, "items") {
+        .Some(items) => {
+            assert kit.json_obj_has(items, "item_a")
+            assert kit.json_obj_has(items, "item_b")
+        },
+        .None => assert false
+    }
+    assert kit.is_file(kit.path_join(out, "techarium-art-overrides/dup.png"))
+    assert kit.is_file(kit.path_join(out, "techarium-art-overrides/other.png"))
+    kit.remove_tree_if_exists(out)?
+    kit.remove_tree_if_exists(first)?
+    kit.remove_tree_if_exists(second)?
+    }
+}
+
+priv fn pack_art_crop_full() -> str {
+    "{\"crops\":{\"test_vine\":{\"greens\":\"leaf_green\",\"crop\":\"test_crop\",\"bloom\":\"test_bloom\",\"shape\":\"heart\",\"bough_green\":\"bark_green\",\"blossom\":[\"mat_a\",0,\"mat_b\",2,\"mat_c\",4],\"fruit_stamp\":\"apple_stamp\",\"bed_stages\":\"bed_tex\",\"wet_habit\":\"field\",\"cross_crop\":true,\"curtain_leaves\":\"leaf_green\",\"curtain_fruit_tex\":\"kiwi_fruit\"}}}"
+}
+
+priv fn pack_art_block_full() -> str {
+    "{\"blocks\":{\"test_bench\":{\"tile\":\"bench_top\",\"particle\":\"bench_bit\",\"foliage\":true,\"tiles\":[\"bench_side\",\"bench_top\"],\"details\":{\"front\":\"bench_front\"},\"parts\":[{\"op\":\"box\",\"from\":[0,0,0],\"to\":[16,16,16],\"mat\":\"bench_top\"},{\"op\":\"box\",\"from\":[0,0,0],\"to\":[16,16,16],\"swatch\":[\"bench_top\",0,0,16,16],\"tall\":true,\"rot\":[\"y\",22.5,8,8,8],\"west\":\"hide\",\"east\":\"bench_side\",\"down\":[\"bench_top\",0,0,8,8],\"up\":\"hide\",\"north\":\"hide\",\"south\":\"hide\"},{\"op\":\"rim\",\"mat\":\"bench_top\",\"from\":[0,0,0],\"to\":[16,4,16],\"wall\":1.0},{\"op\":\"feet\",\"mat\":\"bench_top\",\"from\":[0,0,0],\"to\":[16,4,16],\"size\":2.0},{\"op\":\"faceplate\",\"mat\":\"bench_top\",\"from\":[0,0,0],\"to\":[16,16,0.5],\"both\":true},{\"op\":\"spout\",\"pos\":[8,8,8]},{\"op\":\"panel\",\"tex\":\"bench_top\",\"from\":[0,0,0],\"to\":[0,16,16]},{\"op\":\"panel\",\"tex\":[\"bench_top\",0,0,16,16],\"from\":[0,0,0],\"to\":[0,16,16],\"tall\":true,\"turn\":[\"y\",45]},{\"op\":\"cross\",\"tex\":\"bench_top\",\"pos\":[8,0,8],\"w\":8.0,\"h\":8.0},{\"op\":\"cross\",\"tex\":[\"bench_top\",0,0,16,16],\"pos\":[8,0,8],\"w\":8.0,\"h\":8.0,\"tall\":true}]}}}"
+}
+
+test "pack art accepts valid crops and blocks" {
+    assert pack_art_parse_ok("{\"crops\":{\"slim_bean\":{\"greens\":\"g\",\"crop\":\"c\",\"bloom\":\"b\",\"shape\":\"oval\"}}}")
+    assert pack_art_parse_ok(pack_art_crop_full())
+    assert pack_art_parse_ok("{\"blocks\":{\"test_crate\":{\"tile\":\"crate_top\",\"parts\":[{\"op\":\"box\",\"from\":[0,0,0],\"to\":[16,16,16],\"mat\":\"crate_top\"}]}}}")
+    assert pack_art_parse_ok(pack_art_block_full())
+    assert !pack_art_parse_ok("{\"crops\":{},\"bogus\":{}}")
+    assert !pack_art_parse_ok("{\"blocks\":{\"BadName\":{\"tile\":\"t\",\"parts\":[{\"op\":\"box\",\"from\":[0,0,0],\"to\":[16,16,16],\"mat\":\"t\"}]}}}")
+}
+
+test "pack art rejects bad crops" {
+    assert !pack_art_parse_ok(pack_art_crop_full().replace("\"heart\"", "\"square\""))
+    assert !pack_art_parse_ok(pack_art_crop_full().replace("\"cross_crop\":true", "\"cross_crop\":true,\"bogus\":1"))
+    assert !pack_art_parse_ok(pack_art_crop_full().replace("[\"mat_a\",0,\"mat_b\",2,\"mat_c\",4]", "[\"mat_a\",5,\"mat_b\",2,\"mat_c\",4]"))
+    assert !pack_art_parse_ok(pack_art_crop_full().replace("[\"mat_a\",0,\"mat_b\",2,\"mat_c\",4]", "[\"mat_a\",\"x\",\"mat_b\",2,\"mat_c\",4]"))
+    assert !pack_art_parse_ok(pack_art_crop_full().replace("\"wet_habit\":\"field\"", "\"wet_habit\":\"canopy\""))
+    assert !pack_art_parse_ok(pack_art_crop_full().replace("\"cross_crop\":true", "\"cross_crop\":\"yes\""))
+    assert !pack_art_parse_ok("{\"crops\":{\"x\":{\"crop\":\"c\",\"bloom\":\"b\",\"shape\":\"heart\"}}}")
+}
+
+test "pack art rejects bad blocks" {
+    assert !pack_art_parse_ok(pack_art_block_full().replace("\"op\":\"box\"", "\"op\":\"beam\""))
+    assert !pack_art_parse_ok("{\"blocks\":{\"b\":{\"tile\":\"t\",\"parts\":[{\"op\":\"box\",\"from\":[0,0,0],\"to\":[16,16,16]}]}}}")
+    assert !pack_art_parse_ok("{\"blocks\":{\"b\":{\"tile\":\"t\",\"parts\":[{\"op\":\"box\",\"from\":[0,0,0],\"to\":[16,16,16],\"mat\":\"t\",\"swatch\":[\"t\",0,0,16,16]}]}}}")
+    assert !pack_art_parse_ok(pack_art_block_full().replace("\"wall\":1.0", "\"wall\":0.01"))
+    assert !pack_art_parse_ok(pack_art_block_full().replace("\"w\":8.0", "\"w\":0.1"))
+    assert !pack_art_parse_ok(pack_art_block_full().replace("\"to\":[16,16,16]", "\"to\":[64,16,16]"))
+    assert !pack_art_parse_ok(pack_art_block_full().replace("\"turn\":[\"y\",45]", "\"turn\":[\"w\",45]"))
+    assert !pack_art_parse_ok("{\"blocks\":{\"b\":{\"tile\":\"t\",\"parts\":[]}}}")
+    // Tight geometry bounds matching farm_art invariants (H2)
+    assert !pack_art_parse_ok("{\"blocks\":{\"b\":{\"tile\":\"t\",\"parts\":[{\"op\":\"box\",\"from\":[0,-2,0],\"to\":[16,16,16],\"mat\":\"t\"}]}}}")
+    assert !pack_art_parse_ok("{\"blocks\":{\"b\":{\"tile\":\"t\",\"parts\":[{\"op\":\"box\",\"from\":[0,-2,0],\"to\":[16,16,16],\"mat\":\"t\",\"tall\":true}]}}}")
+    assert !pack_art_parse_ok("{\"blocks\":{\"b\":{\"tile\":\"t\",\"parts\":[{\"op\":\"spout\",\"pos\":[0,0,0]}]}}}")
+    assert !pack_art_parse_ok("{\"blocks\":{\"b\":{\"tile\":\"t\",\"parts\":[{\"op\":\"panel\",\"tex\":\"t\",\"from\":[0,0,0],\"to\":[16,16,16]}]}}}")
+    assert !pack_art_parse_ok("{\"blocks\":{\"b\":{\"tile\":\"t\",\"parts\":[{\"op\":\"cross\",\"tex\":\"t\",\"pos\":[2,0,8],\"w\":8.0,\"h\":8.0}]}}}")
+}
+
+test "pack art assembles crops blocks and block overrides" {
+    provide { std.sys.Host } {
+    let out: str = kit.make_temp_dir("/tmp", "test-art-")?
+    let staged: Result<(), kit.ToolError> = try pack_test_synth_pack(out)
+    assert staged.is_ok()
+    let packdir: str = kit.make_temp_dir("/tmp", "test-art-pack-")?
+    pack_art_pack(packdir, "{\"crops\":{\"test_vine\":{\"greens\":\"leaf_green\",\"crop\":\"test_crop\",\"bloom\":\"test_bloom\",\"shape\":\"heart\"}},\"blocks\":{\"test_crate\":{\"tile\":\"crate_top\",\"parts\":[{\"op\":\"box\",\"from\":[0,0,0],\"to\":[16,16,16],\"mat\":\"crate_top\"}]}}}")?
+    let bdir: str = kit.path_join(packdir, "art/block_overrides")
+    kit.ensure_dir(bdir)?
+    pack_art_png(kit.path_join(bdir, "crate_top.png"), 16u32, 16u32)?
+    let done: Result<AssembleSummary, kit.ToolError> = pack_art_assemble(out, [packdir.clone()])
+    assert done.is_ok()
+    let doc: std.json.Value = kit.parse_json_file(kit.path_join(out, "techarium-art.json"))?
+    match kit.json_obj_get(doc, "crops") {
+        .Some(crops) => assert kit.json_obj_has(crops, "test_vine"),
+        .None => assert false
+    }
+    match kit.json_obj_get(doc, "blocks") {
+        .Some(blocks) => assert kit.json_obj_has(blocks, "test_crate"),
+        .None => assert false
+    }
+    let back: kit.Image = kit.read_png(kit.path_join(out, "techarium-block-overrides/crate_top.png"))?
+    assert back.width == 16u32 && back.height == 16u32
+    assert kit.count_pure_bw_opaque(back) == 0u64
+    assert !kit.is_dir(kit.path_join(out, "techarium-art-overrides"))
+    // Re-assembling without art into the same out dir clears stale art outputs (M1)
+    let clear: Result<AssembleSummary, kit.ToolError> = pack_art_assemble(out, Vec.new<str>())
+    assert clear.is_ok()
+    assert !kit.path_exists(kit.path_join(out, "techarium-art.json"))
+    assert !kit.path_exists(kit.path_join(out, "techarium-block-overrides"))
+    kit.remove_tree_if_exists(out)?
+    kit.remove_tree_if_exists(packdir)?
+    }
+}
+
+test "pack art crops blocks and block overrides overwrite across layers" {
+    provide { std.sys.Host } {
+    let out: str = kit.make_temp_dir("/tmp", "test-art-")?
+    let staged: Result<(), kit.ToolError> = try pack_test_synth_pack(out)
+    assert staged.is_ok()
+    let first: str = kit.make_temp_dir("/tmp", "test-art-a-")?
+    let second: str = kit.make_temp_dir("/tmp", "test-art-b-")?
+    pack_art_pack(first, "{\"crops\":{\"same_vine\":{\"greens\":\"g1\",\"crop\":\"c1\",\"bloom\":\"b1\",\"shape\":\"heart\"}},\"blocks\":{\"same_bench\":{\"tile\":\"tile_a\",\"parts\":[{\"op\":\"box\",\"from\":[0,0,0],\"to\":[16,16,16],\"mat\":\"tile_a\"}]}}}")?
+    pack_art_pack(second, "{\"crops\":{\"same_vine\":{\"greens\":\"g2\",\"crop\":\"c2\",\"bloom\":\"b2\",\"shape\":\"round\"}},\"blocks\":{\"same_bench\":{\"tile\":\"tile_b\",\"parts\":[{\"op\":\"box\",\"from\":[0,0,0],\"to\":[16,16,16],\"mat\":\"tile_b\"}]}}}")?
+    let bdir_a: str = kit.path_join(first, "art/block_overrides")
+    let bdir_b: str = kit.path_join(second, "art/block_overrides")
+    kit.ensure_dir(bdir_a)?
+    kit.ensure_dir(bdir_b)?
+    pack_art_png(kit.path_join(bdir_a, "dup_block.png"), 16u32, 16u32)?
+    pack_art_png(kit.path_join(bdir_b, "dup_block.png"), 16u32, 16u32)?
+    pack_art_png(kit.path_join(bdir_b, "other_block.png"), 16u32, 16u32)?
+    let merged: Result<AssembleSummary, kit.ToolError> = pack_art_assemble(out, [first.clone(), second.clone()])
+    assert merged.is_ok()
+    let doc: std.json.Value = kit.parse_json_file(kit.path_join(out, "techarium-art.json"))?
+    match kit.json_obj_get(doc, "crops") {
+        .Some(crops) => {
+            let row: std.json.Value = pack_req(crops, "same_vine")?
+            let shape: std.json.Value = pack_req(row, "shape")?
+            assert std.json.Value.encode(shape) == "\"round\""
+        },
+        .None => assert false
+    }
+    match kit.json_obj_get(doc, "blocks") {
+        .Some(blocks) => {
+            let row: std.json.Value = pack_req(blocks, "same_bench")?
+            let tile: std.json.Value = pack_req(row, "tile")?
+            assert std.json.Value.encode(tile) == "\"tile_b\""
+        },
+        .None => assert false
+    }
+    assert kit.is_file(kit.path_join(out, "techarium-block-overrides/dup_block.png"))
+    assert kit.is_file(kit.path_join(out, "techarium-block-overrides/other_block.png"))
+    kit.remove_tree_if_exists(out)?
+    kit.remove_tree_if_exists(first)?
+    kit.remove_tree_if_exists(second)?
+    }
+}
+
+test "pack art rejects bad block override pngs" {
+    provide { std.sys.Host } {
+    let out: str = kit.make_temp_dir("/tmp", "test-art-")?
+    let staged: Result<(), kit.ToolError> = try pack_test_synth_pack(out)
+    assert staged.is_ok()
+    let packdir: str = kit.make_temp_dir("/tmp", "test-art-pack-")?
+    pack_art_pack(packdir, "{\"blocks\":{\"test_crate\":{\"tile\":\"crate_top\",\"parts\":[{\"op\":\"box\",\"from\":[0,0,0],\"to\":[16,16,16],\"mat\":\"crate_top\"}]}}}")?
+    let bdir: str = kit.path_join(packdir, "art/block_overrides")
+    kit.ensure_dir(bdir)?
+    pack_art_png(kit.path_join(bdir, "crate_top.png"), 8u32, 8u32)?
+    let small: Result<AssembleSummary, kit.ToolError> = pack_art_assemble(out, [packdir.clone()])
+    assert small.is_err()
+    let img: kit.Image = kit.Image.filled(16u32, 16u32, pack_art_red())
+    img.set(3u32, 5u32, kit.rgba(255u8, 255u8, 255u8, 255u8))
+    kit.write_png(kit.path_join(bdir, "crate_top.png"), img)?
+    let inky: Result<AssembleSummary, kit.ToolError> = pack_art_assemble(out, [packdir.clone()])
+    assert inky.is_err()
+    kit.write_text_file(kit.path_join(bdir, "notes.txt"), "not art\n")?
+    let noted: Result<AssembleSummary, kit.ToolError> = pack_art_assemble(out, [packdir.clone()])
+    assert noted.is_err()
+    kit.remove_tree_if_exists(out)?
+    kit.remove_tree_if_exists(packdir)?
+    }
+}

@@ -1,0 +1,8 @@
+namespace addon
+
+pub fn register(mut catalog: farm.CropCatalog) -> Result<(), str> {
+    let _ = farm.register_crop(
+        mut catalog, "garden:plum", "tree", "techarium:plum_sapling", "techarium:plum"
+    )?
+    .Ok(())
+}

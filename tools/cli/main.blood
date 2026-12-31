@@ -1,0 +1,251 @@
+namespace cli
+
+// Unified native Blood CLI for all Techarium build, art, catalog, release,
+// verification, showcase, and live Minecraft proof operations.
+
+priv fn default_root() -> str needs { std.sys.Env } {
+    match std.sys.Env.var("ROOT") {
+        .Some(v) => if v.len() > 0u64 { move v } else { "." },
+        .None => "."
+    }
+}
+
+priv fn next_arg(args: Vec<str>, idx: u64, flag: str) -> str fails { kit.ToolError } {
+    if idx + 1u64 >= args.len() {
+        fail kit.tool_err("missing value for $flag")
+    }
+    args[idx + 1u64].clone()
+}
+
+priv fn print_usage() needs { std.sys.Stdio } {
+    kit.eprint_line("Usage: techarium-tools <subcommand> [options]")
+    kit.eprint_line("  assemble       --out <dir> [--pack <dir>]... [--prism <dir>] [--quiet]")
+    kit.eprint_line("  farm-art       --out <dir> [--quiet]")
+    kit.eprint_line("  items          --out <dir> [--source <dir>] [--quiet]")
+    kit.eprint_line("  farmer-art     --out <dir> [--quiet]")
+    kit.eprint_line("  ui-art         --out <dir> [--quiet]")
+    kit.eprint_line("  registry       --out <dir> [--root <dir>] [--quiet]")
+    kit.eprint_line("  check-docs     [--root <dir>] [--require-no-py]")
+    kit.eprint_line("  check-assets   [--assets <dir>] [--strict]")
+    kit.eprint_line("  distribute     [--root <dir>] [--out <dir>] [--native] [--layers] [--pack <dir>] [--name <name>] [--build <dir>]")
+    kit.eprint_line("  bundle         [--root <dir>] [--out <zip>] [--no-proof]")
+    kit.eprint_line("  proof-run      [--root <dir>] [--out <dir>] [--sdk <dir>] [--clot <path>] [--keep-raw]")
+    kit.eprint_line("  proof-album    [--root <dir>] [proof_dir]")
+    kit.eprint_line("  showcase       [--root <dir>] [--out <dir>] [--quiet]")
+    kit.eprint_line("  mc-classpath   <prism_dir>")
+    kit.eprint_line("  parity-check   <golden_dir> <candidate_dir>")
+}
+
+priv fn cmd_assemble(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } fails { kit.ToolError } {
+    let out_dir: str = ""
+    let packs: Vec<str> = Vec.new<str>()
+    let prism: Option<str> = .None
+    let quiet: bool = false
+    let i: u64 = 1u64
+    while i < args.len() {
+        let a: str = args[i].clone()
+        if a == "--out" {
+            out_dir = next_arg(args, i, a)?
+            i += 2u64
+        } else if a == "--pack" {
+            packs.push(next_arg(args, i, a)?)
+            i += 2u64
+        } else if a == "--prism" {
+            prism = .Some(next_arg(args, i, a)?)
+            i += 2u64
+        } else if a == "--quiet" || a == "-q" {
+            quiet = true
+            i += 1u64
+        } else {
+            fail kit.tool_err("unknown assemble argument: $a")
+        }
+    }
+    if out_dir.len() == 0u64 {
+        fail kit.tool_err("assemble requires --out <dir>")
+    }
+    let _ = pack.assemble_layers(packs, out_dir, prism, quiet)?
+    0u8
+}
+
+priv fn parse_out_quiet(args: Vec<str>, cmd: str) -> (str, bool) fails { kit.ToolError } {
+    let out_dir: str = ""
+    let quiet: bool = false
+    let i: u64 = 1u64
+    while i < args.len() {
+        let a: str = args[i].clone()
+        if a == "--out" {
+            out_dir = next_arg(args, i, a)?
+            i += 2u64
+        } else if a == "--quiet" || a == "-q" {
+            quiet = true
+            i += 1u64
+        } else {
+            fail kit.tool_err("unknown $cmd argument: $a")
+        }
+    }
+    if out_dir.len() == 0u64 {
+        fail kit.tool_err("$cmd requires --out <dir>")
+    }
+    (move out_dir, quiet)
+}
+
+priv fn cmd_farm_art(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { kit.ToolError } {
+    let parsed = parse_out_quiet(args, "farm-art")?
+    farm_art.build(parsed.0, parsed.1)?
+    0u8
+}
+
+priv fn cmd_items(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Env } fails { kit.ToolError } {
+    let out_dir: str = ""
+    let source_dir: str = ""
+    let quiet: bool = false
+    let i: u64 = 1u64
+    while i < args.len() {
+        let a: str = args[i].clone()
+        if a == "--out" {
+            out_dir = next_arg(args, i, a)?
+            i += 2u64
+        } else if a == "--source" {
+            source_dir = next_arg(args, i, a)?
+            i += 2u64
+        } else if a == "--quiet" || a == "-q" {
+            quiet = true
+            i += 1u64
+        } else {
+            fail kit.tool_err("unknown items argument: $a")
+        }
+    }
+    if out_dir.len() == 0u64 {
+        fail kit.tool_err("items requires --out <dir>")
+    }
+    if source_dir.len() == 0u64 {
+        let mod_dir: str = kit.path_join(default_root(), "mod")
+        if kit.path_exists(kit.path_join(mod_dir, "assets/techarium/catalog/crops.json")) {
+            source_dir = mod_dir
+        } else {
+            source_dir = out_dir.clone()
+        }
+    }
+    items.build_with_source(source_dir, out_dir, quiet)?
+    0u8
+}
+
+priv fn cmd_farmer_art(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { kit.ToolError } {
+    let parsed = parse_out_quiet(args, "farmer-art")?
+    farmer_art.build(parsed.0, parsed.1)?
+    0u8
+}
+
+priv fn cmd_ui_art(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { kit.ToolError } {
+    let parsed = parse_out_quiet(args, "ui-art")?
+    ui_art.build(parsed.0, parsed.1)?
+    0u8
+}
+
+priv fn cmd_registry(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { kit.ToolError } {
+    let out_dir: str = ""
+    let root_dir: str = default_root()
+    let quiet: bool = false
+    let i: u64 = 1u64
+    while i < args.len() {
+        let a: str = args[i].clone()
+        if a == "--out" {
+            out_dir = next_arg(args, i, a)?
+            i += 2u64
+        } else if a == "--root" {
+            root_dir = next_arg(args, i, a)?
+            i += 2u64
+        } else if a == "--quiet" || a == "-q" {
+            quiet = true
+            i += 1u64
+        } else {
+            fail kit.tool_err("unknown registry argument: $a")
+        }
+    }
+    if out_dir.len() == 0u64 {
+        fail kit.tool_err("registry requires --out <dir>")
+    }
+    registry.build(root_dir, out_dir, quiet)?
+    0u8
+}
+
+priv fn cmd_bundle(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { kit.ToolError } {
+    let root_dir: str = default_root()
+    let out_zip: str = ""
+    let include_proof: bool = true
+    let i: u64 = 1u64
+    while i < args.len() {
+        let a: str = args[i].clone()
+        if a == "--root" {
+            root_dir = next_arg(args, i, a)?
+            i += 2u64
+        } else if a == "--out" {
+            out_zip = next_arg(args, i, a)?
+            i += 2u64
+        } else if a == "--no-proof" {
+            include_proof = false
+            i += 1u64
+        } else {
+            fail kit.tool_err("unknown bundle argument: $a")
+        }
+    }
+    if out_zip.len() == 0u64 {
+        out_zip = kit.path_join(root_dir, "dist/techarium-source.zip")
+    }
+    release.bundle(root_dir, out_zip, include_proof)?
+    0u8
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Stdio } {
+    let args: Vec<str> = std.os.args()
+    if args.len() == 0u64 {
+        print_usage()
+        return 2u8
+    }
+    let cmd: str = args[0].clone()
+    let res: Result<u8, kit.ToolError> = try {
+        if cmd == "assemble" {
+            cmd_assemble(args)?
+        } else if cmd == "farm-art" {
+            cmd_farm_art(args)?
+        } else if cmd == "items" {
+            cmd_items(args)?
+        } else if cmd == "farmer-art" {
+            cmd_farmer_art(args)?
+        } else if cmd == "ui-art" {
+            cmd_ui_art(args)?
+        } else if cmd == "registry" {
+            cmd_registry(args)?
+        } else if cmd == "check-docs" {
+            cmd_check_docs(args)?
+        } else if cmd == "check-assets" {
+            cmd_check_assets(args)?
+        } else if cmd == "distribute" {
+            cmd_distribute(args)?
+        } else if cmd == "bundle" {
+            cmd_bundle(args)?
+        } else if cmd == "proof-run" {
+            cmd_proof_run(args)?
+        } else if cmd == "proof-album" {
+            cmd_proof_album(args)?
+        } else if cmd == "showcase" {
+            cmd_showcase(args)?
+        } else if cmd == "mc-classpath" {
+            cmd_mc_classpath(args)?
+        } else if cmd == "parity-check" {
+            cmd_parity_check(args)?
+        } else if cmd == "--help" || cmd == "-h" || cmd == "help" {
+            print_usage()
+            0u8
+        } else {
+            fail kit.tool_err("unknown command: $cmd")
+        }
+    }
+    match res {
+        .Ok { value } => value,
+        .Err { error } => {
+            kit.eprint_line("techarium-tools: ${error.message}")
+            1u8
+        }
+    }
+}

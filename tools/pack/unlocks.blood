@@ -1,0 +1,214 @@
+namespace pack
+
+// Survival unlock bridge: the Prism 26.4.1 client scan plus the foreign
+// registration check. All crafting tables, disabled hardware, vessel,
+// pond, compost, restricted stock, reachability and route logic live in
+// tools/catalog and are called directly.
+
+priv fn unlock_vanilla(prism_dir: str) -> Set<str> needs { std.sys.Fs } fails { kit.ToolError } {
+    let jar: str = kit.path_join(prism_dir, "libraries/com/mojang/minecraft/26.4.1/minecraft-26.4.1-client.jar")
+    let names: Vec<str> = try {
+        kit.list_zip_names_file(jar)?
+    } catch {
+        e => {
+            let detail: str = e.message.clone()
+            fail kit.tool_err("Cannot index $jar. Set MARROW_PRISM_DIR to a 26.4.1 installation: $detail")
+        }
+    }
+    let keys: Set<str> = Set.new<str>()
+    for name in names {
+        unlock_vanilla_key(name, mut keys)
+    }
+    keys
+}
+
+priv fn unlock_vanilla_key(name: str, mut keys: Set<str>) {
+    if !std.text.ends_with(name, ".json") {
+        return
+    }
+    if std.text.starts_with(name, "assets/minecraft/items/") {
+        let inner: str = kit.slice_str(name, "assets/minecraft/items/".len(), name.len() - 5u64)
+        let _ = keys.insert("minecraft:$inner")
+    } else if std.text.starts_with(name, "data/minecraft/tags/item/") {
+        let inner: str = kit.slice_str(name, "data/minecraft/tags/item/".len(), name.len() - 5u64)
+        let _ = keys.insert("#minecraft:$inner")
+    }
+}
+
+priv fn unlock_require(known: Set<str>, item: str, where: str) fails { kit.ToolError } {
+    if !known.contains(item) {
+        fail kit.tool_err("$where names unknown item $item")
+    }
+}
+
+priv fn unlock_choice_list(choices: Vec<str>) -> str {
+    let out: str = "["
+    for choice in choices {
+        if out.len() > 1u64 {
+            out.push(", ")
+        }
+        out.push("'")
+        out.push(choice)
+        out.push("'")
+    }
+    out.push("]")
+    out
+}
+
+priv fn unlock_attainable(item: str, available: Set<str>) -> bool {
+    if std.text.starts_with(item, "minecraft:") || std.text.starts_with(item, "#minecraft:") {
+        return true
+    }
+    available.contains(item)
+}
+
+priv fn unlock_check(crops: Vec<std.json.Value>, recipes: Vec<std.json.Value>, rules: std.json.Value, external: Set<str>, items: Set<str>, base_crops: Vec<std.json.Value>, base_recipes: Vec<std.json.Value>, prism_dir: str) -> Set<str> needs { std.sys.Fs } fails { kit.ToolError } {
+    let typed_crops: Vec<catalog.CropDef> = catalog.crops_from_json(crops)
+    let typed_kitchen: Vec<catalog.KitchenDef> = catalog.kitchen_from_list(recipes)
+    unlock_need_crop(typed_crops)?
+    let routes: catalog.SurvivalRoutes = catalog.survival_routes(typed_crops, typed_kitchen, external, rules, catalog.crops_from_json(base_crops), catalog.kitchen_from_list(base_recipes))?
+    let known: Set<str> = unlock_known_keys(routes, typed_crops, typed_kitchen, items, prism_dir)?
+    for e in external.items_view() {
+        unlock_require(known, e, "pack.json external_inputs")?
+    }
+    unlock_check_crafts(routes.table, known)?
+    unlock_check_crops(typed_crops, routes.available, known)?
+    unlock_check_recipes(typed_kitchen, routes, known)?
+    unlock_check_charge(rules, routes.available, known)?
+    routes.available
+}
+
+priv fn unlock_need_crop(crops: Vec<catalog.CropDef>) fails { kit.ToolError } {
+    let enabled: u64 = 0u64
+    for c in crops {
+        if c.enabled {
+            enabled += 1u64
+        }
+    }
+    if enabled == 0u64 {
+        fail kit.tool_err("Enable at least one crop")
+    }
+}
+
+priv fn unlock_known_keys(routes: catalog.SurvivalRoutes, crops: Vec<catalog.CropDef>, kitchen: Vec<catalog.KitchenDef>, items: Set<str>, prism_dir: str) -> Set<str> needs { std.sys.Fs } fails { kit.ToolError } {
+    let generated: Set<str> = Set.new<str>()
+    for name in catalog.craft_builtin_names() {
+        generated.insert(name.clone())
+    }
+    for e in routes.table.entries() {
+        generated.insert(catalog.craft_result_id(e.1))
+    }
+    for item in catalog.station_products(kitchen).items_view() {
+        generated.insert(item.clone())
+    }
+    for c in crops {
+        generated.insert(c.planting_item.clone())
+        generated.insert(c.produce.clone())
+    }
+    let known: Set<str> = unlock_vanilla(prism_dir)?
+    for id in generated.items_view() {
+        if id.starts_with("techarium:") {
+            known.insert(id.clone())
+        }
+    }
+    for decl in items.items_view() {
+        if decl.starts_with("minecraft:") || decl.starts_with("techarium:") {
+            fail kit.tool_err("pack.json items is for foreign registrations, got $decl")
+        }
+        known.insert(decl.clone())
+    }
+    known
+}
+
+priv fn unlock_check_crafts(table: std.OrderedMap<str, catalog.CraftRec>, known: Set<str>) fails { kit.ToolError } {
+    for e in table.entries() {
+        let w: str = "craft ${e.0}"
+        for item in catalog.craft_ingredients(e.1) {
+            unlock_require(known, item, w)?
+        }
+    }
+}
+
+priv fn unlock_check_crops(crops: Vec<catalog.CropDef>, available: Set<str>, known: Set<str>) fails { kit.ToolError } {
+    for c in crops {
+        let seed_where: str = "${c.id}.planting_item"
+        unlock_require(known, c.planting_item, seed_where)?
+        let produce_where: str = "${c.id}.produce"
+        unlock_require(known, c.produce, produce_where)?
+        if c.enabled && !unlock_attainable(c.planting_item, available) {
+            fail kit.tool_err("${c.id}.planting_item cannot unlock ${c.planting_item}. Break the cycle or declare external_inputs")
+        }
+    }
+}
+
+priv fn unlock_check_recipes(kitchen: Vec<catalog.KitchenDef>, routes: catalog.SurvivalRoutes, known: Set<str>) fails { kit.ToolError } {
+    let active_ids: Set<str> = Set.new<str>()
+    for r in routes.active {
+        active_ids.insert(r.id.clone())
+    }
+    for r in kitchen {
+        unlock_check_recipe_out(r, known)?
+        unlock_check_recipe_rows(r, active_ids, routes.available, known)?
+    }
+}
+
+priv fn unlock_check_recipe_out(r: catalog.KitchenDef, known: Set<str>) fails { kit.ToolError } {
+    let out_where: str = "${r.id}.output"
+    unlock_require(known, r.output, out_where)?
+    if r.container != "" {
+        let cw: str = "${r.id}.container"
+        unlock_require(known, r.container, cw)?
+    }
+    for bp in r.byproducts {
+        let bw: str = "${r.id}.byproducts"
+        unlock_require(known, bp.item, bw)?
+    }
+}
+
+priv fn unlock_check_recipe_rows(r: catalog.KitchenDef, active_ids: Set<str>, available: Set<str>, known: Set<str>) fails { kit.ToolError } {
+    let n: u64 = 0u64
+    for row in r.inputs {
+        let here: str = "${r.id}.inputs[$n]"
+        let choices: Vec<str> = [row.item.clone()]
+        for s in row.substitutes {
+            choices.push(s.clone())
+        }
+        for choice in choices {
+            unlock_require(known, choice, here)?
+        }
+        match row.returns {
+            .Some(vessel) => {
+                if vessel != "" {
+                    let rw: str = "$here.returns"
+                    unlock_require(known, vessel, rw)?
+                }
+            },
+            .None => {}
+        }
+        if active_ids.contains(r.id) && !unlock_row_open(choices, available) {
+            let want: str = unlock_choice_list(choices)
+            fail kit.tool_err("$here cannot unlock any of $want. Check cycles and external_inputs")
+        }
+        n += 1u64
+    }
+}
+
+priv fn unlock_row_open(choices: Vec<str>, available: Set<str>) -> bool {
+    for choice in choices {
+        if unlock_attainable(choice, available) {
+            return true
+        }
+    }
+    false
+}
+
+priv fn unlock_check_charge(rules: std.json.Value, available: Set<str>, known: Set<str>) fails { kit.ToolError } {
+    let charge: str = kit.json_opt_str(rules, "charge_item")
+    if charge == "" {
+        return
+    }
+    unlock_require(known, charge, "rules.charge_item")?
+    if kit.json_opt_bool(rules, "allow_automation", true) && !unlock_attainable(charge, available) {
+        fail kit.tool_err("rules.charge_item has no acquisition route for $charge")
+    }
+}

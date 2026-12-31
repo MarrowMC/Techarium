@@ -1,0 +1,121 @@
+namespace cli
+
+// Hermetic tests for CLI parity helpers, including exact integer comparison
+// beyond IEEE-754 53-bit significand precision.
+
+test "next arg reads values and rejects missing ones" {
+    let args: Vec<str> = ["techarium-tools", "--out", "dir"]
+    assert next_arg(args, 1u64, "--out")? == "dir"
+    assert (try next_arg(args, 0u64, "--pack"))? == "--out"
+    assert (try next_arg(args, 2u64, "--out")).is_err()
+    assert (try next_arg(args, 5u64, "--out")).is_err()
+}
+
+test "parity number comparison distinguishes large integers" {
+    assert json_num_text_eq("42", "42")
+    assert json_num_text_eq("-0", "0")
+    assert json_num_text_eq("1.0", "1.00")
+    assert json_num_text_eq("1e2", "100")
+    assert !json_num_text_eq("9007199254740993", "9007199254740992")
+    assert !json_num_text_eq("9007199254740993", "9007199254740994")
+    let a: std.json.Value = kit.parse_json_str("{\"n\": 9007199254740993}")?
+    let b: std.json.Value = kit.parse_json_str("{\"n\": 9007199254740992}")?
+    assert !json_value_eq(a, b)
+    let c: std.json.Value = kit.parse_json_str("{\"b\": 1, \"a\": 2.0}")?
+    let d: std.json.Value = kit.parse_json_str("{\"a\": 2.00, \"b\": 1}")?
+    assert json_value_eq(c, d)
+}
+
+test "parse out quiet accepts flags and rejects bad args" {
+    let ok: (str, bool) = parse_out_quiet(["farm-art", "--out", "dir"], "farm-art")?
+    assert ok.0 == "dir"
+    assert !ok.1
+    let loud: (str, bool) = parse_out_quiet(["farm-art", "--out", "dir", "--quiet"], "farm-art")?
+    assert loud.0 == "dir"
+    assert loud.1
+    let short: (str, bool) = parse_out_quiet(["farm-art", "--out", "dir", "-q"], "farm-art")?
+    assert short.0 == "dir"
+    assert short.1
+    assert (try parse_out_quiet(["farm-art", "--out"], "farm-art")).is_err()
+    assert (try parse_out_quiet(["farm-art"], "farm-art")).is_err()
+    assert (try parse_out_quiet(["farm-art", "--quiet"], "farm-art")).is_err()
+    assert (try parse_out_quiet(["farm-art", "--out", "dir", "--bogus"], "farm-art")).is_err()
+    match try parse_out_quiet(["farm-art", "--bogus"], "farm-art") {
+        .Ok { .. } => assert false,
+        .Err { error } => {
+            assert std.text.contains(error.message, "farm-art")
+            assert std.text.contains(error.message, "--bogus")
+        },
+    }
+    match try parse_out_quiet(["farm-art"], "farm-art") {
+        .Ok { .. } => assert false,
+        .Err { error } => assert std.text.contains(error.message, "farm-art")
+    }
+}
+
+test "parity value eq pins nesting order types and malformed inputs" {
+    let nested_a: std.json.Value = kit.parse_json_str("{\"a\": {\"b\": [1, 2, {\"c\": null}]}}")?
+    let nested_b: std.json.Value = kit.parse_json_str("{\"a\": {\"b\": [1, 2, {\"c\": null}]}}")?
+    assert json_value_eq(nested_a, nested_b)
+    let nested_c: std.json.Value = kit.parse_json_str("{\"a\": {\"b\": [1, 2, {\"c\": false}]}}")?
+    assert !json_value_eq(nested_a, nested_c)
+    let order_a: std.json.Value = kit.parse_json_str("[1, 2]")?
+    let order_b: std.json.Value = kit.parse_json_str("[2, 1]")?
+    assert !json_value_eq(order_a, order_b)
+    let empty_a: std.json.Value = kit.parse_json_str("[]")?
+    let empty_b: std.json.Value = kit.parse_json_str("[]")?
+    assert json_value_eq(empty_a, empty_b)
+    let len_a: std.json.Value = kit.parse_json_str("[1]")?
+    assert !json_value_eq(empty_a, len_a)
+    let num_str: std.json.Value = kit.parse_json_str("1")?
+    let str_one: std.json.Value = kit.parse_json_str("\"1\"")?
+    assert !json_value_eq(num_str, str_one)
+    let bool_true: std.json.Value = kit.parse_json_str("true")?
+    let num_one: std.json.Value = kit.parse_json_str("1")?
+    assert !json_value_eq(bool_true, num_one)
+    let null_v: std.json.Value = kit.parse_json_str("null")?
+    let false_v: std.json.Value = kit.parse_json_str("false")?
+    assert !json_value_eq(null_v, false_v)
+    let obj_v: std.json.Value = kit.parse_json_str("{}")?
+    assert !json_value_eq(obj_v, empty_a)
+    assert !json_value_eq(obj_v, null_v)
+    let f_a: std.json.Value = kit.parse_json_str("{\"n\": 0.10}")?
+    let f_b: std.json.Value = kit.parse_json_str("{\"n\": 0.1}")?
+    assert json_value_eq(f_a, f_b)
+    let f_c: std.json.Value = kit.parse_json_str("{\"n\": 1.01}")?
+    let f_d: std.json.Value = kit.parse_json_str("{\"n\": 1.00}")?
+    assert !json_value_eq(f_c, f_d)
+    let sci_a: std.json.Value = kit.parse_json_str("{\"n\": 1e2}")?
+    let sci_b: std.json.Value = kit.parse_json_str("{\"n\": 101}")?
+    assert !json_value_eq(sci_a, sci_b)
+    let int_float_a: std.json.Value = kit.parse_json_str("{\"n\": 9007199254740992}")?
+    let int_float_b: std.json.Value = kit.parse_json_str("{\"n\": 9007199254740992.0}")?
+    assert json_value_eq(int_float_a, int_float_b)
+    let neg_zero_a: std.json.Value = kit.parse_json_str("{\"n\": -0}")?
+    let neg_zero_b: std.json.Value = kit.parse_json_str("{\"n\": 0}")?
+    assert json_value_eq(neg_zero_a, neg_zero_b)
+    assert (try kit.parse_json_str("{bad}")).is_err()
+    assert (try kit.parse_json_str("")).is_err()
+    assert (try kit.parse_json_str("[1,")).is_err()
+}
+
+test "classpath coord parsing rejects short coords and resolves staged jars" {
+    provide { std.sys.MemFs } {
+        assert resolve_prism_lib("/prism", "") is .None
+        assert resolve_prism_lib("/prism", "g") is .None
+        assert resolve_prism_lib("/prism", "g:n") is .None
+        assert resolve_prism_lib("/prism", "com.example:my-lib:1.0") is .None
+        kit.write_text_file("/prism/libraries/com/example/my-lib/1.0/my-lib-1.0.jar", "fake")?
+        let hit: Option<str> = resolve_prism_lib("/prism", "com.example:my-lib:1.0")
+        assert hit == .Some("/prism/libraries/com/example/my-lib/1.0/my-lib-1.0.jar")
+        match hit {
+            .Some(p) => assert std.text.ends_with(p, "my-lib-1.0.jar"),
+            .None => assert false,
+        }
+        assert resolve_prism_lib("/prism", "com.example:my-lib:1.0:extra") is .None
+        kit.write_text_file("/prism/libraries/com/example/my-lib/1.0/my-lib-1.0-extra.jar", "fake")?
+        let cls: Option<str> = resolve_prism_lib("/prism", "com.example:my-lib:1.0:extra")
+        assert cls == .Some("/prism/libraries/com/example/my-lib/1.0/my-lib-1.0-extra.jar")
+        assert resolve_prism_lib("/other", "com.example:my-lib:1.0") is .None
+    }
+}

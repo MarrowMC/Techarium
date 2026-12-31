@@ -1,0 +1,72 @@
+namespace techarium
+
+// Only write the projection currently owned by this saved site. A pack can
+// retime a growth stage without changing its identity or paying it out again.
+fn belongs_to_crop(actual: str, id: str) -> bool {
+    if !actual.starts_with("techarium:crop_") { return false }
+    let stem = "techarium:crop_${farm.short_name(id)}_"
+    if !actual.starts_with(stem) || actual.len() != stem.len() + 1 { return false }
+    let stage = actual.byte(stem.len())
+    stage >= 48 && stage <= 51
+}
+
+fn update_projections(mut plot: farm.Plot, v: Volume, almanac: farm.Almanac) -> bool {
+    if !plot.pending.is_empty() { return false }
+    for site in plot.garden.sites {
+        let .Some(i) = farm.crop_index(almanac.crops, site.plant.crop_id) else { continue }
+        let actual = v.block(site.fruit)
+        let expected = site.model(almanac.crops.crops[i])
+        if base_name(actual) == expected { continue }
+        if empty_block(actual) && empty_block(expected) { continue }
+        if !empty_block(actual) && !belongs_to_crop(base_name(actual), site.plant.crop_id) { continue }
+        plot.pending.push(farm.Change { spot: site.fruit, before: move actual, after: move expected })
+    }
+    !plot.pending.is_empty()
+}
+
+priv fn keep_foreign(mut plot: farm.Plot, v: Volume, pid: u32, args: [str]) -> Result<str, str> needs { marrow.WorldRead } {
+    if args.len() != 5 || args[1] != "keep" {
+        return .Err("Use /techarium repair, or /techarium repair keep <x> <y> <z> for a conflicting block.")
+    }
+    let (tx, ty, tz) = command_xyz(args[2], args[3], args[4])?
+    if ty < plot.y - 1 || ty > plot.y + 6 { return .Err("This height is outside the field.") }
+    let point = farm.Spot { at: farm.Tile { x: tx, z: tz }, height: ty - plot.y }
+    if !plot.area.contains(point.at) || !may_build(pid, plot.dim, ty, point.at) { return .Err("No access to that position.") }
+    for i in 0..plot.pending.len() {
+        if plot.pending[i].spot != point { continue }
+        let actual = v.block(point)
+        let name = base_name(actual)
+        if empty_block(name) || plant_piece(name) || name == base_name(plot.pending[i].after)
+            || name == base_name(plot.pending[i].before) {
+            return .Err("There is no foreign replacement at this position.")
+        }
+        let _ = try plot.pending.remove(i)
+        return .Ok("Kept $name. The affected planting waits until the obstruction is cleared.")
+    }
+    .Err("No queued edit at ($tx, $ty, $tz).")
+}
+
+fn repair_field(mut s: Server, who: Player, index: u64, args: [str]) -> Result<str, str> needs { marrow.WorldRead } {
+    if s.db.plots[index].owner != who.uid { return .Err("Only the owner can repair this plot.") }
+    let v = observe(s.db.plots[index].area, s.db.plots[index].y, who.dim)?
+    s.regions[index].refresh = 0
+    if args.len() > 1 { return keep_foreign(mut s.db.plots[index], v, who.pid, args) }
+    if !s.db.plots[index].pending.is_empty() {
+        return .Err("Check /techarium status for the pending change. To leave a replacement in place use /techarium repair keep <x> <y> <z>.")
+    }
+    let changed = update_projections(mut s.db.plots[index], v, s.book)
+    let frames = Set.new<farm.Tile>()
+    for site in s.db.plots[index].garden.sites {
+        if !site.orchard || !frames.insert(site.root) || farm.crop_index(s.book.crops, site.plant.crop_id).is_none() { continue }
+        for piece in farm.tree_frame(site.root) {
+            let spot = piece.spot
+            spot.height += site.fruit.height - 2
+            let actual = v.block(spot)
+            if !empty_block(actual) || !may_build(who.pid, who.dim, v.y + spot.height, spot.at) { continue }
+            s.db.plots[index].pending.push(farm.Change { spot, before: move actual, after: piece.block.clone() })
+        }
+    }
+    let count = s.db.plots[index].pending.len()
+    if !changed && count == 0 { return .Ok("Survey refreshed. No missing plant blocks in clear space.") }
+    .Ok("Restoring $count plant blocks. Supplies and harvest counts are unchanged.")
+}

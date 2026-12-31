@@ -1,0 +1,9 @@
+Package {
+    name: "registry"
+    caps: [.Fs, .Process, .Env, .Clock, .Stdio]
+    deps: [
+        Dep { name: "kit", caps: [.Fs, .Process, .Env, .Clock, .Stdio] }
+        // The registry test stages the item manifest through items.build_with_source.
+        Dep { name: "items", caps: [.Fs, .Process, .Env, .Clock, .Stdio] }
+    ]
+}

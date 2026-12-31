@@ -1,0 +1,151 @@
+namespace farm
+
+/// The resolved rule for a crop. Size, time and yield apply to one site unless noted.
+@derive(Eq, std.Json)
+pub struct Crop {
+    pub id: str
+    pub habit: str
+    pub planting_item: str
+    pub produce: str
+    pub name: str
+    pub enabled: bool = true
+    pub simulation: bool = true
+
+    // Distances in blocks. Depth includes the bed. Sites on one frame or tree
+    // have their own clocks but share one planting cost and footprint.
+    pub spacing: u32 = 1
+    pub root_depth: u32 = 1
+    pub headroom: u32 = 1
+    pub sites: u32 = 1
+    pub harvest_tool: str = "pick"
+    pub growth_ticks: u32 = 1800
+    pub regrow_ticks: u32 = 0
+    pub min_yield: u32 = 2
+    pub max_yield: u32 = 4
+    pub seed_return: u32 = 0
+    pub peak_ticks: u32 = 0
+
+    // No provider is consulted until the pack selects a condition.
+    pub soil: str = ""
+    pub needs_water: bool = false
+    pub needs_shelter: bool = false
+    pub needs_pollination: bool = false
+    pub insect_pollinated: Option<bool> = .None
+    pub nitrogen_fixer: bool = false
+    pub needs_ventilation: bool = false
+    pub min_nutrients: Option<u32> = .None
+    pub min_light: Option<u32> = .None
+    pub min_temperature: Option<i32> = .None
+    pub max_temperature: Option<i32> = .None
+    pub min_humidity: Option<u32> = .None
+    pub max_humidity: Option<u32> = .None
+    pub season: str = ""
+    pub weather: str = ""
+    pub shelter_bypasses_season: bool = false
+    pub shelter_bypasses_weather: bool = false
+}
+
+/// Restrict asset keys to lowercase, nonempty namespace and path segments.
+/// A slash belongs in the path only. Never allow relative path components.
+fn crop_key(text: str) -> bool {
+    if text.is_empty() || text.len() > 192 { return false }
+    let in_path = false
+    let length = 0u64
+    let dot = false
+    for c in text.chars() {
+        if c == ':' || c == '/' {
+            if length == 0 { return false }
+            if c == ':' {
+                if in_path || dot || length > 64 { return false }
+                in_path = true
+            } else if !in_path { return false }
+            length = 0
+        } else {
+            if c == '.' && (length == 0 || dot) { return false }
+            if !(c >= 'a' && c <= 'z') && !(c >= '0' && c <= '9') && c != '-' && c != '.' && c != '_' {
+                return false
+            }
+            length += 1
+        }
+        dot = c == '.'
+    }
+    in_path && length > 0
+}
+
+priv fn crop_line(text: str) -> bool {
+    if text.len() > 128 || (!text.is_empty() && text.trim().is_empty()) { return false }
+    !has_control_char(text)
+}
+
+priv fn crop_title(id: str) -> str {
+    let words = short_name(id).replace("_", " ")
+    let name = std.text.ascii_upper_str(words[0..1].clone())
+    name.push(words[1..words.len()])
+    move name
+}
+
+/// Blood and JSON use the same nine presets. Timing is in active server ticks.
+fn crop_preset(id: str, habit: str, planting_item: str, produce: str) -> Result<Crop, str> {
+    if !crop_key(id) { return .Err("id must have the form publisher:name") }
+    let base = Crop {
+        id: id.clone(), name: crop_title(id), habit: habit.clone(),
+        planting_item: planting_item.clone(), produce: produce.clone()
+    }
+    let crop = match habit {
+        "root" => Crop { harvest_tool: "dig", growth_ticks: 1200, max_yield: 5, ..base },
+        "field" => Crop { harvest_tool: "reap", headroom: 2, seed_return: 2, ..base },
+        "canopy" => Crop {
+            harvest_tool: "reach", headroom: 3, sites: 2, growth_ticks: 2400,
+            regrow_ticks: 1000, min_yield: 1, max_yield: 3, ..base
+        },
+        "tree" => Crop {
+            harvest_tool: "reach", headroom: 6, spacing: 5, sites: 4,
+            growth_ticks: 3600, regrow_ticks: 1600, min_yield: 1, max_yield: 2, ..base
+        },
+        "bush" => Crop { headroom: 2, regrow_ticks: 800, ..base },
+        "vine" => Crop { headroom: 2, regrow_ticks: 900, sites: 2, min_yield: 1, max_yield: 3, ..base },
+        "wet" => Crop { harvest_tool: "reap", growth_ticks: 1600, seed_return: 2, ..base },
+        "fungus" => Crop { growth_ticks: 1000, regrow_ticks: 800, min_yield: 1, max_yield: 3, ..base },
+        "specialty" => Crop { harvest_tool: "tap", headroom: 3, growth_ticks: 2800, regrow_ticks: 1200, ..base },
+        _ => return .Err("habit must be root, canopy, tree, field, bush, vine, wet, fungus or specialty"),
+    }
+    .Ok(move crop)
+}
+
+priv fn validate_crop(c: Crop) -> Result<(), str> {
+    if !crop_key(c.id) { return .Err("id must have the form publisher:name") }
+    if !crop_key(c.planting_item) { return .Err("planting_item must be an item ID") }
+    if !crop_key(c.produce) { return .Err("produce must be an item ID") }
+    if c.name.is_empty() || !crop_line(c.name) { return .Err("name needs a short display label") }
+    if !crop_line(c.soil) || !crop_line(c.season) || !crop_line(c.weather) {
+        return .Err("soil, season and weather need single-line values up to 128 bytes")
+    }
+    if c.growth_ticks == 0 { return .Err("growth_ticks must be positive") }
+    if c.min_yield == 0 || c.min_yield > c.max_yield || c.max_yield > 64 {
+        return .Err("expected 1 <= min_yield <= max_yield <= 64")
+    }
+    if c.seed_return > 64 { return .Err("seed_return exceeds one stack") }
+    if c.sites == 0 || c.sites > 16 { return .Err("sites must be between 1 and 16") }
+    if c.sites > 1 && c.regrow_ticks == 0 { return .Err("multiple fruit sites require regrow_ticks") }
+    if c.spacing == 0 || c.spacing > 64 { return .Err("spacing must be between 1 and 64 blocks") }
+    if c.root_depth == 0 || c.root_depth > 3 { return .Err("root_depth must be between 1 and 3 surveyed blocks") }
+    if c.headroom == 0 || c.headroom > 6 { return .Err("headroom must be between 1 and 6 surveyed blocks") }
+    if c.habit == "tree" && (c.spacing < 5 || c.headroom < 6) { return .Err("tree needs spacing of 5 and headroom of 6 or more") }
+    if c.habit == "canopy" && c.headroom < 3 { return .Err("canopy needs headroom of at least 3") }
+    if c.habit == "vine" && c.headroom < 2 { return .Err("vine needs headroom of at least 2") }
+    if c.habit == "root" && c.regrow_ticks != 0 { return .Err("a lifted root cannot regrow") }
+    if c.harvest_tool != "pick" && c.harvest_tool != "reach" && c.harvest_tool != "reap"
+        && c.harvest_tool != "tap" && c.harvest_tool != "dig" {
+        return .Err("harvest_tool must be pick, reach, reap, tap or dig")
+    }
+    if (c.habit == "root") != (c.harvest_tool == "dig") { return .Err("only a root uses the dig harvest_tool") }
+    if c.min_temperature is .Some(low) && c.max_temperature is .Some(high) && low > high {
+        return .Err("min_temperature exceeds max_temperature")
+    }
+    if (c.min_humidity ?? 0) > (c.max_humidity ?? 100) || (c.max_humidity ?? 100) > 100 {
+        return .Err("expected 0 <= min_humidity <= max_humidity <= 100")
+    }
+    if (c.min_nutrients ?? 0) > 100 { return .Err("min_nutrients must be 0 to 100") }
+    if (c.min_light ?? 0) > 15 { return .Err("min_light must be 0 to 15") }
+    .Ok(())
+}

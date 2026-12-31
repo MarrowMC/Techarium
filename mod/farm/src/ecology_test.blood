@@ -1,0 +1,377 @@
+namespace farm
+
+// Replay tests for the cross-model review findings. Agronomy behavior that
+// needs a surveyed field lives here so agronomy_test.blood stays under the
+// 500-line limit.
+
+fn replay_apple() -> Crop {
+    Crop {
+        id: "test:apple", habit: "tree", planting_item: "test:apple_sapling",
+        produce: "minecraft:apple", name: "Apple", headroom: 6, spacing: 5,
+        sites: 4, growth_ticks: 3600, regrow_ticks: 1600, min_yield: 1, max_yield: 2,
+    }
+}
+
+fn replay_catalog() -> CropCatalog {
+    let catalog = CropCatalog.new()
+    assert register_crop(mut catalog, "test:wheat", "field", "minecraft:wheat_seeds", "minecraft:wheat").is_ok()
+    assert register_crop(mut catalog, "test:apple", "tree", "test:apple_sapling", "minecraft:apple").is_ok()
+    move catalog
+}
+
+fn replay_book(catalog: CropCatalog, rules: Rules) -> Almanac {
+    Almanac { crops: catalog.clone(), recipes: RecipeBook { recipes: [] }, rules: rules.clone() }
+}
+
+test "lethal stress withers annuals and drops perennial flushes" {
+    let wheat = test_wheat()
+    let apple = replay_apple()
+    let catalog = replay_catalog()
+    let area = Bounds { min_x: 0, min_z: 0, max_x: 6, max_z: 6 }
+    let terrain = test_square_terrain(6)
+    test_set_cell(mut terrain, Tile { x: 2, z: 2 }, LandCell { kind: .Bed, headroom: 4, depth: 2 })
+    test_set_cell(mut terrain, Tile { x: 4, z: 2 }, LandCell { kind: .Bed, headroom: 4, depth: 2 })
+    test_set_cell(mut terrain, Tile { x: 2, z: 4 }, LandCell { kind: .Bed, headroom: 6, depth: 2 })
+    let young = sow(wheat)
+    young.progress = 5u32
+    young.fraction = 1u32
+    young.care = 20u64
+    let old = sow(wheat)
+    old.revision = 2u64
+    old.progress = 100u32
+    old.ripe = true
+    old.ripe_ticks = 60u32
+    let crown = sow(apple)
+    crown.progress = 3600u32
+    crown.ripe = true
+    let garden = Garden {
+        tick: 4, next_key: 4, next_row: 1,
+        sites: [
+            Site { key: 1, row: 0, root: Tile { x: 2, z: 2 }, fruit: Spot { at: Tile { x: 2, z: 2 } }, plant: move young, composted: true, brushed: true, ready_since: 4, mulched: true, weeds: 2, weed_clock: 500, stress: 4, stress_clock: 100 },
+            Site { key: 2, row: 0, root: Tile { x: 4, z: 2 }, fruit: Spot { at: Tile { x: 4, z: 2 } }, plant: move old, watered: true, composted: true, brushed: true, ready_since: 4, mulched: true, weeds: 1, weed_clock: 200, stress: 4, stress_clock: 80 },
+            Site { key: 3, row: 0, root: Tile { x: 2, z: 4 }, fruit: Spot { at: Tile { x: 3, z: 4 }, height: 2 }, orchard: true, plant: move crown, ready_since: 4, stress: 4, stress_clock: 50 },
+        ],
+    }
+    let hazard = AgronomyRules { plant_hazards: true, lethal_stress: 4, overripe_rot_ticks: 10 }
+    let field = match survey_field(terrain, garden, catalog, Tile { x: 3, z: 0 }, hazard) {
+        .Ok(f) => move f,
+        .Err(_) => assert false,
+    }
+    let book = replay_book(catalog, test_rules())
+    let changes = Vec.new<Change>()
+    advance_ecology(mut garden, field, book, mut changes)
+    let annual = garden.sites[0]
+    assert annual.plant.spent && annual.plant.revision == 1
+    assert !annual.plant.ripe && annual.plant.progress == 0 && annual.plant.fraction == 0
+    assert annual.plant.care == 0 && annual.plant.ripe_ticks == 0
+    assert annual.ready_since == 0 && !annual.watered && !annual.composted && !annual.brushed
+    assert annual.weeds == 0 && annual.weed_clock == 0 && !annual.mulched
+    assert annual.stress == 0 && annual.stress_clock == 0
+    let overripe = garden.sites[1]
+    assert overripe.plant.spent && overripe.plant.revision == 3
+    assert !overripe.plant.ripe && overripe.plant.ripe_ticks == 0 && overripe.plant.care == 0
+    assert overripe.ready_since == 0 && overripe.weeds == 0 && overripe.stress == 0
+    let tree = garden.sites[2]
+    assert !tree.plant.spent && tree.plant.revision == 1
+    assert !tree.plant.ripe && tree.plant.progress == 0 && tree.plant.fraction == 0
+    assert tree.plant.care == 0 && tree.plant.ripe_ticks == 0 && tree.ready_since == 0
+    assert tree.stress == 0 && tree.stress_clock == 0
+    let annual_air = 0u64
+    let flush_dropped = 0u64
+    for c in changes {
+        if c.spot == annual.fruit && c.after == "minecraft:air" { annual_air += 1 }
+        if c.spot == tree.fruit && c.after == crop_block(apple, 0) { flush_dropped += 1 }
+    }
+    assert annual_air == 1 && flush_dropped == 1
+    assert validate_garden(garden, area).is_ok()
+}
+
+test "same-tick growth and lethal kill emit one change per spot" {
+    let wheat = test_wheat()
+    let catalog = replay_catalog()
+    let terrain = test_square_terrain(6)
+    test_set_cell(mut terrain, Tile { x: 2, z: 2 }, LandCell { kind: .Bed, headroom: 4, depth: 2 })
+    let shoot = sow(wheat)
+    shoot.progress = 599u32
+    shoot.fraction = 3u32
+    let garden = Garden {
+        tick: 4, next_key: 2, next_row: 1,
+        sites: [Site { key: 1, row: 0, root: Tile { x: 2, z: 2 }, fruit: Spot { at: Tile { x: 2, z: 2 } }, plant: move shoot, stress: 3, stress_clock: 1199u32 }],
+    }
+    let hazard = AgronomyRules { plant_hazards: true, lethal_stress: 4 }
+    let field = match survey_field(terrain, garden, catalog, Tile { x: 3, z: 0 }, hazard) {
+        .Ok(f) => move f,
+        .Err(_) => assert false,
+    }
+    let book = replay_book(catalog, test_rules())
+    let changes = Vec.new<Change>()
+    advance_growth(mut garden, field, book, mut changes)
+    advance_ecology(mut garden, field, book, mut changes)
+    assert garden.sites[0].plant.spent
+    let spot_hits = 0u64
+    for c in changes {
+        if c.spot == garden.sites[0].fruit { spot_hits += 1 }
+    }
+    assert spot_hits == 1
+    assert changes[changes.len() - 1].after == "minecraft:air"
+}
+
+test "overripe rot ages peak-zero crops and withers them cleanly" {
+    let wheat = test_wheat()
+    let catalog = replay_catalog()
+    let terrain = test_square_terrain(6)
+    test_set_cell(mut terrain, Tile { x: 2, z: 2 }, LandCell { kind: .Bed, headroom: 4, depth: 2 })
+    let direct = sow(wheat)
+    direct.ripe = true
+    direct.progress = 1800u32
+    grow(mut direct, wheat, Bed { watered: true, overripe_rot_ticks: 200 }, 50, 0)
+    assert direct.ripe_ticks == 50u32
+    let fruit = sow(wheat)
+    fruit.progress = 1800u32
+    fruit.ripe = true
+    let garden = Garden {
+        tick: 0, next_key: 2, next_row: 1,
+        sites: [Site { key: 1, row: 0, root: Tile { x: 2, z: 2 }, fruit: Spot { at: Tile { x: 2, z: 2 } }, plant: move fruit, watered: true }],
+    }
+    let rot = AgronomyRules { plant_hazards: true, overripe_rot_ticks: 200, lethal_stress: 1, drought_stress_ticks: 100 }
+    let field = match survey_field(terrain, garden, catalog, Tile { x: 3, z: 0 }, rot) {
+        .Ok(f) => move f,
+        .Err(_) => assert false,
+    }
+    let book = replay_book(catalog, test_rules())
+    let changes = Vec.new<Change>()
+    for _ in 0..60 {
+        advance_growth(mut garden, field, book, mut changes)
+        advance_ecology(mut garden, field, book, mut changes)
+    }
+    assert garden.sites[0].plant.ripe_ticks >= 200u32
+    assert !garden.sites[0].plant.spent
+    for _ in 0..140 {
+        if garden.sites[0].plant.spent { break }
+        advance_growth(mut garden, field, book, mut changes)
+        advance_ecology(mut garden, field, book, mut changes)
+    }
+    assert garden.sites[0].plant.spent
+    assert garden.sites[0].plant.ripe_ticks == 0u32
+    let area = Bounds { min_x: 0, min_z: 0, max_x: 6, max_z: 6 }
+    assert validate_garden(garden, area).is_ok()
+}
+
+test "rot wither and revision ceiling exits keep every plant valid" {
+    let wheat = test_wheat()
+    let catalog = replay_catalog()
+    let terrain = test_square_terrain(6)
+    test_set_cell(mut terrain, Tile { x: 2, z: 2 }, LandCell { kind: .Bed, headroom: 4, depth: 2 })
+    test_set_cell(mut terrain, Tile { x: 4, z: 2 }, LandCell { kind: .Bed, headroom: 4, depth: 2 })
+    // A ripe annual under rot pressure withers into a spent bed.
+    let fruit = sow(wheat)
+    fruit.progress = 1800u32
+    fruit.ripe = true
+    // An annual at the revision ceiling stands through lethal stress.
+    let elder = sow(wheat)
+    elder.progress = 1800u32
+    elder.ripe = true
+    elder.revision = std.u64.MAX
+    let garden = Garden {
+        tick: 0, next_key: 3, next_row: 1,
+        sites: [
+            Site { key: 1, row: 0, root: Tile { x: 2, z: 2 }, fruit: Spot { at: Tile { x: 2, z: 2 } }, plant: move fruit, watered: true },
+            Site { key: 2, row: 0, root: Tile { x: 4, z: 2 }, fruit: Spot { at: Tile { x: 4, z: 2 } }, plant: move elder, stress: 4u8, stress_clock: 90u32 },
+        ],
+    }
+    let rot = AgronomyRules { plant_hazards: true, overripe_rot_ticks: 200, lethal_stress: 1, drought_stress_ticks: 100 }
+    let field = match survey_field(terrain, garden, catalog, Tile { x: 3, z: 0 }, rot) {
+        .Ok(f) => move f,
+        .Err(_) => assert false,
+    }
+    let book = replay_book(catalog, test_rules())
+    let changes = Vec.new<Change>()
+    for _ in 0..200 {
+        if garden.sites[0].plant.spent { break }
+        advance_growth(mut garden, field, book, mut changes)
+        advance_ecology(mut garden, field, book, mut changes)
+        // Every intermediate state on both beds stays save-valid.
+        assert validate_plant(garden.sites[0].plant).is_ok()
+        assert validate_plant(garden.sites[1].plant).is_ok()
+        assert garden.sites[1].plant.revision == std.u64.MAX
+    }
+    // Ripe -> Spent through overripe rot; the ceiling plant still stands Ripe.
+    assert garden.sites[0].plant.phase() == PlantPhase.Spent
+    assert garden.sites[0].plant.ripe_ticks == 0u32
+    assert garden.sites[1].plant.phase() == PlantPhase.Ripe
+    assert !garden.sites[1].plant.spent
+    assert garden.sites[1].plant.revision == std.u64.MAX
+    assert validate_plant(garden.sites[1].plant).is_ok()
+    let area = Bounds { min_x: 0, min_z: 0, max_x: 6, max_z: 6 }
+    assert validate_garden(garden, area).is_ok()
+}
+
+test "tile_from_key rejects non-canonical and overflowing keys" {
+    let area = Bounds { min_x: 0, min_z: 0, max_x: 6, max_z: 6 }
+    let wide = Garden {}
+    wide.fertility.insert("4294967298,2", 50u8)
+    assert validate_garden(wide, area).is_err()
+    let plus = Garden {}
+    plus.fertility.insert("+2,2", 50u8)
+    assert validate_garden(plus, area).is_err()
+    let padded = Garden {}
+    padded.fertility.insert("02,2", 50u8)
+    assert validate_garden(padded, area).is_err()
+    let stale_crop = Garden {}
+    stale_crop.last_crop.insert("4294967298,2", "test:wheat")
+    assert validate_garden(stale_crop, area).is_err()
+    let stale_plus = Garden {}
+    stale_plus.last_crop.insert("+2,2", "test:wheat")
+    assert validate_garden(stale_plus, area).is_err()
+    let ok = Garden {}
+    ok.fertility.insert("2,2", 50u8)
+    ok.last_crop.insert("2,2", "test:wheat")
+    assert validate_garden(ok, area).is_ok()
+}
+
+test "per-site drain skips rotation penalty on standing trees" {
+    let wheat = test_wheat()
+    let apple = replay_apple()
+    let root = Tile { x: 2, z: 2 }
+    let ag = AgronomyRules { soil_depletion: true, soil_drain_per_harvest: 25, crop_rotation_penalty: 20, legume_nitrogen: true }
+    let tree_soil = Garden {}
+    on_harvest_ecology(mut tree_soil, root, apple, Strain {}, ag)
+    assert tree_soil.bed_fertility(root) == 94
+    on_harvest_ecology(mut tree_soil, root, apple, Strain {}, ag)
+    assert tree_soil.bed_fertility(root) == 88
+    on_harvest_ecology(mut tree_soil, root, apple, Strain {}, ag)
+    on_harvest_ecology(mut tree_soil, root, apple, Strain {}, ag)
+    assert tree_soil.bed_fertility(root) == 76
+    let annual_soil = Garden {}
+    on_harvest_ecology(mut annual_soil, root, wheat, Strain {}, ag)
+    assert annual_soil.bed_fertility(root) == 75
+    on_harvest_ecology(mut annual_soil, root, wheat, Strain {}, ag)
+    assert annual_soil.bed_fertility(root) == 30
+}
+
+test "compost recovery credits a shared root once without fallow" {
+    let catalog = replay_catalog()
+    let apple = replay_apple()
+    let terrain = test_square_terrain(6)
+    test_set_cell(mut terrain, Tile { x: 2, z: 2 }, LandCell { kind: .Bed, headroom: 6, depth: 2 })
+    let root = Tile { x: 2, z: 2 }
+    let garden = Garden {
+        tick: 100, next_key: 5, next_row: 1,
+        sites: [
+            Site { key: 1, row: 0, root, fruit: Spot { at: Tile { x: 2, z: 2 } }, orchard: true, plant: sow(apple), composted: true },
+            Site { key: 2, row: 0, root, fruit: Spot { at: Tile { x: 3, z: 2 } }, orchard: true, plant: sow(apple), composted: true },
+            Site { key: 3, row: 0, root, fruit: Spot { at: Tile { x: 2, z: 3 } }, orchard: true, plant: sow(apple), composted: true },
+            Site { key: 4, row: 0, root, fruit: Spot { at: Tile { x: 3, z: 3 } }, orchard: true, plant: sow(apple), composted: true },
+        ],
+    }
+    garden.fertility.insert(tile_key(root), 50u8)
+    let ag = AgronomyRules { soil_depletion: true, soil_fallow_recovery: 0 }
+    let field = match survey_field(terrain, garden, catalog, Tile { x: 3, z: 0 }, ag) {
+        .Ok(f) => move f,
+        .Err(_) => assert false,
+    }
+    let book = replay_book(catalog, test_rules())
+    advance_ecology(mut garden, field, book, mut Vec.new<Change>())
+    assert garden.bed_fertility(root) == 60
+    let fallow = Garden { tick: 100 }
+    fallow.fertility.insert(tile_key(root), 50u8)
+    let dry_field = match survey_field(terrain, fallow, catalog, Tile { x: 3, z: 0 }, ag) {
+        .Ok(f) => move f,
+        .Err(_) => assert false,
+    }
+    advance_ecology(mut fallow, dry_field, book, mut Vec.new<Change>())
+    assert fallow.bed_fertility(root) == 50
+}
+
+test "validate_garden rejects clock overflow and clocks saturate" {
+    let area = Bounds { min_x: 0, min_z: 0, max_x: 6, max_z: 6 }
+    let wheat = test_wheat()
+    let bad_weed = Garden {
+        next_key: 2, next_row: 1,
+        sites: [Site { key: 1, row: 0, root: Tile { x: 2, z: 2 }, fruit: Spot { at: Tile { x: 2, z: 2 } }, plant: sow(wheat), weed_clock: 10_000_001u32 }],
+    }
+    assert validate_garden(bad_weed, area).is_err()
+    let bad_stress = Garden {
+        next_key: 2, next_row: 1,
+        sites: [Site { key: 1, row: 0, root: Tile { x: 2, z: 2 }, fruit: Spot { at: Tile { x: 2, z: 2 } }, plant: sow(wheat), stress_clock: 200_001u32 }],
+    }
+    assert validate_garden(bad_stress, area).is_err()
+    let capped = Garden {
+        next_key: 2, next_row: 1,
+        sites: [Site { key: 1, row: 0, root: Tile { x: 2, z: 2 }, fruit: Spot { at: Tile { x: 2, z: 2 } }, plant: sow(wheat), weed_clock: 10_000_000u32, stress_clock: 200_000u32 }],
+    }
+    assert validate_garden(capped, area).is_ok()
+    let catalog = replay_catalog()
+    let terrain = test_square_terrain(6)
+    test_set_cell(mut terrain, Tile { x: 2, z: 2 }, LandCell { kind: .Bed, headroom: 4, depth: 2 })
+    let wild = Garden {
+        tick: 4, next_key: 2, next_row: 1,
+        sites: [Site { key: 1, row: 0, root: Tile { x: 2, z: 2 }, fruit: Spot { at: Tile { x: 2, z: 2 } }, plant: sow(wheat), weed_clock: 9_999_999u32, stress_clock: 199_999u32 }],
+    }
+    let ag = AgronomyRules { weeds: true, weed_interval_ticks: 100, plant_hazards: true }
+    let field = match survey_field(terrain, wild, catalog, Tile { x: 3, z: 0 }, ag) {
+        .Ok(f) => move f,
+        .Err(_) => assert false,
+    }
+    let book = replay_book(catalog, test_rules())
+    advance_ecology(mut wild, field, book, mut Vec.new<Change>())
+    assert wild.sites[0].weed_clock == 9_990_000u32
+    assert wild.sites[0].stress_clock == 198_800u32
+    let collapse = Vec.new<Change>()
+    let spot = Spot { at: Tile { x: 2, z: 2 } }
+    collect_change(mut collapse, spot, "a", "b")
+    collect_change(mut collapse, spot, "b", "a")
+    assert collapse.is_empty()
+}
+
+test "field_upgrade honors the botanical pollination switch" {
+    let catalog = CropCatalog.new()
+    assert register_crop(mut catalog, "test:sun", "field", "test:sun_seed", "test:sun").is_ok()
+    let sun_slot = match crop_index(catalog, "test:sun") {
+        .Some(i) => i,
+        .None => assert false,
+    }
+    catalog.crops[sun_slot].insect_pollinated = .Some(true)
+    let terrain = test_square_terrain(6)
+    test_set_cell(mut terrain, Tile { x: 2, z: 2 }, LandCell { kind: .Bed, headroom: 4, depth: 2 })
+    test_set_cell(mut terrain, Tile { x: 2, z: 3 }, LandCell { kind: .Flowers, headroom: 4, depth: 1 })
+    test_set_cell(mut terrain, Tile { x: 2, z: 4 }, LandCell { kind: .Hive, headroom: 4, depth: 1 })
+    let sun = catalog.crops[sun_slot].clone()
+    let garden = Garden {
+        next_key: 2, next_row: 2,
+        rows: [Row { id: 1, cells: [Tile { x: 2, z: 2 }] }],
+        sites: [Site { key: 1, row: 1, root: Tile { x: 2, z: 2 }, fruit: Spot { at: Tile { x: 2, z: 2 } }, plant: sow(sun) }],
+    }
+    let field = match survey_field(terrain, garden, catalog, Tile { x: 3, z: 0 }, AgronomyRules {}) {
+        .Ok(f) => move f,
+        .Err(_) => assert false,
+    }
+    let plain = test_rules()
+    assert !field_upgrade(garden, field, replay_book(catalog, plain)).pollinated
+    let botanical = test_rules()
+    botanical.agronomy.botanical_pollination = true
+    assert field_upgrade(garden, field, replay_book(catalog, botanical)).pollinated
+}
+
+test "bed_in clears residual fertility when depletion is off" {
+    let wheat = test_wheat()
+    let catalog = replay_catalog()
+    let terrain = test_square_terrain(6)
+    test_set_cell(mut terrain, Tile { x: 2, z: 2 }, LandCell { kind: .Bed, headroom: 4, depth: 2 })
+    let garden = Garden {
+        next_key: 2, next_row: 1,
+        sites: [Site { key: 1, row: 0, root: Tile { x: 2, z: 2 }, fruit: Spot { at: Tile { x: 2, z: 2 } }, plant: sow(wheat) }],
+    }
+    garden.fertility.insert("2,2", 10u8)
+    let open_field = match survey_field(terrain, garden, catalog, Tile { x: 3, z: 0 }, AgronomyRules {}) {
+        .Ok(f) => move f,
+        .Err(_) => assert false,
+    }
+    assert open_field.bed_in(garden.sites[0], garden).fertility == 100
+    assert open_field.condition_in(garden.sites[0], wheat, garden).is_empty()
+    let lean_field = match survey_field(terrain, garden, catalog, Tile { x: 3, z: 0 }, AgronomyRules { soil_depletion: true }) {
+        .Ok(f) => move f,
+        .Err(_) => assert false,
+    }
+    assert lean_field.bed_in(garden.sites[0], garden).fertility == 10
+}

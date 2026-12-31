@@ -1,0 +1,292 @@
+namespace pack
+
+// Optional build-time pack art validation: art.json materials/items.
+// Crops/blocks validators live in schema_block_art; layers merge in assemble_art.
+
+priv fn pack_art_name_ok(s: str) -> bool {
+    let raw: [u8] = std.bytes.of_str(s)
+    if raw.len() == 0u64 {
+        return false
+    }
+    let i: u64 = 0u64
+    while i < raw.len() {
+        let b: u8 = raw[i]
+        if !((b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') || b == '_') {
+            return false
+        }
+        i += 1u64
+    }
+    true
+}
+
+priv fn pack_art_at(where: str, key: str) -> str {
+    let out: str = where.clone()
+    out.push(".")
+    out.push(key)
+    out
+}
+
+priv fn pack_art_idx(where: str, i: u64) -> str {
+    let out: str = where.clone()
+    out.push("[")
+    out.push_u64(i)
+    out.push("]")
+    out
+}
+
+priv fn pack_art_slug(v: std.json.Value, where: str, max: u64) -> str fails { kit.ToolError } {
+    let s: str = match kit.json_as_str(v) {
+        .Some(text) => move text,
+        .None => fail kit.tool_err("$where expects 1..$max lowercase [a-z0-9_], got ${std.json.Value.encode(v)}")
+    }
+    if s.len() == 0u64 || s.len() > max || !pack_art_name_ok(s) {
+        fail kit.tool_err("$where expects 1..$max lowercase [a-z0-9_], got '$s'")
+    }
+    s
+}
+
+priv fn pack_art_flag(v: std.json.Value, key: str, where: str) fails { kit.ToolError } {
+    match kit.json_obj_get(v, key) {
+        .Some(fv) => match fv.clone() {
+            .Bool { .. } => {},
+            _ => fail kit.tool_err("$where.$key expects true or false")
+        },
+        .None => {}
+    }
+}
+
+priv fn pack_art_finish(v: std.json.Value, where: str) -> str fails { kit.ToolError } {
+    let want: str = "['baked', 'ceramic', 'cloth', 'foliage', 'food', 'glaze', 'glass', 'metal']"
+    let s: str = match kit.json_as_str(v) {
+        .Some(name) => move name,
+        .None => fail kit.tool_err("$where expects one of $want")
+    }
+    if s != "food" && s != "baked" && s != "ceramic" && s != "metal" && s != "glass" && s != "foliage" && s != "glaze" && s != "cloth" {
+        fail kit.tool_err("$where expects one of $want, got '$s'")
+    }
+    s
+}
+
+priv fn pack_art_num(v: std.json.Value, where: str, bound: str, lo: f64, hi: f64) -> f64 fails { kit.ToolError } {
+    let x: f64 = match kit.json_as_f64(v) {
+        .Some(n) => n,
+        .None => fail kit.tool_err("$where expects $bound, got ${std.json.Value.encode(v)}")
+    }
+    if x < lo || x > hi {
+        fail kit.tool_err("$where expects $bound, got ${std.json.Value.encode(v)}")
+    }
+    x
+}
+
+priv fn pack_art_oklch(entry: std.json.Value, where: str) fails { kit.ToolError } {
+    pack_fields(entry, where, ["oklch"], ["finish"])?
+    let list: std.json.Value = pack_req(entry, "oklch")?
+    let lw: str = pack_art_at(where, "oklch")
+    let _ = pack_array_len(list, lw, 3u64, 3u64)?
+    let _ = pack_art_num(pack_arr_at(list, 0u64), pack_art_idx(lw, 0u64), "L in 0.0..=1.0", 0.0, 1.0)?
+    let _ = pack_art_num(pack_arr_at(list, 1u64), pack_art_idx(lw, 1u64), "C in 0.0..=0.4", 0.0, 0.4)?
+    let _ = pack_art_num(pack_arr_at(list, 2u64), pack_art_idx(lw, 2u64), "H in 0.0..=360.0", 0.0, 360.0)?
+    match kit.json_obj_get(entry, "finish") {
+        .Some(fv) => {
+            let _ = pack_art_finish(fv, pack_art_at(where, "finish"))?
+        },
+        .None => {}
+    }
+}
+
+priv fn pack_art_hex_stop(v: std.json.Value, where: str) fails { kit.ToolError } {
+    let s: str = match kit.json_as_str(v) {
+        .Some(text) => move text,
+        .None => fail kit.tool_err("$where expects a \"#rrggbb\" string, got ${std.json.Value.encode(v)}")
+    }
+    let raw: [u8] = std.bytes.of_str(s)
+    let digits: str = if raw.len() == 7u64 && raw[0] == '#' {
+        kit.slice_str(s, 1u64, 7u64)
+    } else if raw.len() == 6u64 {
+        s.clone()
+    } else {
+        fail kit.tool_err("$where expects a \"#rrggbb\" string, got '$s'")
+    }
+    let d: [u8] = std.bytes.of_str(digits)
+    let zeros: u64 = 0u64
+    let effs: u64 = 0u64
+    let i: u64 = 0u64
+    while i < 6u64 {
+        let b: u8 = d[i]
+        if !((b >= '0' && b <= '9') || (b >= 'a' && b <= 'f') || (b >= 'A' && b <= 'F')) {
+            fail kit.tool_err("$where expects a \"#rrggbb\" string, got '$s'")
+        }
+        if b == '0' {
+            zeros += 1u64
+        }
+        if b == 'f' || b == 'F' {
+            effs += 1u64
+        }
+        i += 1u64
+    }
+    if zeros == 6u64 || effs == 6u64 {
+        fail kit.tool_err("$where rejects pure #000000 and #ffffff")
+    }
+}
+
+priv fn pack_art_hex(entry: std.json.Value, where: str) fails { kit.ToolError } {
+    pack_fields(entry, where, ["hex"], Vec.new<str>())?
+    let list: std.json.Value = pack_req(entry, "hex")?
+    let hw: str = pack_art_at(where, "hex")
+    let n: u64 = pack_array_len(list, hw, 5u64, 5u64)?
+    let i: u64 = 0u64
+    while i < n {
+        pack_art_hex_stop(pack_arr_at(list, i), pack_art_idx(hw, i))?
+        i += 1u64
+    }
+}
+
+priv fn pack_art_master(entry: std.json.Value, where: str) fails { kit.ToolError } {
+    pack_fields(entry, where, ["master", "stops"], Vec.new<str>())?
+    let mname: str = match kit.json_as_str(pack_req(entry, "master")?) {
+        .Some(s) => move s,
+        .None => fail kit.tool_err("$where.master expects a master ramp name")
+    }
+    if !kit.master_ramp_names().contains(mname.clone()) {
+        let want: str = pack_quote_list(pack_sorted(kit.master_ramp_names()))
+        fail kit.tool_err("$where.master expects one of $want, got '$mname'")
+    }
+    let ramp: Vec<str> = kit.master_ramp(mname)
+    let stops: std.json.Value = pack_req(entry, "stops")?
+    let sw: str = pack_art_at(where, "stops")
+    let n: u64 = pack_array_len(stops, sw, 5u64, 5u64)?
+    let i: u64 = 0u64
+    while i < n {
+        let ew: str = pack_art_idx(sw, i)
+        let idx: u64 = pack_integer_u(pack_arr_at(stops, i), ew, 0u64, PACK_UINT)?
+        if idx >= ramp.len() {
+            fail kit.tool_err("$ew exceeds its master ramp")
+        }
+        i += 1u64
+    }
+}
+
+priv fn pack_art_material(entry: std.json.Value, where: str) fails { kit.ToolError } {
+    let forms: u64 = 0u64
+    if kit.json_obj_has(entry, "oklch") {
+        forms += 1u64
+    }
+    if kit.json_obj_has(entry, "hex") {
+        forms += 1u64
+    }
+    if kit.json_obj_has(entry, "master") {
+        forms += 1u64
+    }
+    if forms != 1u64 {
+        fail kit.tool_err("$where requires exactly one of 'oklch', 'hex' or 'master'")
+    }
+    if kit.json_obj_has(entry, "oklch") {
+        pack_art_oklch(entry, where)?
+    } else if kit.json_obj_has(entry, "hex") {
+        pack_art_hex(entry, where)?
+    } else {
+        pack_art_master(entry, where)?
+    }
+}
+
+priv fn pack_art_layer(lv: std.json.Value, where: str) fails { kit.ToolError } {
+    pack_fields(lv, where, ["part", "mat"], ["mat2", "clip", "dx", "dy", "ao"])?
+    let _ = pack_art_slug(pack_req(lv, "part")?, pack_art_at(where, "part"), 128u64)?
+    let _ = pack_art_slug(pack_req(lv, "mat")?, pack_art_at(where, "mat"), 64u64)?
+    for key in ["mat2", "clip", "dx", "dy"] {
+        match kit.json_obj_get(lv, key) {
+            .Some(fv) => {
+                if key == "dx" || key == "dy" {
+                    let _ = pack_integer_i(fv, pack_art_at(where, key), -8i64, 8i64)?
+                } else {
+                    let _ = pack_art_slug(fv, pack_art_at(where, key), 64u64)?
+                }
+            },
+            .None => {}
+        }
+    }
+    pack_art_flag(lv, "ao", where)?
+}
+
+priv fn pack_art_item(entry: std.json.Value, where: str) fails { kit.ToolError } {
+    pack_fields(entry, where, Vec.new<str>(), ["preset", "mats", "layers", "outline", "outline_mat", "tint_shift"])?
+    if !kit.json_obj_has(entry, "preset") && !kit.json_obj_has(entry, "layers") {
+        fail kit.tool_err("$where requires 'preset' or 'layers'")
+    }
+    match kit.json_obj_get(entry, "preset") {
+        .Some(pv) => {
+            let _ = pack_art_slug(pv, pack_art_at(where, "preset"), 128u64)?
+        },
+        .None => {}
+    }
+    match kit.json_obj_get(entry, "mats") {
+        .Some(mv) => {
+            let mw: str = pack_art_at(where, "mats")
+            let n: u64 = pack_array_len(mv, mw, 1u64, 6u64)?
+            let i: u64 = 0u64
+            while i < n {
+                let _ = pack_art_slug(pack_arr_at(mv, i), pack_art_idx(mw, i), 64u64)?
+                i += 1u64
+            }
+        },
+        .None => {}
+    }
+    match kit.json_obj_get(entry, "layers") {
+        .Some(lv) => {
+            let lw: str = pack_art_at(where, "layers")
+            let n: u64 = pack_array_len(lv, lw, 1u64, 12u64)?
+            let i: u64 = 0u64
+            while i < n {
+                pack_art_layer(pack_arr_at(lv, i), pack_art_idx(lw, i))?
+                i += 1u64
+            }
+        },
+        .None => {}
+    }
+    pack_art_flag(entry, "outline", where)?
+    match kit.json_obj_get(entry, "outline_mat") {
+        .Some(fv) => {
+            let _ = pack_art_slug(fv, pack_art_at(where, "outline_mat"), 64u64)?
+        },
+        .None => {}
+    }
+    match kit.json_obj_get(entry, "tint_shift") {
+        .Some(fv) => {
+            let _ = pack_integer_i(fv, pack_art_at(where, "tint_shift"), -30i64, 30i64)?
+        },
+        .None => {}
+    }
+}
+
+priv fn pack_art_section(doc: std.json.Value, section: str, where: str, max: u64, kind: str, is_material: bool) fails { kit.ToolError } {
+    match kit.json_obj_get(doc, section) {
+        .Some(sv) => {
+            let sw: str = pack_art_at(where, section)
+            if !pack_is_obj(sv) {
+                fail kit.tool_err("$sw must be an object")
+            }
+            for key in kit.json_obj_keys(sv) {
+                if key.len() == 0u64 || key.len() > max || !pack_art_name_ok(key) {
+                    fail kit.tool_err("$sw has invalid $kind name '$key'")
+                }
+                if is_material {
+                    pack_art_material(pack_req(sv, key)?, pack_art_at(sw, key))?
+                } else {
+                    pack_art_item(pack_req(sv, key)?, pack_art_at(sw, key))?
+                }
+            }
+        },
+        .None => {}
+    }
+}
+
+priv fn pack_art(doc: std.json.Value, where: str) fails { kit.ToolError } {
+    pack_fields(doc, where, Vec.new<str>(), ["materials", "items", "crops", "blocks"])?
+    if kit.json_obj_len(doc) == 0u64 {
+        fail kit.tool_err("$where requires at least one of ['materials', 'items', 'crops', 'blocks']")
+    }
+    pack_art_section(doc, "materials", where, 64u64, "material", true)?
+    pack_art_section(doc, "items", where, 128u64, "item", false)?
+    pack_block_crops(doc, where)?
+    pack_block_blocks(doc, where)?
+}

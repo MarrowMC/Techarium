@@ -1,0 +1,110 @@
+namespace techarium
+
+/// A section read retains the distinction between empty and unobserved space.
+/// Canonical states are needed for the precondition of a queued edit.
+struct Volume {
+    dim: i32
+    y: i32
+    area: farm.Bounds
+    width: u64
+    states: Vec<u32>
+    names: Map<u32, str> = Map.new<u32, str>()
+}
+
+fn block_name(state: u32) -> str needs { marrow.WorldRead } {
+    if state == 0 { return "minecraft:air" }
+    if state == marrow.BLOCK_UNLOADED { return "" }
+    let buf: [u8; 512] = [0u8; 512]
+    let n = marrow.WorldRead.block_state_name(state, mut buf)
+    if n < 1 || n > 512 { return "" }
+    let .Ok(text) = try std.text.from_utf8_slice(buf[0..n.to_u64()]) else { return "" }
+    move text
+}
+
+fn base_name(name: str) -> str {
+    if (try name.find("[")) is .Ok(i) { return name[0..i].clone() }
+    name.clone()
+}
+
+fn empty_block(name: str) -> bool {
+    name == "minecraft:air" || name == "minecraft:empty" || name == "minecraft:cave_air" || name == "minecraft:void_air"
+}
+
+fn plant_piece(name: str) -> bool {
+    name.starts_with("techarium:crop_") || name == "techarium:orchard_trunk" || name == "techarium:orchard_bough"
+}
+
+fn chunk(n: i32) -> i32 {
+    if n >= 0 { n / 16 } else { -1 - (-(n + 1)) / 16 }
+}
+
+fn available(area: farm.Bounds, dim: i32) -> bool needs { marrow.WorldRead } {
+    if area.count() == 0 { return false }
+    for z in chunk(area.min_z)..=chunk(area.max_z) {
+        for x in chunk(area.min_x)..=chunk(area.max_x) {
+            if !marrow.WorldRead.is_loaded(dim, x, z) { return false }
+        }
+    }
+    true
+}
+
+fn observe(area: farm.Bounds, y: i32, dim: i32) -> Result<Volume, str> needs { marrow.WorldRead } {
+    if !available(area, dim) { return .Err("Wait for all the plot chunks to load.") }
+    let width = (area.max_x - area.min_x + 1).to_u32()
+    let length = (area.max_z - area.min_z + 1).to_u32()
+    // Three layers of rooting depth, the walking surface and six above it.
+    let states = Vec.filled<u32>(area.count() * 10, marrow.BLOCK_UNLOADED)
+    let got = marrow.WorldRead.get_blocks(dim, area.min_x, y - 3, area.min_z, width, 10, length, mut states.view_of_mut())
+    if got.to_u64() != states.len() { return .Err("The host did not return the whole survey.") }
+    let names = Map.new<u32, str>()
+    for i in 0..states.len() {
+        let state = states[i]
+        if names.get_view(state).is_some() { continue }
+        let name = block_name(state)
+        if name.is_empty() {
+            let .Some(p) = area.tile(i % area.count()) else { return .Err("Bad survey dimensions.") }
+            return .Err("Waiting for world data near (${p.x}, ${p.z}).")
+        }
+        names.insert(state, move name)
+    }
+    .Ok(Volume { area, dim, y, width: width.to_u64(), states: move states, names: move names })
+}
+
+fn Volume.index(v: Volume, pos: farm.Spot) -> Option<u64> {
+    let p = pos.at
+    if !v.area.contains(p) || pos.height < -3 || pos.height > 6 { return .None }
+    let i = (p.x - v.area.min_x).to_u64() + (p.z - v.area.min_z).to_u64() * v.width
+    .Some((pos.height + 3).to_u64() * v.area.count() + i)
+}
+
+fn Volume.block(v: Volume, pos: farm.Spot) -> str {
+    let .Some(i) = v.index(pos) else { return "" }
+    v.names.lookup(v.states[i]) ?? ""
+}
+
+fn Volume.layer(v: Volume, i: u64, h: i32) -> str {
+    if h < -3 || h > 6 || i >= v.area.count() { return "" }
+    let state = v.states[(h + 3).to_u64() * v.area.count() + i]
+    if state == 0 { return "minecraft:air" }
+    let .Some(name) = v.names.lookup(state) else { return "" }
+    base_name(name)
+}
+
+fn Volume.apply(mut v: Volume, pos: farm.Spot, id: u32, name: str) -> bool {
+    let .Some(index) = v.index(pos) else { return false }
+    if !v.names.get_view(id).is_some() { v.names.insert(id, name.clone()) }
+    v.states[index] = id
+    true
+}
+
+fn may_build(pid: u32, dim: i32, y: i32, p: farm.Tile) -> bool needs { marrow.WorldRead } {
+    pid != 0 && marrow.WorldRead.player_may_interact(pid, dim, p.x, y, p.z)
+}
+
+fn clear_title(pid: u32, dim: i32, y: i32, area: farm.Bounds) -> Result<(), str> needs { marrow.WorldRead } {
+    for i in 0..area.count() {
+        let .Some(p) = area.tile(i) else { return .Err("Invalid survey dimensions.") }
+        if !may_build(pid, dim, y, p) { return .Err("Land protected at (${p.x}, ${p.z}).") }
+    }
+    .Ok(())
+}

@@ -1,0 +1,241 @@
+namespace farm
+
+/// Definitions stay in author order. Only stable names belong in a save.
+pub struct CropCatalog {
+    pub crops: Vec<Crop> = []
+    priv ids: Map<str, u64> = Map.new<str, u64>()
+    priv paths: Map<str, str> = Map.new<str, str>()
+    priv sources: Map<str, str> = Map.new<str, str>()
+    priv overrides: Map<str, str> = Map.new<str, str>()
+}
+
+/// Start a catalog for a Blood-only pack.
+pub fn CropCatalog.new() -> CropCatalog { CropCatalog {} }
+
+/// A missing or disabled crop pauses the saved plant. Never substitute another slot.
+pub fn crop_index(catalog: CropCatalog, id: str) -> Option<u64> {
+    let i = catalog.ids.lookup_str(id)?
+    if catalog.crops[i].enabled { .Some(i) } else { .None }
+}
+
+/// Enabled varieties must have distinct planting items. If a Blood author
+/// changes an entry before validation, never guess between two matches.
+pub fn crop_for_seed(catalog: CropCatalog, item: str) -> Option<u64> {
+    let choice: Option<u64> = .None
+    for i in 0..catalog.crops.len() {
+        let c: view Crop = catalog.crops[i]
+        if !c.enabled || c.planting_item != item { continue }
+        if choice.is_some() { return .None }
+        choice = .Some(i)
+    }
+    choice
+}
+
+/// Disabled varieties keep their saved identity without requiring their items.
+pub fn check_crop_references(c: Crop, known: str -> bool) -> Result<(), str> from { known } {
+    if !c.enabled { return .Ok(()) }
+    if !known(c.planting_item) { return .Err("${c.id}.planting_item: unknown item ${c.planting_item}") }
+    if !known(c.produce) { return .Err("${c.id}.produce: unknown item ${c.produce}") }
+    .Ok(())
+}
+
+/// Validate selected services at assembly. The caller verifies the provider
+/// identity and units. A later missing reading pauses only the dependent site.
+fn check_crop_providers(catalog: CropCatalog, available: str -> bool) -> Result<(), str> from { available } {
+    for c in catalog.crops {
+        if !c.enabled { continue }
+        if !c.season.is_empty() && !available("season") { return .Err("${c.id} needs a season provider") }
+        if !c.weather.is_empty() && !available("weather") { return .Err("${c.id} needs a weather provider") }
+        if c.min_light.is_some() && !available("light") { return .Err("${c.id} needs a light reading") }
+        if c.min_nutrients.is_some() && !available("nutrients") { return .Err("${c.id} needs a nutrient reading") }
+        if (c.min_temperature.is_some() || c.max_temperature.is_some()) && !available("temperature") {
+            return .Err("${c.id} needs a temperature reading")
+        }
+        if (c.min_humidity.is_some() || c.max_humidity.is_some()) && !available("humidity") {
+            return .Err("${c.id} needs a humidity reading")
+        }
+    }
+    .Ok(())
+}
+
+// The previous definition can keep its own seed when only another field changes.
+priv fn check_crop_entry(catalog: CropCatalog, crop: Crop) -> Result<(), str> {
+    validate_crop(crop)?
+    if !crop.enabled { return .Ok(()) }
+    for i in 0..catalog.crops.len() {
+        let entry: view Crop = catalog.crops[i]
+        if entry.enabled && entry.id != crop.id && entry.planting_item == crop.planting_item {
+            return .Err("${crop.id} and ${entry.id} both use ${crop.planting_item}. Assign a unique planting_item.")
+        }
+    }
+    .Ok(())
+}
+
+priv fn publish_crop(mut catalog: CropCatalog, move crop: Crop) -> Result<u64, str> {
+    if catalog.crops.len() >= 4096 { return .Err("a crop catalog holds up to 4096 entries") }
+    if catalog.ids.contains(crop.id) { return .Err("duplicate crop id ${crop.id}") }
+    check_crop_entry(catalog, crop)?
+    // Generated blocks share Techarium's namespace and add crop_ and _0.
+    let path = short_name(crop.id)
+    if path.len() > 184 { return .Err("${crop.id} is too long for a crop block path") }
+    if catalog.paths.lookup_str(path) is .Some(owner) {
+        return .Err("${crop.id} shares a crop block path with $owner")
+    }
+    let index = catalog.crops.len()
+    catalog.ids.insert(crop.id.clone(), index)
+    catalog.paths.insert(move path, crop.id.clone())
+    catalog.crops.push(move crop)
+    .Ok(index)
+}
+
+/// Register a four-field Blood contribution using the same rules as a pack document.
+pub fn register_crop(mut catalog: CropCatalog, id: str, habit: str, planting_item: str, produce: str) -> Result<u64, str> {
+    let crop = crop_preset(id, habit, planting_item, produce)?
+    let slot = publish_crop(mut catalog, move crop)?
+    for key in ["id", "habit", "planting_item", "produce"] {
+        catalog.sources.insert("$id#$key", "Blood")
+    }
+    .Ok(slot)
+}
+
+// Decode directly into the selected preset. An explicit false or zero is a real
+// override, so no defaults depend on sentinels or on the order of JSON fields.
+priv fn set_crop_field(mut c: Crop, key: str, val: std.json.Cursor) -> bool fails { std.json.Bad } {
+    match key {
+        "name" => { c.name = val.as_str()? },
+        "planting_item" => { c.planting_item = val.as_str()? },
+        "produce" => { c.produce = val.as_str()? },
+        "enabled" => { c.enabled = val.as_bool()? },
+        "simulation" => { c.simulation = val.as_bool()? },
+        "spacing" => { c.spacing = val.decode<u32>()? },
+        "root_depth" => { c.root_depth = val.decode<u32>()? },
+        "headroom" => { c.headroom = val.decode<u32>()? },
+        "sites" => { c.sites = val.decode<u32>()? },
+        "harvest_tool" => { c.harvest_tool = val.as_str()? },
+        "growth_ticks" => { c.growth_ticks = val.decode<u32>()? },
+        "regrow_ticks" => { c.regrow_ticks = val.decode<u32>()? },
+        "min_yield" => { c.min_yield = val.decode<u32>()? },
+        "max_yield" => { c.max_yield = val.decode<u32>()? },
+        "seed_return" => { c.seed_return = val.decode<u32>()? },
+        "peak_ticks" => { c.peak_ticks = val.decode<u32>()? },
+        "soil" => { c.soil = val.as_str()? },
+        "needs_water" => { c.needs_water = val.as_bool()? },
+        "needs_shelter" => { c.needs_shelter = val.as_bool()? },
+        "needs_pollination" => { c.needs_pollination = val.as_bool()? },
+        "insect_pollinated" => { c.insect_pollinated = val.decode<Option<bool>>()? },
+        "nitrogen_fixer" => { c.nitrogen_fixer = val.as_bool()? },
+        "needs_ventilation" => { c.needs_ventilation = val.as_bool()? },
+        "min_nutrients" => { c.min_nutrients = val.decode<Option<u32>>()? },
+        "min_light" => { c.min_light = val.decode<Option<u32>>()? },
+        "min_temperature" => { c.min_temperature = val.decode<Option<i32>>()? },
+        "max_temperature" => { c.max_temperature = val.decode<Option<i32>>()? },
+        "min_humidity" => { c.min_humidity = val.decode<Option<u32>>()? },
+        "max_humidity" => { c.max_humidity = val.decode<Option<u32>>()? },
+        "season" => { c.season = val.as_str()? },
+        "weather" => { c.weather = val.as_str()? },
+        "shelter_bypasses_season" => { c.shelter_bypasses_season = val.as_bool()? },
+        "shelter_bypasses_weather" => { c.shelter_bypasses_weather = val.as_bool()? },
+        _ => return false,
+    }
+    true
+}
+
+priv fn required_crop_text(row: std.json.Cursor, key: str) -> Result<str, str> {
+    let .Ok(.Some(text)) = try row.opt_str(key) else { return .Err("expected a string for $key") }
+    .Ok(move text)
+}
+
+priv fn read_crop_row(mut catalog: CropCatalog, row: std.json.Cursor, origin: str, patch: bool) -> Result<(), str> {
+    let id = required_crop_text(row, "id")?
+    let crop = if patch {
+        let .Some(i) = catalog.ids.lookup(id) else { return .Err("unknown override id $id") }
+        catalog.crops[i].clone()
+    } else {
+        let habit = required_crop_text(row, "habit")?
+        crop_preset(id, habit, "", "")?
+    }
+    let fields = row
+    let seen = Set.new<str>()
+    loop {
+        let .Ok(next) = try fields.next_field() else { return .Err("expected an object for $id") }
+        let .Some(field) = next else { break }
+        let .Ok(key) = try field.key_str() else { return .Err("invalid field name in $id") }
+        if !seen.insert(key.clone()) { return .Err("duplicate field ${id}.$key") }
+        let ref_key = "$id#$key"
+        if patch {
+            if key == "id" { continue }
+            if key == "habit" { return .Err("${id}.habit changes the footprint. Give it a new id") }
+            if catalog.overrides.lookup(ref_key) is .Some(prior) {
+                return .Err("${id}.$key already overridden by $prior")
+            }
+            catalog.overrides.insert(move ref_key, origin.clone())
+        } else {
+            catalog.sources.insert(move ref_key, origin.clone())
+            if key == "id" || key == "habit" { continue }
+        }
+        let .Ok(known) = try set_crop_field(mut crop, key, field.value) else {
+            return .Err("invalid value for ${id}.$key")
+        }
+        if !known { return .Err("unknown field ${id}.$key") }
+    }
+    if patch {
+        if seen.len() == 1 { return .Err("no fields to override for $id") }
+        let .Some(i) = catalog.ids.lookup(id) else { return .Err("unknown override id $id") }
+        check_crop_entry(catalog, crop)?
+        catalog.crops[i] = move crop
+    } else {
+        let _ = publish_crop(mut catalog, move crop)?
+    }
+    .Ok(())
+}
+
+priv fn read_crop_rows(mut catalog: CropCatalog, root: std.json.Cursor, path: str, key: str) -> Result<(), str> {
+    let .Ok(entries) = try root.get_field(key) else { return .Err("${path}.$key: malformed array") }
+    let .Some(rows) = entries else { return .Ok(()) }
+    let i = 0u64
+    loop {
+        let .Ok(next) = try rows.next_elem() else { return .Err("${path}.${key}[$i]: expected a crop array") }
+        let .Some(row) = next else { break }
+        let origin = "${path}.${key}[$i]"
+        if i >= 4096 { return .Err("$origin: too many entries") }
+        if read_crop_row(mut catalog, row, origin, key == "overrides") is .Err(reason) {
+            return .Err("$origin: $reason")
+        }
+        i += 1
+    }
+    .Ok(())
+}
+
+// Assemble all new definitions before their targeted overrides, even if the
+// author's JSON writer emits object keys in a different order.
+priv fn read_crop_document(mut catalog: CropCatalog, raw: str, path: str) -> Result<(), str> {
+    if raw.len() > 4_194_304 { return .Err("$path exceeds 4 MiB") }
+    let root = std.json.Cursor.new(raw)
+    if (try root.opt_field("id")) is .Ok(.Some(_)) {
+        let cursor = root
+        let .Ok(()) = try cursor.skip_value() else { return .Err("$path: malformed crop") }
+        if !cursor.at_end() { return .Err("$path: extra data after crop") }
+        if read_crop_row(mut catalog, root, path, false) is .Err(reason) { return .Err("$path: $reason") }
+        return .Ok(())
+    }
+    let keys = root
+    let seen = Set.new<str>()
+    loop {
+        let .Ok(next) = try keys.next_field() else { return .Err("$path: expected an object") }
+        let .Some(field) = next else { break }
+        let .Ok(key) = try field.key_str() else { return .Err("$path: invalid key") }
+        if key != "crops" && key != "overrides" { return .Err("$path: expected crops or overrides, got $key") }
+        if !seen.insert(key.clone()) { return .Err("$path: duplicate $key") }
+    }
+    if seen.is_empty() || !keys.at_end() { return .Err("$path: expected one crop or a pack document") }
+    read_crop_rows(mut catalog, root, path, "crops")?
+    read_crop_rows(mut catalog, root, path, "overrides")
+}
+
+/// Decode a four-field crop or a complete pack. No partially valid entries escape.
+pub fn decode_crops(text: str) -> Result<CropCatalog, str> {
+    let catalog = CropCatalog.new()
+    read_crop_document(mut catalog, text, "crops.json")?
+    if catalog.crops.is_empty() { return .Err("crops.json contains no crops") }
+    .Ok(move catalog)
+}

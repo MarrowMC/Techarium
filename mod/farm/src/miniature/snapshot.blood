@@ -1,0 +1,144 @@
+namespace farm
+
+const MINIATURE_SCHEMA: u32 = 1
+
+/// The server supplies an ordered, fully inspected list of reversible changes.
+/// Set complete only after checking the entire affected volume, ownership,
+/// exclusions, permissions and external reservations under the writer lock.
+pub struct MiniatureSurvey {
+    pub terrain: Terrain
+    pub cells: Vec<TransferCell>
+    pub complete: bool = false
+}
+
+// Custody stores this image as historical evidence. The embedded Garden is
+// never substituted for the current Plot.garden, even on restoration.
+@derive(std.Json)
+@std.Json(deny_unknown_fields: true)
+struct MiniatureImage {
+    plot: str
+    name: str
+    owner: str
+    members: Vec<str>
+    dim: i32
+    y: i32
+    gate: Tile
+    host: TransferHost
+    terrain: Terrain
+    garden: Garden
+}
+
+fn Plot.capture_image(p: Plot, terrain: Terrain, terms: TransferTerms) -> str {
+    let image = MiniatureImage {
+        plot: p.id.clone(), name: p.name.clone(), owner: p.owner.clone(), members: p.members.clone(),
+        dim: p.dim, y: p.y, gate: p.gate, host: terms.host.clone(),
+        terrain: terrain.clone(), garden: p.garden.clone()
+    }
+    // A momentary weather reading cannot become a perpetual stored condition.
+    image.terrain.climate = Reading {}
+    std.json.encode(image)
+}
+
+fn Plot.miniature_image(p: Plot) -> Result<MiniatureImage, str> {
+    let .Some(plan) = p.custody.frozen() else { return .Err("No recorded miniature") }
+    let .Some(host) = p.custody.installation() else { return .Err("No installation record") }
+    if plan.schema != MINIATURE_SCHEMA || plan.plot != p.id || plan.owner != p.owner
+        || plan.tick > p.garden.tick || plan.snapshot.len() > 16_777_216 {
+        return .Err("Incompatible miniature or regressed garden clock")
+    }
+    let .Ok(image) = try std.json.decode<MiniatureImage>(plan.snapshot) else {
+        return .Err("Unreadable miniature snapshot")
+    }
+    if image.plot != p.id || image.owner != p.owner || image.name != p.name || image.members != p.members
+        || image.dim != p.dim || image.y != p.y || image.gate != p.gate || image.terrain.area != p.area
+        || image.host != host || image.garden.tick != plan.tick || plan.tick % 4 != 0
+        || image.terrain.columns.len() != p.area.count() {
+        return .Err("Miniature provenance differs from its owning plot")
+    }
+    // Replanting replaces a site ID in place. Reordering, moving or changing
+    // a reserved crop would require a new survey and a different operation.
+    if image.garden.sites.len() != p.garden.sites.len() { return .Err("Stored planting footprint changed") }
+    for i in 0..p.garden.sites.len() {
+        let before: view Site = image.garden.sites[i]
+        let site: view Site = p.garden.sites[i]
+        if site.root != before.root || site.fruit != before.fruit || site.row != before.row
+            || site.plant.crop_id != before.plant.crop_id {
+            return .Err("Stored planting no longer matches its reserved position")
+        }
+    }
+    .Ok(move image)
+}
+
+fn Plot.miniature_terms(p: Plot, book: Almanac, terms: TransferTerms) -> Result<(), str> {
+    let r: view Rules = book.rules
+    if !r.allow_miniature || r.miniature_provider.is_empty() || r.miniature_provider != terms.selected
+        || r.id != terms.host.rules || !terms.permits(p.owner) {
+        return .Err("This pack and authorized installation must both enable miniaturization")
+    }
+    if p.custody.plot() != p.id || p.custody.owner() != p.owner { return .Err("Plot ownership changed") }
+    if !world_bounds(p.area, p.y) {
+        return .Err("Invalid miniature bounds")
+    }
+    if (p.area.max_x - p.area.min_x).to_u32() >= r.max_span
+        || (p.area.max_z - p.area.min_z).to_u32() >= r.max_span
+        || p.garden.fleet.workers.len() > r.workers_per_plot.to_u64()
+        || r.storage_per_crate == 0 || r.storage_per_crate > 65536 {
+        return .Err("Plot exceeds the active pack limits")
+    }
+    .Ok(())
+}
+
+fn Plot.settled_contents(p: Plot) -> Result<(), str> {
+    if p.hand.pending() { return .Err("Finish the player inventory transfer first") }
+    if !p.pending.is_empty() { return .Err("Finish all outstanding world writes first") }
+    if !p.garden.kitchen.stores.is_empty() { return .Err("Disconnect external stores before transfer") }
+    if p.garden.fleet.last_tick is .Some(tick) && tick > p.garden.tick { return .Err("Fleet clock is ahead of the garden") }
+    for worker in p.garden.fleet.workers {
+        if worker.pending() { return .Err("Reconcile outstanding Farmer transfers first") }
+    }
+    for lane in p.garden.taught {
+        if !p.area.inside(lane) { return .Err("A taught path leaves the plot") }
+    }
+    validate_garden(p.garden, p.area)
+}
+
+fn simulated_crop(book: Almanac, id: str) -> Result<u64, str> {
+    let .Some(i) = crop_index(book.crops, id) else { return .Err("Missing or disabled crop $id") }
+    if !book.crops.crops[i].simulation { return .Err("$id requires a physical plot") }
+    .Ok(i)
+}
+
+// Rebuild the same route, microclimate and station observations used by the
+// physical host. Ordinary care and seasonal requirements stay in grow().
+fn Plot.miniature_field(p: Plot, terrain: Terrain, book: Almanac) -> Result<Field, str> {
+    if terrain.area != p.area { return .Err("The terrain belongs to another plot") }
+    let animals = terrain.inputs
+    if animals.cows != 0 || animals.sheep != 0 || animals.chickens != 0 || animals.fish != 0 || animals.bees != 0 {
+        return .Err("Move living animals out of the transfer volume")
+    }
+    let field = survey_field(terrain, p.garden, book.crops, p.gate)?
+    if !field.issue.is_empty() { return .Err(field.issue.clone()) }
+    for site in p.garden.sites {
+        let i = simulated_crop(book, site.plant.crop_id)?
+        let habit = book.crops.crops[i].habit
+        let cell = field.land.at(site.root)
+        if field.blocked.contains(site.key) || ((habit == "canopy" || habit == "vine") && !cell.supported())
+            || ((habit == "wet") != cell.under_water()) {
+            return .Err("Restore the bed or support at (${site.root.x}, ${site.root.z})")
+        }
+    }
+    if p.garden.estate.nursery is .Some(held) {
+        let _ = simulated_crop(book, held.root)?
+        let _ = simulated_crop(book, held.donor)?
+    }
+    for w in p.garden.fleet.workers {
+        if !(field.land.at(w.dock).kind is .Dock) || !(field.land.at(w.crate_at).kind is .Crate) {
+            return .Err("Restore all assigned docks and receiving crates")
+        }
+        if w.job.pickup is .Some(source) && !(field.land.at(source).kind is .Crate) {
+            return .Err("Restore the carrier pickup crate")
+        }
+        if !w.job.crop.is_empty() { let _ = simulated_crop(book, w.job.crop)? }
+    }
+    .Ok(move field)
+}

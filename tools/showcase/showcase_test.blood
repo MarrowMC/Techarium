@@ -1,0 +1,106 @@
+namespace showcase
+
+// Isolated render gate: build the full showcase set into a hermetic temp
+// dir and verify every PNG decodes, is non-empty, and passes the WCAG audit.
+
+priv const REPO: str = "/data/projects/fun/Techarium"
+
+priv fn showcase_expected() -> Vec<str> {
+    [
+        "palette.png", "items_hotbar.png", "world_culinary.png", "sunfield_blocks.png", "sunfield_harvest.png",
+        "sunfield_living.png", "farmer_scale.png", "farmer_turntable.png", "ui_atlas.png",
+        "ui_desk_map.png", "ui_desk_market.png", "ui_desk_orders.png", "ui_guide.png",
+        "ui_widgets.png", "ui_map_layers.png", "ui_audit.png",
+    ]
+}
+
+test "showcase renders and audits" {
+    provide { std.sys.Host } {
+        let out: str = kit.make_temp_dir("/tmp", "test-showcase-")?
+        match try build(REPO, out, true) {
+            .Ok { .. } => {},
+            .Err { error } => {
+                kit.eprint_line(error.message)
+                assert false
+            },
+        }
+        let names: Vec<str> = showcase_expected()
+        assert names.len() == 16u64
+        let i: u64 = 0u64
+        while i < names.len() {
+            let path: str = kit.path_join(out, names[i])
+            let img: kit.Image = match try kit.read_png(path) {
+                .Ok { value } => value,
+                .Err { .. } => {
+                    assert false
+                    kit.Image.new(1u32, 1u32)
+                },
+            }
+            if img.width == 0u32 || img.height == 0u32 {
+                assert false
+            }
+            if img.pixels.len() == 0u64 {
+                assert false
+            }
+            let alpha: u64 = 0u64
+            let colors: Set<u32> = Set.new<u32>()
+            let p: u64 = 0u64
+            while p + 3u64 < img.pixels.len() {
+                if img.pixels[p + 3u64] > 10u8 {
+                    alpha += 1u64
+                    if colors.len() < 8u64 {
+                        let packed: u32 = (img.pixels[p].to_u32() << 24u32)
+                            | (img.pixels[p + 1u64].to_u32() << 16u32)
+                            | (img.pixels[p + 2u64].to_u32() << 8u32)
+                            | img.pixels[p + 3u64].to_u32()
+                        let _ = colors.insert(packed)
+                    }
+                }
+                p += 4u64
+            }
+            if alpha == 0u64 || colors.len() < 4u64 {
+                assert false
+            }
+            if names[i] == "palette.png" && (img.width != 306u32 || img.height != 286u32) {
+                assert false
+            }
+            if names[i] == "ui_atlas.png" && (img.width != 560u32 || img.height != 580u32) {
+                assert false
+            }
+            i += 1u64
+        }
+        let contrasts: Vec<UiContrast> = ui_audit_contrast()
+        if contrasts.len() != 7u64 {
+            assert false
+        }
+        for c in contrasts {
+            if !c.ok {
+                assert false
+            }
+        }
+        kit.remove_tree_if_exists(out)?
+    }
+}
+
+// Every audit line must reach the sheet issues list.
+test "audit collector keeps every issue" {
+    let ui: Ui = ui_new(8u32, 8u32)
+    ui.audit.push("boom")
+    let issues: Vec<str> = []
+    rnd_collect(mut issues, "desk", ui)
+    assert issues.len() == 1u64
+    assert issues[0] == "desk: boom"
+    let clean: Ui = ui_new(8u32, 8u32)
+    let none: Vec<str> = []
+    rnd_collect(mut none, "desk", clean)
+    assert none.len() == 0u64
+}
+
+// Each map layer keeps its fixed caption.
+test "map captions name each layer" {
+    assert ui_map_caption(1u64) == "142 of 357 tiles watered"
+    assert ui_map_caption(2u64) == "12 sheltered in glasshouse"
+    assert ui_map_caption(3u64) == "159 of 357 tiles in bee range"
+    assert ui_map_caption(0u64) == "77 of 90 ripe"
+    assert ui_map_caption(9u64) == "77 of 90 ripe"
+}

@@ -1,0 +1,222 @@
+namespace farm
+
+// Both halves of a moving worker's footprint are occupied. Keep the owner of
+// each dock and harvest site separate from the mutable route being advanced.
+@derive(Copy)
+struct Footprint {
+    dock: Tile
+    at: Tile
+    next: Tile
+    claim: Option<u64>
+}
+
+fn Worker.footprint(w: Worker) -> Footprint {
+    let claim = w.replant
+    if w.order is .Some(order) && order.action.field() { claim = .Some(order.key) }
+    Footprint { dock: w.dock, at: w.at, next: w.next, claim }
+}
+
+priv fn claimed(traffic: [Footprint], id: u64, key: u64) -> bool {
+    for i in 0..traffic.len() {
+        if i != id && traffic[i].claim == .Some(key) { return true }
+    }
+    false
+}
+
+fn in_traffic(traffic: [Footprint], id: u64, tile: Tile) -> bool {
+    for i in 0..traffic.len() {
+        if i == id { continue }
+        if traffic[i].dock == tile || traffic[i].at == tile || traffic[i].next == tile { return true }
+    }
+    false
+}
+
+priv fn Job.includes(job: Job, t: Target) -> bool {
+    if !t.healthy || (!job.crop.is_empty() && t.crop != job.crop) { return false }
+    if job.rows.is_empty() { return true }
+    for row in job.rows { if row == t.row { return true } }
+    false
+}
+
+priv fn Target.available(t: Target, land: Layout) -> bool {
+    let cell = land.at(t.at)
+    if !(cell.kind is .Bed || cell.kind is .Crop || cell.kind is .Trunk
+        || cell.kind is .Trellis || cell.kind is .Water) { return false }
+    !(t.habit == "canopy" || t.habit == "vine") || cell.supported()
+}
+
+priv fn Worker.eligible(w: Worker, t: Target, action: WorkKind) -> bool {
+    if !w.job.includes(t) { return false }
+    if action is .Plant {
+        let replant = w.job.mode is .Harvest && w.job.replant && w.replant == .Some(t.key)
+        return (w.job.mode is .Plant || replant) && t.spent && !t.seed.is_empty()
+    }
+    if t.spent || action != w.job.mode { return false }
+    match action {
+        .Harvest => t.ripe && (w.job.tool.is_empty() || w.job.tool == t.tool)
+            && stock_room(w.cargo) >= std.num.max(1u32, t.capacity_needed),
+        .Water => !t.watered && !t.ripe,
+        .Fertilize => !t.fertilized && !t.ripe,
+        .Pollinate => !t.pollinated && !t.ripe && t.pollinatable,
+        .Weed => t.weedy,
+        _ => false,
+    }
+}
+
+// Most active ticks on a growing field need no search at all.
+fn Worker.has_assignment(w: Worker, id: u64, land: Layout, targets: [Target], traffic: [Footprint]) -> bool {
+    if w.at != w.dock || w.job.mode is .Deliver || stock_total(w.cargo) > 0 { return true }
+    for t in targets {
+        if w.eligible(t, w.job.mode) && t.available(land) && !claimed(traffic, id, t.key) { return true }
+    }
+    false
+}
+
+priv fn Target.material(t: Target, action: WorkKind) -> str {
+    if action is .Plant { return t.seed.clone() }
+    if action is .Fertilize { return "techarium:compost" }
+    ""
+}
+
+// Revalidate on the way and again at the stop. A revision change, an empty
+// tool pack or a moved crate cancels the assignment before any host mutation.
+fn Worker.current(w: Worker, order: Intent, land: Layout, targets: [Target]) -> bool {
+    if order.action is .Charge { return order.at == w.dock }
+    if land.unavailable(order.at) is .Some(_) { return false }
+    if order.action is .Deliver {
+        return w.crate_at == order.at && land.at(order.at).kind is .Crate && stock_total(w.cargo) > 0
+    }
+    if order.action is .Load {
+        if !(land.at(order.at).kind is .Crate) || stock_room(w.cargo) < order.amount { return false }
+        if w.job.mode is .Deliver {
+            return w.job.pickup == .Some(order.at) && w.job.supply == order.item
+        }
+        if order.at != w.crate_at { return false }
+    }
+    for t in targets {
+        if t.key != order.key { continue }
+        if t.revision != order.revision { return false }
+        if !t.available(land) { return false }
+        if order.action is .Load {
+            return w.eligible(t, w.job.mode) && t.material(w.job.mode) == order.item
+        }
+        if t.at != order.at || !w.eligible(t, order.action) { return false }
+        if order.action is .Harvest && stock_total(w.cargo) > 0 { return false }
+        let item = t.material(order.action)
+        return item == order.item && (item.is_empty() || stock_available(w.cargo, item) >= 1)
+    }
+    false
+}
+
+@derive(Copy)
+priv struct Candidate {
+    index: u64
+    stop: Stop
+    action: WorkKind
+    supplied: bool
+}
+
+// Prefer a job the current load can finish. Then serve the longest wait,
+// minimize travel and break ties by stable site identity.
+priv fn Candidate.better(a: Candidate, b: Candidate, targets: [Target]) -> bool {
+    if a.supplied != b.supplied { return a.supplied }
+    let age_a = targets[a.index].ready_since
+    let age_b = targets[b.index].ready_since
+    if age_a != age_b { return age_a < age_b }
+    if a.stop.steps != b.stop.steps { return a.stop.steps < b.stop.steps }
+    targets[a.index].key < targets[b.index].key
+}
+
+priv fn Worker.choose(w: Worker, id: u64, land: Layout, reach: Reach, targets: [Target], traffic: [Footprint]) -> Option<Candidate> {
+    let best: Option<Candidate> = .None
+    let loaded = stock_total(w.cargo) > 0
+    let action = if w.replant is .Some(_) { WorkKind.Plant } else { w.job.mode }
+    if loaded && action is .Harvest { return .None }
+    for i in 0..targets.len() {
+        let t = targets[i]
+        if !w.eligible(t, action) || !t.available(land) || claimed(traffic, id, t.key) { continue }
+        let .Some(stop) = reach.approach(t.at) else { continue }
+        let item = t.material(action)
+        let supplied = item.is_empty() || stock_available(w.cargo, item) > 0
+        if !supplied && (loaded || w.replant is .Some(_)) { continue }
+        let candidate = Candidate { index: i, stop, action, supplied }
+        if best is .Some(old) && !candidate.better(old, targets) { continue }
+        best = .Some(move candidate)
+    }
+    move best
+}
+
+priv fn Worker.start(mut w: Worker, reach: Reach, stop: Tile, order: Intent, tool: str) -> Result<(), str> {
+    let .Ok(path) = reach.path(stop) else { return .Err("Clear a route to the work position") }
+    w.path = move path
+    w.cursor = 0
+    w.order = .Some(order.clone())
+    w.active_tool = tool.clone()
+    w.action = .Idle
+    w.status = "Assigned"
+    .Ok(())
+}
+
+priv fn Worker.load(mut w: Worker, reach: Reach, at: Tile, item: str, key: u64, revision: u64) -> Result<(), str> {
+    let .Some(stop) = reach.approach(at) else { return .Err("Clear a lane beside the supply crate") }
+    let amount = std.num.min(w.job.amount, stock_room(w.cargo))
+    if amount == 0 { return .Err("Free space in the Farmer's pack") }
+    let order = Intent { action: .Load, key, revision, at, item: item.clone(), amount }
+    w.start(reach, stop.tile, order, "load")
+}
+
+/// Plan at most one route, using one breadth-first search for every candidate,
+/// the receiving crate and the checked route home.
+fn Worker.plan(mut w: Worker, id: u64, land: Layout, targets: [Target], traffic: [Footprint]) -> Result<(), str> {
+    let blocked = Vec.with_capacity<Tile>(traffic.len() * 3)
+    for i in 0..traffic.len() {
+        if i == id { continue }
+        blocked.push(traffic[i].at)
+        blocked.push(traffic[i].next)
+        blocked.push(traffic[i].dock)
+    }
+    let .Ok(reach) = land.traffic_map(w.at, .Some(w.dock), blocked.view_of()) else {
+        return .Err("Clear the Farmer's lane")
+    }
+    if !reach.has(w.dock) { return .Err("Clear the return route to the dock") }
+    let held = stock_total(w.cargo)
+    if held == 0 && w.service_interval > 0 && w.steps >= w.service_interval {
+        let home = Intent { action: .Charge, at: w.dock }
+        return w.start(reach, w.dock, home, "")
+    }
+    let .Some(unload) = reach.approach(w.crate_at) else { return .Err("Clear a lane beside the receiving crate") }
+    if w.job.mode is .Deliver {
+        if held == 0 {
+            let .Some(pickup) = w.job.pickup else { return .Err("Select a supply crate") }
+            if !(land.at(pickup).kind is .Crate) { return .Err("Restore the supply crate") }
+            let item = w.job.supply.clone()
+            return w.load(reach, pickup, item, 0, 0)
+        }
+    } else if w.choose(id, land, reach, targets, traffic) is .Some(chosen) {
+        let t = targets[chosen.index]
+        let item = t.material(chosen.action)
+        if !chosen.supplied {
+            let store = w.crate_at
+            return w.load(reach, store, item, t.key, t.revision)
+        }
+        let work = Intent {
+            action: chosen.action, at: t.at, key: t.key, revision: t.revision,
+            amount: if item.is_empty() { 0u32 } else { 1u32 }, item: move item
+        }
+        return w.start(reach, chosen.stop.tile, work, t.tool)
+    }
+    w.replant = .None
+    if held > 0 {
+        let drop = Intent { action: .Deliver, at: w.crate_at, amount: held }
+        return w.start(reach, unload.tile, drop, "load")
+    }
+    if w.at != w.dock {
+        let home = Intent { action: .Charge, at: w.dock }
+        return w.start(reach, w.dock, home, "")
+    }
+    w.action = .Wait
+    w.active_tool = ""
+    w.status = "No reachable work in this assignment"
+    w.retry = 3
+    .Ok(())
+}

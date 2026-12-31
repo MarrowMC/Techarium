@@ -1,0 +1,1613 @@
+{
+  "recipes": [
+    {
+      "id": "techarium:crispy_falafel",
+      "name": "Crispy Falafel",
+      "station": "fryer",
+      "output": "techarium:crispy_falafel",
+      "count": 2,
+      "ticks": 130,
+      "inputs": [
+        {
+          "item": "techarium:chickpea",
+          "count": 2
+        },
+        {
+          "item": "techarium:garlic",
+          "count": 1
+        },
+        {
+          "item": "techarium:cilantro",
+          "count": 1
+        },
+        {
+          "item": "techarium:cumin",
+          "count": 1
+        },
+        {
+          "item": "techarium:flour",
+          "count": 1
+        }
+      ],
+      "nutrition": 8,
+      "cuisine": "mediterranean",
+      "course": "snack",
+      "nutrients": [
+        "protein",
+        "vegetable",
+        "spice_ferment"
+      ],
+      "saturation": 72,
+      "consume_ticks": 28
+    },
+    {
+      "id": "techarium:stuffed_dolma",
+      "name": "Stuffed Dolma",
+      "station": "steamer",
+      "output": "techarium:stuffed_dolma",
+      "count": 2,
+      "ticks": 160,
+      "inputs": [
+        {
+          "item": "techarium:rice",
+          "count": 1
+        },
+        {
+          "item": "techarium:grape",
+          "count": 1
+        },
+        {
+          "item": "techarium:onion",
+          "count": 1
+        },
+        {
+          "item": "techarium:mint",
+          "count": 1
+        },
+        {
+          "item": "techarium:lemon_juice",
+          "count": 1,
+          "returns": "minecraft:glass_bottle"
+        }
+      ],
+      "nutrition": 7,
+      "cuisine": "mediterranean",
+      "course": "snack",
+      "nutrients": [
+        "grain",
+        "vegetable",
+        "fruit"
+      ],
+      "saturation": 64,
+      "consume_ticks": 28
+    },
+    {
+      "id": "techarium:tabouleh_salad",
+      "name": "Tabouleh Salad",
+      "station": "counter",
+      "output": "techarium:tabouleh_salad",
+      "count": 1,
+      "ticks": 25,
+      "inputs": [
+        {
+          "item": "minecraft:wheat",
+          "count": 1
+        },
+        {
+          "item": "techarium:tomato",
+          "count": 1
+        },
+        {
+          "item": "techarium:cilantro",
+          "count": 1
+        },
+        {
+          "item": "techarium:mint",
+          "count": 1
+        },
+        {
+          "item": "techarium:lemon_juice",
+          "count": 1,
+          "returns": "minecraft:glass_bottle"
+        },
+        {
+          "item": "techarium:cooking_oil",
+          "count": 1,
+          "returns": "minecraft:glass_bottle"
+        },
+        {
+          "item": "minecraft:bowl",
+          "count": 1
+        }
+      ],
+      "nutrition": 7,
+      "cuisine": "mediterranean",
+      "course": "snack",
+      "nutrients": [
+        "grain",
+        "vegetable"
+      ],
+      "saturation": 62,
+      "consume_ticks": 28,
+      "container": "minecraft:bowl",
+      "effects": [
+        "vitality"
+      ]
+    },
+    {
+      "id": "techarium:fattoush_salad",
+      "name": "Fattoush Salad",
+      "station": "counter",
+      "output": "techarium:fattoush_salad",
+      "count": 1,
+      "ticks": 25,
+      "inputs": [
+        {
+          "item": "minecraft:bread",
+          "count": 1
+        },
+        {
+          "item": "techarium:cucumber",
+          "count": 1
+        },
+        {
+          "item": "techarium:tomato",
+          "count": 1
+        },
+        {
+          "item": "techarium:lettuce",
+          "count": 1
+        },
+        {
+          "item": "techarium:lemon_juice",
+          "count": 1,
+          "returns": "minecraft:glass_bottle"
+        },
+        {
+          "item": "minecraft:bowl",
+          "count": 1
+        }
+      ],
+      "nutrition": 7,
+      "cuisine": "mediterranean",
+      "course": "snack",
+      "nutrients": [
+        "grain",
+        "vegetable"
+      ],
+      "saturation": 60,
+      "consume_ticks": 28,
+      "container": "minecraft:bowl"
+    },
+    {
+      "id": "techarium:greek_salad",
+      "name": "Greek Village Salad",
+      "station": "counter",
+      "output": "techarium:greek_salad",
+      "count": 1,
+      "ticks": 25,
+      "inputs": [
+        {
+          "item": "techarium:cucumber",
+          "count": 1
+        },
+        {
+          "item": "techarium:tomato",
+          "count": 1
+        },
+        {
+          "item": "techarium:feta",
+          "count": 1
+        },
+        {
+          "item": "techarium:olive",
+          "count": 2
+        },
+        {
+          "item": "techarium:oregano",
+          "count": 1
+        },
+        {
+          "item": "techarium:cooking_oil",
+          "count": 1,
+          "returns": "minecraft:glass_bottle"
+        },
+        {
+          "item": "minecraft:bowl",
+          "count": 1
+        }
+      ],
+      "nutrition": 7,
+      "cuisine": "mediterranean",
+      "course": "snack",
+      "nutrients": [
+        "vegetable",
+        "dairy_oil"
+      ],
+      "saturation": 62,
+      "consume_ticks": 28,
+      "container": "minecraft:bowl",
+      "effects": [
+        "vitality"
+      ]
+    },
+    {
+      "id": "techarium:muhammara_dip",
+      "name": "Muhammara Dip",
+      "station": "counter",
+      "output": "techarium:muhammara_dip",
+      "count": 1,
+      "ticks": 30,
+      "inputs": [
+        {
+          "item": "techarium:pepper",
+          "count": 1
+        },
+        {
+          "item": "techarium:almond",
+          "count": 1
+        },
+        {
+          "item": "minecraft:bread",
+          "count": 1
+        },
+        {
+          "item": "techarium:pomegranate_molasses",
+          "count": 1,
+          "returns": "minecraft:glass_bottle"
+        },
+        {
+          "item": "techarium:cumin",
+          "count": 1
+        },
+        {
+          "item": "minecraft:bowl",
+          "count": 1
+        }
+      ],
+      "nutrition": 8,
+      "cuisine": "mediterranean",
+      "course": "snack",
+      "nutrients": [
+        "vegetable",
+        "fruit",
+        "spice_ferment"
+      ],
+      "saturation": 68,
+      "consume_ticks": 28,
+      "container": "minecraft:bowl"
+    },
+    {
+      "id": "techarium:shakshuka",
+      "name": "Skillet Shakshuka",
+      "station": "wok",
+      "output": "techarium:shakshuka",
+      "count": 1,
+      "ticks": 100,
+      "inputs": [
+        {
+          "item": "minecraft:egg",
+          "count": 2
+        },
+        {
+          "item": "techarium:crushed_tomato",
+          "count": 1
+        },
+        {
+          "item": "techarium:pepper",
+          "count": 1
+        },
+        {
+          "item": "techarium:onion",
+          "count": 1
+        },
+        {
+          "item": "techarium:cumin",
+          "count": 1
+        },
+        {
+          "item": "minecraft:bowl",
+          "count": 1
+        }
+      ],
+      "nutrition": 10,
+      "cuisine": "mediterranean",
+      "course": "curry_stew",
+      "nutrients": [
+        "protein",
+        "vegetable"
+      ],
+      "saturation": 80,
+      "consume_ticks": 36,
+      "container": "minecraft:bowl",
+      "effects": [
+        "warmth"
+      ]
+    },
+    {
+      "id": "techarium:menemen",
+      "name": "Soft Menemen",
+      "station": "wok",
+      "output": "techarium:menemen",
+      "count": 1,
+      "ticks": 100,
+      "inputs": [
+        {
+          "item": "minecraft:egg",
+          "count": 2
+        },
+        {
+          "item": "techarium:tomato",
+          "count": 1
+        },
+        {
+          "item": "techarium:pepper",
+          "count": 1
+        },
+        {
+          "item": "techarium:onion",
+          "count": 1
+        },
+        {
+          "item": "minecraft:bowl",
+          "count": 1
+        }
+      ],
+      "nutrition": 9,
+      "cuisine": "mediterranean",
+      "course": "staple",
+      "nutrients": [
+        "protein",
+        "vegetable"
+      ],
+      "saturation": 76,
+      "consume_ticks": 36,
+      "container": "minecraft:bowl"
+    },
+    {
+      "id": "techarium:kibbeh",
+      "name": "Baked Kibbeh",
+      "station": "oven",
+      "output": "techarium:kibbeh",
+      "count": 2,
+      "ticks": 220,
+      "inputs": [
+        {
+          "item": "minecraft:wheat",
+          "count": 1
+        },
+        {
+          "item": "minecraft:beef",
+          "count": 1
+        },
+        {
+          "item": "techarium:onion",
+          "count": 1
+        },
+        {
+          "item": "techarium:cumin",
+          "count": 1
+        }
+      ],
+      "nutrition": 10,
+      "cuisine": "mediterranean",
+      "course": "snack",
+      "nutrients": [
+        "grain",
+        "protein",
+        "spice_ferment"
+      ],
+      "saturation": 80,
+      "consume_ticks": 28
+    },
+    {
+      "id": "techarium:mujadara",
+      "name": "Lentil Mujadara",
+      "station": "vat",
+      "output": "techarium:mujadara",
+      "count": 1,
+      "ticks": 150,
+      "inputs": [
+        {
+          "item": "techarium:lentil",
+          "count": 2
+        },
+        {
+          "item": "techarium:rice",
+          "count": 1
+        },
+        {
+          "item": "techarium:onion",
+          "count": 1
+        },
+        {
+          "item": "techarium:cooking_oil",
+          "count": 1,
+          "returns": "minecraft:glass_bottle"
+        },
+        {
+          "item": "minecraft:bowl",
+          "count": 1
+        }
+      ],
+      "nutrition": 9,
+      "cuisine": "mediterranean",
+      "course": "rice",
+      "nutrients": [
+        "grain",
+        "protein"
+      ],
+      "saturation": 78,
+      "consume_ticks": 36,
+      "container": "minecraft:bowl"
+    },
+    {
+      "id": "techarium:zaatar_manakish",
+      "name": "Zaatar Manakish",
+      "station": "oven",
+      "output": "techarium:zaatar_manakish",
+      "count": 2,
+      "ticks": 200,
+      "inputs": [
+        {
+          "item": "techarium:dough",
+          "count": 1
+        },
+        {
+          "item": "techarium:zaatar",
+          "count": 1
+        },
+        {
+          "item": "techarium:cooking_oil",
+          "count": 1,
+          "returns": "minecraft:glass_bottle"
+        }
+      ],
+      "nutrition": 8,
+      "cuisine": "mediterranean",
+      "course": "bread",
+      "nutrients": [
+        "grain",
+        "spice_ferment"
+      ],
+      "saturation": 70,
+      "consume_ticks": 28
+    },
+    {
+      "id": "techarium:cheese_pide",
+      "name": "Cheese Pide Boat",
+      "station": "oven",
+      "output": "techarium:cheese_pide",
+      "count": 1,
+      "ticks": 220,
+      "inputs": [
+        {
+          "item": "techarium:dough",
+          "count": 1
+        },
+        {
+          "item": "techarium:cheese",
+          "count": 1
+        },
+        {
+          "item": "minecraft:egg",
+          "count": 1
+        }
+      ],
+      "nutrition": 10,
+      "cuisine": "mediterranean",
+      "course": "sandwich",
+      "nutrients": [
+        "grain",
+        "dairy_oil",
+        "protein"
+      ],
+      "saturation": 82,
+      "consume_ticks": 32
+    },
+    {
+      "id": "techarium:spinach_pide",
+      "name": "Spinach Pide Boat",
+      "station": "oven",
+      "output": "techarium:spinach_pide",
+      "count": 1,
+      "ticks": 220,
+      "inputs": [
+        {
+          "item": "techarium:dough",
+          "count": 1
+        },
+        {
+          "item": "techarium:spinach",
+          "count": 1
+        },
+        {
+          "item": "techarium:feta",
+          "count": 1
+        },
+        {
+          "item": "techarium:onion",
+          "count": 1
+        }
+      ],
+      "nutrition": 9,
+      "cuisine": "mediterranean",
+      "course": "sandwich",
+      "nutrients": [
+        "grain",
+        "vegetable",
+        "dairy_oil"
+      ],
+      "saturation": 78,
+      "consume_ticks": 32
+    },
+    {
+      "id": "techarium:turkish_lahmacun",
+      "name": "Turkish Lahmacun",
+      "station": "oven",
+      "output": "techarium:turkish_lahmacun",
+      "count": 2,
+      "ticks": 220,
+      "inputs": [
+        {
+          "item": "techarium:dough",
+          "count": 1
+        },
+        {
+          "item": "minecraft:beef",
+          "count": 1
+        },
+        {
+          "item": "techarium:tomato",
+          "count": 1
+        },
+        {
+          "item": "techarium:onion",
+          "count": 1
+        },
+        {
+          "item": "techarium:chili_pepper",
+          "count": 1
+        }
+      ],
+      "nutrition": 10,
+      "cuisine": "mediterranean",
+      "course": "sandwich",
+      "nutrients": [
+        "grain",
+        "protein",
+        "vegetable"
+      ],
+      "saturation": 82,
+      "consume_ticks": 32,
+      "effects": [
+        "zest"
+      ]
+    },
+    {
+      "id": "techarium:lamb_shish_kebab",
+      "name": "Lamb Shish Kebab",
+      "station": "oven",
+      "output": "techarium:lamb_shish_kebab",
+      "count": 2,
+      "ticks": 220,
+      "inputs": [
+        {
+          "item": "minecraft:mutton",
+          "count": 1
+        },
+        {
+          "item": "techarium:pepper",
+          "count": 1
+        },
+        {
+          "item": "techarium:onion",
+          "count": 1
+        },
+        {
+          "item": "techarium:cumin",
+          "count": 1
+        }
+      ],
+      "nutrition": 11,
+      "cuisine": "mediterranean",
+      "course": "roast_grill",
+      "nutrients": [
+        "protein",
+        "vegetable",
+        "spice_ferment"
+      ],
+      "saturation": 86,
+      "consume_ticks": 36
+    },
+    {
+      "id": "techarium:chicken_shish_taouk",
+      "name": "Chicken Shish Taouk",
+      "station": "oven",
+      "output": "techarium:chicken_shish_taouk",
+      "count": 2,
+      "ticks": 220,
+      "inputs": [
+        {
+          "item": "minecraft:chicken",
+          "count": 1
+        },
+        {
+          "item": "techarium:garlic",
+          "count": 1
+        },
+        {
+          "item": "techarium:yogurt",
+          "count": 1,
+          "returns": "techarium:jar"
+        },
+        {
+          "item": "techarium:lemon_juice",
+          "count": 1,
+          "returns": "minecraft:glass_bottle"
+        }
+      ],
+      "nutrition": 11,
+      "cuisine": "mediterranean",
+      "course": "roast_grill",
+      "nutrients": [
+        "protein",
+        "dairy_oil"
+      ],
+      "saturation": 85,
+      "consume_ticks": 36
+    },
+    {
+      "id": "techarium:beef_kofta_plate",
+      "name": "Beef Kofta Plate",
+      "station": "oven",
+      "output": "techarium:beef_kofta_plate",
+      "count": 2,
+      "ticks": 220,
+      "inputs": [
+        {
+          "item": "minecraft:beef",
+          "count": 1
+        },
+        {
+          "item": "techarium:onion",
+          "count": 1
+        },
+        {
+          "item": "techarium:cilantro",
+          "count": 1
+        },
+        {
+          "item": "techarium:cumin",
+          "count": 1
+        },
+        {
+          "item": "techarium:chili_flakes",
+          "count": 1
+        }
+      ],
+      "nutrition": 11,
+      "cuisine": "mediterranean",
+      "course": "roast_grill",
+      "nutrients": [
+        "protein",
+        "spice_ferment"
+      ],
+      "saturation": 86,
+      "consume_ticks": 36,
+      "effects": [
+        "zest"
+      ]
+    },
+    {
+      "id": "techarium:chicken_shawarma_plate",
+      "name": "Chicken Shawarma Plate",
+      "station": "oven",
+      "output": "techarium:chicken_shawarma_plate",
+      "count": 1,
+      "ticks": 220,
+      "inputs": [
+        {
+          "item": "minecraft:chicken",
+          "count": 1
+        },
+        {
+          "item": "techarium:yogurt",
+          "count": 1,
+          "returns": "techarium:jar"
+        },
+        {
+          "item": "techarium:garlic",
+          "count": 1
+        },
+        {
+          "item": "techarium:fries",
+          "count": 1
+        }
+      ],
+      "nutrition": 12,
+      "cuisine": "mediterranean",
+      "course": "roast_grill",
+      "nutrients": [
+        "protein",
+        "vegetable",
+        "dairy_oil"
+      ],
+      "saturation": 90,
+      "consume_ticks": 36
+    },
+    {
+      "id": "techarium:pork_souvlaki_plate",
+      "name": "Pork Souvlaki Plate",
+      "station": "oven",
+      "output": "techarium:pork_souvlaki_plate",
+      "count": 2,
+      "ticks": 220,
+      "inputs": [
+        {
+          "item": "minecraft:porkchop",
+          "count": 1
+        },
+        {
+          "item": "techarium:lemon_juice",
+          "count": 1,
+          "returns": "minecraft:glass_bottle"
+        },
+        {
+          "item": "techarium:oregano",
+          "count": 1
+        },
+        {
+          "item": "techarium:onion",
+          "count": 1
+        },
+        {
+          "item": "techarium:tomato",
+          "count": 1
+        }
+      ],
+      "nutrition": 11,
+      "cuisine": "mediterranean",
+      "course": "roast_grill",
+      "nutrients": [
+        "protein",
+        "vegetable"
+      ],
+      "saturation": 85,
+      "consume_ticks": 36
+    },
+    {
+      "id": "techarium:spanakopita",
+      "name": "Spinach Spanakopita",
+      "station": "oven",
+      "output": "techarium:spanakopita",
+      "count": 2,
+      "ticks": 220,
+      "inputs": [
+        {
+          "item": "techarium:dough",
+          "count": 1
+        },
+        {
+          "item": "techarium:spinach",
+          "count": 2
+        },
+        {
+          "item": "techarium:feta",
+          "count": 1
+        }
+      ],
+      "nutrition": 9,
+      "cuisine": "mediterranean",
+      "course": "snack",
+      "nutrients": [
+        "grain",
+        "vegetable",
+        "dairy_oil"
+      ],
+      "saturation": 78,
+      "consume_ticks": 28
+    },
+    {
+      "id": "techarium:greek_moussaka",
+      "name": "Greek Moussaka",
+      "station": "oven",
+      "output": "techarium:greek_moussaka",
+      "count": 1,
+      "ticks": 240,
+      "inputs": [
+        {
+          "item": "techarium:eggplant",
+          "count": 1
+        },
+        {
+          "item": "minecraft:potato",
+          "count": 1
+        },
+        {
+          "item": "minecraft:beef",
+          "count": 1
+        },
+        {
+          "item": "techarium:tomato_sauce",
+          "count": 1,
+          "returns": "techarium:jar"
+        },
+        {
+          "item": "techarium:cheese",
+          "count": 1
+        }
+      ],
+      "nutrition": 12,
+      "cuisine": "mediterranean",
+      "course": "roast_grill",
+      "nutrients": [
+        "vegetable",
+        "protein",
+        "dairy_oil"
+      ],
+      "saturation": 90,
+      "consume_ticks": 36,
+      "effects": [
+        "nourish"
+      ]
+    },
+    {
+      "id": "techarium:stuffed_eggplant_imam",
+      "name": "Stuffed Eggplant Imam",
+      "station": "oven",
+      "output": "techarium:stuffed_eggplant_imam",
+      "count": 1,
+      "ticks": 220,
+      "inputs": [
+        {
+          "item": "techarium:eggplant",
+          "count": 2
+        },
+        {
+          "item": "techarium:onion",
+          "count": 1
+        },
+        {
+          "item": "techarium:tomato",
+          "count": 1
+        },
+        {
+          "item": "techarium:garlic",
+          "count": 1
+        },
+        {
+          "item": "techarium:cooking_oil",
+          "count": 1,
+          "returns": "minecraft:glass_bottle"
+        }
+      ],
+      "nutrition": 8,
+      "cuisine": "mediterranean",
+      "course": "curry_stew",
+      "nutrients": [
+        "vegetable"
+      ],
+      "saturation": 70,
+      "consume_ticks": 36
+    },
+    {
+      "id": "techarium:persian_tahdig",
+      "name": "Persian Tahdig",
+      "station": "steamer",
+      "output": "techarium:persian_tahdig",
+      "count": 1,
+      "ticks": 160,
+      "inputs": [
+        {
+          "item": "techarium:rice",
+          "count": 2
+        },
+        {
+          "item": "minecraft:water_bucket",
+          "count": 1,
+          "returns": "minecraft:bucket"
+        },
+        {
+          "item": "techarium:saffron",
+          "count": 1
+        },
+        {
+          "item": "techarium:butter",
+          "count": 1
+        },
+        {
+          "item": "minecraft:bowl",
+          "count": 1
+        }
+      ],
+      "nutrition": 10,
+      "cuisine": "mediterranean",
+      "course": "rice",
+      "nutrients": [
+        "grain",
+        "dairy_oil",
+        "spice_ferment"
+      ],
+      "saturation": 80,
+      "consume_ticks": 36,
+      "container": "minecraft:bowl"
+    },
+    {
+      "id": "techarium:fesenjan_pomegranate_stew",
+      "name": "Fesenjan Pomegranate Stew",
+      "station": "vat",
+      "output": "techarium:fesenjan_pomegranate_stew",
+      "count": 1,
+      "ticks": 160,
+      "inputs": [
+        {
+          "item": "minecraft:chicken",
+          "count": 1
+        },
+        {
+          "item": "techarium:almond",
+          "count": 1
+        },
+        {
+          "item": "techarium:pomegranate_molasses",
+          "count": 1,
+          "returns": "minecraft:glass_bottle"
+        },
+        {
+          "item": "techarium:onion",
+          "count": 1
+        },
+        {
+          "item": "minecraft:bowl",
+          "count": 1
+        }
+      ],
+      "nutrition": 11,
+      "cuisine": "mediterranean",
+      "course": "curry_stew",
+      "nutrients": [
+        "protein",
+        "fruit"
+      ],
+      "saturation": 86,
+      "consume_ticks": 36,
+      "container": "minecraft:bowl"
+    },
+    {
+      "id": "techarium:ghormeh_sabzi",
+      "name": "Ghormeh Sabzi",
+      "station": "vat",
+      "output": "techarium:ghormeh_sabzi",
+      "count": 1,
+      "ticks": 160,
+      "inputs": [
+        {
+          "item": "minecraft:mutton",
+          "count": 1
+        },
+        {
+          "item": "techarium:bean",
+          "count": 1
+        },
+        {
+          "item": "techarium:herbs",
+          "count": 1
+        },
+        {
+          "item": "techarium:cilantro",
+          "count": 1
+        },
+        {
+          "item": "techarium:lemon_juice",
+          "count": 1,
+          "returns": "minecraft:glass_bottle"
+        },
+        {
+          "item": "minecraft:bowl",
+          "count": 1
+        }
+      ],
+      "nutrition": 11,
+      "cuisine": "mediterranean",
+      "course": "curry_stew",
+      "nutrients": [
+        "protein",
+        "vegetable",
+        "spice_ferment"
+      ],
+      "saturation": 88,
+      "consume_ticks": 36,
+      "container": "minecraft:bowl"
+    },
+    {
+      "id": "techarium:zereshk_polo",
+      "name": "Zereshk Polo",
+      "station": "steamer",
+      "output": "techarium:zereshk_polo",
+      "count": 1,
+      "ticks": 160,
+      "inputs": [
+        {
+          "item": "techarium:rice",
+          "count": 2
+        },
+        {
+          "item": "minecraft:water_bucket",
+          "count": 1,
+          "returns": "minecraft:bucket"
+        },
+        {
+          "item": "techarium:cranberry",
+          "count": 1
+        },
+        {
+          "item": "techarium:saffron",
+          "count": 1
+        },
+        {
+          "item": "techarium:butter",
+          "count": 1
+        },
+        {
+          "item": "minecraft:bowl",
+          "count": 1
+        }
+      ],
+      "nutrition": 10,
+      "cuisine": "mediterranean",
+      "course": "rice",
+      "nutrients": [
+        "grain",
+        "fruit",
+        "dairy_oil"
+      ],
+      "saturation": 82,
+      "consume_ticks": 36,
+      "container": "minecraft:bowl"
+    },
+    {
+      "id": "techarium:kashke_bademjan",
+      "name": "Kashke Bademjan",
+      "station": "vat",
+      "output": "techarium:kashke_bademjan",
+      "count": 1,
+      "ticks": 140,
+      "inputs": [
+        {
+          "item": "techarium:eggplant",
+          "count": 2
+        },
+        {
+          "item": "techarium:onion",
+          "count": 1
+        },
+        {
+          "item": "techarium:mint",
+          "count": 1
+        },
+        {
+          "item": "techarium:yogurt",
+          "count": 1,
+          "returns": "techarium:jar"
+        },
+        {
+          "item": "techarium:garlic",
+          "count": 1
+        },
+        {
+          "item": "minecraft:bowl",
+          "count": 1
+        }
+      ],
+      "nutrition": 8,
+      "cuisine": "mediterranean",
+      "course": "snack",
+      "nutrients": [
+        "vegetable",
+        "dairy_oil"
+      ],
+      "saturation": 70,
+      "consume_ticks": 28,
+      "container": "minecraft:bowl"
+    },
+    {
+      "id": "techarium:turkish_lentil_soup",
+      "name": "Turkish Lentil Soup",
+      "station": "vat",
+      "output": "techarium:turkish_lentil_soup",
+      "count": 1,
+      "ticks": 150,
+      "inputs": [
+        {
+          "item": "techarium:lentil",
+          "count": 2
+        },
+        {
+          "item": "techarium:onion",
+          "count": 1
+        },
+        {
+          "item": "minecraft:carrot",
+          "count": 1
+        },
+        {
+          "item": "techarium:cumin",
+          "count": 1
+        },
+        {
+          "item": "techarium:lemon_juice",
+          "count": 1,
+          "returns": "minecraft:glass_bottle"
+        },
+        {
+          "item": "minecraft:bowl",
+          "count": 1
+        }
+      ],
+      "nutrition": 9,
+      "cuisine": "mediterranean",
+      "course": "soup",
+      "nutrients": [
+        "protein",
+        "vegetable"
+      ],
+      "saturation": 78,
+      "consume_ticks": 32,
+      "container": "minecraft:bowl",
+      "effects": [
+        "warmth"
+      ]
+    },
+    {
+      "id": "techarium:avgolemono_soup",
+      "name": "Avgolemono Soup",
+      "station": "vat",
+      "output": "techarium:avgolemono_soup",
+      "count": 1,
+      "ticks": 150,
+      "inputs": [
+        {
+          "item": "minecraft:chicken",
+          "count": 1
+        },
+        {
+          "item": "techarium:rice",
+          "count": 1
+        },
+        {
+          "item": "minecraft:egg",
+          "count": 1
+        },
+        {
+          "item": "techarium:lemon_juice",
+          "count": 1,
+          "returns": "minecraft:glass_bottle"
+        },
+        {
+          "item": "minecraft:bowl",
+          "count": 1
+        }
+      ],
+      "nutrition": 10,
+      "cuisine": "mediterranean",
+      "course": "soup",
+      "nutrients": [
+        "protein",
+        "grain"
+      ],
+      "saturation": 80,
+      "consume_ticks": 32,
+      "container": "minecraft:bowl",
+      "effects": [
+        "warmth"
+      ]
+    },
+    {
+      "id": "techarium:saganaki_cheese",
+      "name": "Saganaki Cheese",
+      "station": "fryer",
+      "output": "techarium:saganaki_cheese",
+      "count": 1,
+      "ticks": 130,
+      "inputs": [
+        {
+          "item": "techarium:cheese",
+          "count": 2
+        },
+        {
+          "item": "techarium:flour",
+          "count": 1
+        },
+        {
+          "item": "techarium:lemon_juice",
+          "count": 1,
+          "returns": "minecraft:glass_bottle"
+        }
+      ],
+      "nutrition": 9,
+      "cuisine": "mediterranean",
+      "course": "snack",
+      "nutrients": [
+        "dairy_oil",
+        "grain"
+      ],
+      "saturation": 74,
+      "consume_ticks": 28
+    },
+    {
+      "id": "techarium:pistachio_baklava",
+      "name": "Pistachio Baklava",
+      "station": "oven",
+      "output": "techarium:pistachio_baklava",
+      "count": 2,
+      "ticks": 220,
+      "inputs": [
+        {
+          "item": "techarium:dough",
+          "count": 1
+        },
+        {
+          "item": "techarium:pistachio",
+          "count": 2
+        },
+        {
+          "item": "minecraft:honey_bottle",
+          "count": 1,
+          "returns": "minecraft:glass_bottle"
+        },
+        {
+          "item": "techarium:butter",
+          "count": 1
+        }
+      ],
+      "nutrition": 11,
+      "cuisine": "mediterranean",
+      "course": "sweet",
+      "nutrients": [
+        "grain",
+        "dairy_oil"
+      ],
+      "saturation": 84,
+      "consume_ticks": 28
+    },
+    {
+      "id": "techarium:knafeh_pastry",
+      "name": "Knafeh Pastry",
+      "station": "oven",
+      "output": "techarium:knafeh_pastry",
+      "count": 1,
+      "ticks": 220,
+      "inputs": [
+        {
+          "item": "techarium:dough",
+          "count": 1
+        },
+        {
+          "item": "techarium:cheese",
+          "count": 1
+        },
+        {
+          "item": "techarium:syrup",
+          "count": 1,
+          "returns": "minecraft:glass_bottle"
+        },
+        {
+          "item": "techarium:pistachio",
+          "count": 1
+        }
+      ],
+      "nutrition": 11,
+      "cuisine": "mediterranean",
+      "course": "sweet",
+      "nutrients": [
+        "grain",
+        "dairy_oil"
+      ],
+      "saturation": 85,
+      "consume_ticks": 28
+    },
+    {
+      "id": "techarium:date_maamoul",
+      "name": "Date Maamoul",
+      "station": "oven",
+      "output": "techarium:date_maamoul",
+      "count": 3,
+      "ticks": 200,
+      "inputs": [
+        {
+          "item": "techarium:flour",
+          "count": 1
+        },
+        {
+          "item": "techarium:date",
+          "count": 2
+        },
+        {
+          "item": "techarium:butter",
+          "count": 1
+        },
+        {
+          "item": "techarium:cardamom",
+          "count": 1
+        }
+      ],
+      "nutrition": 9,
+      "cuisine": "mediterranean",
+      "course": "sweet",
+      "nutrients": [
+        "grain",
+        "fruit",
+        "dairy_oil"
+      ],
+      "saturation": 74,
+      "consume_ticks": 28
+    },
+    {
+      "id": "techarium:sesame_halva",
+      "name": "Sesame Halva",
+      "station": "vat",
+      "output": "techarium:sesame_halva",
+      "count": 1,
+      "ticks": 140,
+      "inputs": [
+        {
+          "item": "techarium:tahini",
+          "count": 1,
+          "returns": "techarium:jar"
+        },
+        {
+          "item": "minecraft:honey_bottle",
+          "count": 1,
+          "returns": "minecraft:glass_bottle"
+        },
+        {
+          "item": "minecraft:sugar",
+          "count": 1
+        }
+      ],
+      "nutrition": 10,
+      "cuisine": "mediterranean",
+      "course": "sweet",
+      "nutrients": [
+        "dairy_oil",
+        "spice_ferment"
+      ],
+      "saturation": 78,
+      "consume_ticks": 28
+    },
+    {
+      "id": "techarium:fig_honey_yogurt",
+      "name": "Fig Honey Yogurt",
+      "station": "counter",
+      "output": "techarium:fig_honey_yogurt",
+      "count": 1,
+      "ticks": 25,
+      "inputs": [
+        {
+          "item": "techarium:yogurt",
+          "count": 1,
+          "returns": "techarium:jar"
+        },
+        {
+          "item": "techarium:fig",
+          "count": 2
+        },
+        {
+          "item": "minecraft:honey_bottle",
+          "count": 1,
+          "returns": "minecraft:glass_bottle"
+        },
+        {
+          "item": "minecraft:bowl",
+          "count": 1
+        }
+      ],
+      "nutrition": 8,
+      "cuisine": "mediterranean",
+      "course": "sweet",
+      "nutrients": [
+        "dairy_oil",
+        "fruit"
+      ],
+      "saturation": 66,
+      "consume_ticks": 28,
+      "container": "minecraft:bowl"
+    },
+    {
+      "id": "techarium:turkish_coffee",
+      "name": "Turkish Coffee",
+      "station": "vat",
+      "output": "techarium:turkish_coffee",
+      "count": 1,
+      "ticks": 140,
+      "inputs": [
+        {
+          "item": "techarium:ground_coffee",
+          "count": 1
+        },
+        {
+          "item": "minecraft:water_bucket",
+          "count": 1,
+          "returns": "minecraft:bucket"
+        },
+        {
+          "item": "minecraft:sugar",
+          "count": 1
+        },
+        {
+          "item": "minecraft:glass_bottle",
+          "count": 1
+        }
+      ],
+      "nutrition": 5,
+      "cuisine": "mediterranean",
+      "course": "drink",
+      "nutrients": [
+        "spice_ferment"
+      ],
+      "saturation": 48,
+      "consume_ticks": 22,
+      "container": "minecraft:glass_bottle",
+      "effects": [
+        "focus"
+      ]
+    },
+    {
+      "id": "techarium:ayran_yogurt_drink",
+      "name": "Ayran Yogurt Drink",
+      "station": "vat",
+      "output": "techarium:ayran_yogurt_drink",
+      "count": 1,
+      "ticks": 60,
+      "inputs": [
+        {
+          "item": "techarium:yogurt",
+          "count": 1,
+          "returns": "techarium:jar"
+        },
+        {
+          "item": "minecraft:water_bucket",
+          "count": 1,
+          "returns": "minecraft:bucket"
+        },
+        {
+          "item": "minecraft:glass_bottle",
+          "count": 1
+        }
+      ],
+      "nutrition": 5,
+      "cuisine": "mediterranean",
+      "course": "drink",
+      "nutrients": [
+        "dairy_oil"
+      ],
+      "saturation": 50,
+      "consume_ticks": 22,
+      "container": "minecraft:glass_bottle"
+    },
+    {
+      "id": "techarium:pomegranate_mint_cooler",
+      "name": "Pomegranate Mint Cooler",
+      "station": "vat",
+      "output": "techarium:pomegranate_mint_cooler",
+      "count": 1,
+      "ticks": 120,
+      "inputs": [
+        {
+          "item": "techarium:pomegranate",
+          "count": 2
+        },
+        {
+          "item": "techarium:mint",
+          "count": 1
+        },
+        {
+          "item": "techarium:lemon",
+          "count": 1
+        },
+        {
+          "item": "minecraft:sugar",
+          "count": 1
+        },
+        {
+          "item": "minecraft:glass_bottle",
+          "count": 1
+        }
+      ],
+      "nutrition": 6,
+      "cuisine": "mediterranean",
+      "course": "drink",
+      "nutrients": [
+        "fruit"
+      ],
+      "saturation": 55,
+      "consume_ticks": 22,
+      "container": "minecraft:glass_bottle",
+      "effects": [
+        "zest",
+        "vitality"
+      ]
+    },
+    {
+      "id": "techarium:cardamom_date_milk",
+      "name": "Cardamom Date Milk",
+      "station": "vat",
+      "output": "techarium:cardamom_date_milk",
+      "count": 1,
+      "ticks": 120,
+      "inputs": [
+        {
+          "item": "minecraft:milk_bucket",
+          "count": 1,
+          "returns": "minecraft:bucket"
+        },
+        {
+          "item": "techarium:date",
+          "count": 1
+        },
+        {
+          "item": "techarium:cardamom",
+          "count": 1
+        },
+        {
+          "item": "minecraft:glass_bottle",
+          "count": 1
+        }
+      ],
+      "nutrition": 7,
+      "cuisine": "mediterranean",
+      "course": "drink",
+      "nutrients": [
+        "dairy_oil",
+        "fruit",
+        "spice_ferment"
+      ],
+      "saturation": 60,
+      "consume_ticks": 22,
+      "container": "minecraft:glass_bottle",
+      "effects": [
+        "warmth"
+      ]
+    },
+    {
+      "id": "techarium:spiced_almond_cake",
+      "name": "Spiced Almond Cake",
+      "station": "oven",
+      "output": "techarium:spiced_almond_cake",
+      "count": 1,
+      "ticks": 220,
+      "inputs": [
+        {
+          "item": "techarium:almond_flour",
+          "count": 1
+        },
+        {
+          "item": "minecraft:egg",
+          "count": 1
+        },
+        {
+          "item": "minecraft:sugar",
+          "count": 1
+        },
+        {
+          "item": "techarium:cinnamon",
+          "count": 1
+        },
+        {
+          "item": "techarium:butter",
+          "count": 1
+        }
+      ],
+      "nutrition": 10,
+      "cuisine": "mediterranean",
+      "course": "sweet",
+      "nutrients": [
+        "grain",
+        "dairy_oil"
+      ],
+      "saturation": 78,
+      "consume_ticks": 28
+    }
+  ]
+}

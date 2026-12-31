@@ -1,0 +1,147 @@
+namespace techarium
+
+// A worker travels half a tile every four server ticks. Draw only the last
+// observed segment. Losing a report can stop its motion, never send it
+// through a hedge or predict a harvest.
+@derive(Copy)
+struct FarmerFrame {
+    x: f64
+    y: f64
+    z: f64
+    yaw: f32
+    travel: f32 = 0.0f32
+}
+
+@derive(Copy)
+struct FarmerTrack {
+    dock: farm.Tile
+    start: FarmerFrame
+    goal: FarmerFrame
+    moved: u64
+    action: FarmerAction
+    started: u64
+    load: u32
+    capacity: u32
+    tint: u32
+}
+
+priv fn activity(worker: ViewFarmer) -> FarmerAction {
+    match worker.action {
+        .Idle => .Idle
+        .Move => .Travel
+        .Harvest => match worker.tool {
+            "dig" => .Dig
+            "reap" => .Reap
+            "reach" => .Reach
+            "tap" => .Tap
+            _ => .Pick
+        }
+        .Plant => .Plant
+        .Fertilize => .Fertilize
+        .Water => .Water
+        .Pollinate => .Pollinate
+        .Weed => .Weed
+        .Deliver => .Unload
+        .Load => .Load
+        .Wait => .Blocked
+        .Charge | .Parked => .Sleep
+    }
+}
+
+priv fn FarmerTrack.sample(track: FarmerTrack, tick: u64, partial: f32) -> FarmerFrame {
+    let elapsed = (tick - track.moved).to_f32() + partial
+    if elapsed >= FARMER_TURN { return track.goal }
+    let a = track.start
+    let b = track.goal
+    let t = elapsed / FARMER_TURN
+    // Lift before crossing a terrace edge, lower after clearing it. The
+    // midpoint reported by the server is on the high side in both directions.
+    let along = t
+    let height = t
+    if b.y > a.y {
+        along = t * t
+        height = math.smoothstep(0.0f32, 0.65f32, t)
+    } else if b.y < a.y {
+        along = t * (2.0f32 - t)
+        height = math.smoothstep(0.35f32, 1.0f32, t)
+    }
+    let turn = math.rem_euclid_f32(b.yaw - a.yaw + 180.0f32, 360.0f32) - 180.0f32
+    FarmerFrame {
+        x: math.lerp_f64(a.x, b.x, along.to_f64())
+        y: math.lerp_f64(a.y, b.y, height.to_f64())
+        z: math.lerp_f64(a.z, b.z, along.to_f64())
+        yaw: a.yaw + turn * math.smoothstep(0.0f32, 0.5f32, t)
+        travel: math.lerp(a.travel, b.travel, t)
+    }
+}
+
+fn follow_farmer(worker: ViewFarmer, previous: [FarmerTrack], tick: u64) -> FarmerTrack {
+    let fraction = worker.progress.to_f64() / 100.0f64
+    let surface = if worker.progress > 0 { std.num.max(worker.feet_y, worker.next_y) } else { worker.feet_y }
+    let target = FarmerFrame {
+        x: 0.5f64 + math.lerp_f64(worker.at.x.to_f64(), worker.next.x.to_f64(), fraction)
+        y: surface.to_f64()
+        z: 0.5f64 + math.lerp_f64(worker.at.z.to_f64(), worker.next.z.to_f64(), fraction)
+        yaw: worker.facing.to_f32() * 90.0f32 - 180.0f32
+    }
+    let track = FarmerTrack {
+        dock: worker.dock, start: target, goal: target, moved: tick
+        action: activity(worker), started: tick
+        load: worker.load, capacity: worker.capacity, tint: worker.tint
+    }
+    for old in previous {
+        if old.dock != worker.dock { continue }
+        let dx = std.f64.abs(target.x - old.goal.x)
+        let dz = std.f64.abs(target.z - old.goal.z)
+        // Snap on a recovered route or missed corner. Never draw a diagonal.
+        if dx + dz > 1.0f64 || (dx > 0.0f64 && dz > 0.0f64) || std.f64.abs(target.y - old.goal.y) > 1.0f64 { break }
+        if dx + dz == 0.0f64 && old.goal.y == target.y && old.goal.yaw == target.yaw {
+            // A heartbeat or cargo update must not restart a work stroke.
+            if old.action == track.action { track.started = old.started }
+            track.start = old.start
+            track.goal = old.goal
+            track.moved = old.moved
+        } else {
+            let here = old.sample(tick, 0.0f32)
+            track.start = if here.x != target.x && here.z != target.z { old.goal } else { here }
+            track.goal.travel = old.goal.travel + (dx + dz).to_f32()
+        }
+        break
+    }
+    track
+}
+
+fn draw_track(mut art: FarmerArt, track: FarmerTrack, tick: u64, cam: marrow.CameraPose)
+    needs { marrow.WorldRead, marrow.Gpu, marrow.Assets } {
+    let partial = math.clamp01(cam.partial_tick)
+    let at = track.sample(tick, partial)
+    let x = at.x - cam.x
+    let y = at.y - cam.y
+    let z = at.z - cam.z
+    if !(x * x + y * y + z * z <= 4096.0f64) { return }
+    let bx = std.f64.floor(at.x).to_i32()
+    let bz = std.f64.floor(at.z).to_i32()
+    if !marrow.WorldRead.is_loaded(cam.dim, bx >> 4i32, bz >> 4i32) { return }
+
+    // Arrival starts the approach. The next fleet turn checks the target
+    // again at contact. Finish once, even if the server pauses at this stop.
+    let action = track.action
+    let progress = -1.0f32
+    match action {
+        .Idle | .Travel | .Sleep | .Blocked => {}
+        _ => {
+            let age = (tick - track.started).to_f32() + partial
+            progress = age / (2.0f32 * FARMER_TURN)
+            if progress >= 1.0f32 { action = .Idle }
+        }
+    }
+    let offset = (track.dock.x.to_i64() * 17 + track.dock.z.to_i64() * 31) % 83
+    let pose = FarmerPose {
+        x: at.x, y: at.y, z: at.z, yaw: at.yaw
+        ticks: (tick % 72000).to_f32() + offset.to_f32() + partial
+        action, progress, travel: at.travel
+        load: track.load, capacity: track.capacity, tint: track.tint
+        light: marrow.WorldRead.light_at(cam.dim, bx, std.f64.floor(at.y).to_i32() + 1, bz)
+    }
+    let _: u32 = draw_farmer(mut art, pose)
+}

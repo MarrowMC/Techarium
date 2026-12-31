@@ -1,0 +1,414 @@
+namespace pack
+
+// Pack rules validation: service tokens, rule switches and numbers, and
+// the estate schedule. Entry documents build on schema_primitives.
+
+priv fn pack_identifier(v: std.json.Value, where: str) -> str fails { kit.ToolError } {
+    match v.clone() {
+        .Str { value } => {
+            if value.len() > 192u64 || std.text.contains(value, "..") || std.text.contains(value, ".:") {
+                fail kit.tool_err("$where expects a lowercase namespace:path, got '$value'")
+            }
+            let raw: [u8] = std.bytes.of_str(value)
+            let i: u64 = 0u64
+            while i < raw.len() && raw[i] != ':' {
+                i += 1u64
+            }
+            if i > 64u64 || !pack_identifier_ok(value) {
+                fail kit.tool_err("$where expects a lowercase namespace:path, got '$value'")
+            }
+            value
+        },
+        other => {
+            let got: str = std.json.Value.encode(other)
+            fail kit.tool_err("$where expects a lowercase namespace:path, got $got")
+        }
+    }
+}
+
+priv fn pack_provider(v: std.json.Value, where: str, limit: u64) -> str fails { kit.ToolError } {
+    match v.clone() {
+        .Str { value } => {
+            if value.len() == 0u64 || value.len() > limit {
+                fail kit.tool_err("$where expects a service token of 1..$limit ASCII bytes using letters, digits or _./:@-")
+            }
+            let raw: [u8] = std.bytes.of_str(value)
+            let i: u64 = 0u64
+            while i < raw.len() {
+                if !pack_is_token_byte(raw[i]) {
+                    fail kit.tool_err("$where expects a service token of 1..$limit ASCII bytes using letters, digits or _./:@-")
+                }
+                i += 1u64
+            }
+            value
+        },
+        _ => fail kit.tool_err("$where expects a service token of 1..$limit ASCII bytes using letters, digits or _./:@-")
+    }
+}
+
+priv fn pack_line(v: std.json.Value, where: str) fails { kit.ToolError } {
+    match v.clone() {
+        .Str { value } => {
+            if value.len() > 128u64 || std.text.trim(value).len() == 0u64 {
+                fail kit.tool_err("$where needs a single line of 1 to 128 bytes")
+            }
+            let raw: [u8] = std.bytes.of_str(value)
+            let i: u64 = 0u64
+            while i < raw.len() {
+                if raw[i] < 0x20u8 || raw[i] == 0x7Fu8 {
+                    fail kit.tool_err("$where needs a single line of 1 to 128 bytes")
+                }
+                i += 1u64
+            }
+        },
+        _ => fail kit.tool_err("$where needs a single line of 1 to 128 bytes")
+    }
+}
+
+priv fn pack_int_text(v: std.json.Value) -> Option<str> {
+    match v.clone() {
+        .Number { value } => {
+            let t: str = value.text.clone()
+            if t.len() == 0u64 {
+                return .None
+            }
+            let raw: [u8] = std.bytes.of_str(t)
+            let i: u64 = if raw[0] == '-' { 1u64 } else { 0u64 }
+            if i >= raw.len() {
+                return .None
+            }
+            while i < raw.len() {
+                if raw[i] < '0' || raw[i] > '9' {
+                    return .None
+                }
+                i += 1u64
+            }
+            .Some(t)
+        },
+        _ => .None
+    }
+}
+
+priv fn pack_integer_u(v: std.json.Value, where: str, lo: u64, hi: u64) -> u64 fails { kit.ToolError } {
+    let .Some(t) = pack_int_text(v) else {
+        fail kit.tool_err("$where expects an integer in $lo..$hi, got ${std.json.Value.encode(v)}")
+    }
+    let parsed_u: Option<u64> = try std.text.parse_u64(t)
+    let x: u64 = match parsed_u {
+        .Some(n) => n,
+        .None => {
+            let got: str = std.json.Value.encode(v)
+            fail kit.tool_err("$where expects an integer in $lo..$hi, got $got")
+        }
+    }
+    if x < lo || x > hi {
+        fail kit.tool_err("$where expects an integer in $lo..$hi, got ${std.json.Value.encode(v)}")
+    }
+    x
+}
+
+priv fn pack_integer_i(v: std.json.Value, where: str, lo: i64, hi: i64) -> i64 fails { kit.ToolError } {
+    let .Some(t) = pack_int_text(v) else {
+        fail kit.tool_err("$where expects an integer in $lo..$hi, got ${std.json.Value.encode(v)}")
+    }
+    let parsed_i: Option<i64> = try std.text.parse_i64(t)
+    let x: i64 = match parsed_i {
+        .Some(n) => n,
+        .None => {
+            let got: str = std.json.Value.encode(v)
+            fail kit.tool_err("$where expects an integer in $lo..$hi, got $got")
+        }
+    }
+    if x < lo || x > hi {
+        fail kit.tool_err("$where expects an integer in $lo..$hi, got ${std.json.Value.encode(v)}")
+    }
+    x
+}
+
+priv fn pack_no_dupes(v: std.json.Value, where: str) fails { kit.ToolError } {
+    match kit.json_find_dupe_key(v) {
+        .Some(dup) => fail kit.tool_err("$where: duplicate key '$dup'"),
+        .None => {}
+    }
+}
+
+priv fn pack_read_doc(path: str) -> std.json.Value needs { std.sys.Fs } fails { kit.ToolError } {
+    let text: str = kit.read_text_file(path)?
+    if text.len() > PACK_LIMIT {
+        fail kit.tool_err("$path exceeds 4 MiB")
+    }
+    let v: std.json.Value = match try std.json.decode_value_bytes(std.bytes.of_str(text), 128u64) {
+        .Ok { value } => move value,
+        .Err { error } => {
+            let detail: str = error.format()
+            fail kit.tool_err("$path: $detail")
+        }
+    }
+    pack_no_dupes(v.clone(), path)?
+    if !pack_is_obj(v.clone()) || kit.json_obj_len(v.clone()) == 0u64 {
+        fail kit.tool_err("$path needs a nonempty JSON object")
+    }
+    v
+}
+
+priv fn pack_rule_switches() -> Vec<str> {
+    [
+        "require_rows",
+        "require_harvest_tool",
+        "allow_automation",
+        "allow_kitchen",
+        "allow_estate",
+        "allow_miniature",
+        "allow_field_upgrades",
+        "allow_seed_market",
+    ]
+}
+
+priv fn pack_rule_numbers() -> Vec<(str, u64, u64)> {
+    [
+        ("max_plots_per_owner", 1u64, 256u64),
+        ("max_span", 3u64, 128u64),
+        ("storage_per_crate", 64u64, 65_536u64),
+        ("workers_per_plot", 1u64, 32u64),
+        ("work_per_charge", 1u64, 1_000_000u64),
+    ]
+}
+
+priv fn pack_service_limits() -> Vec<(str, u64)> {
+    [("season_provider", 128u64), ("weather_provider", 128u64), ("miniature_provider", 256u64)]
+}
+
+priv fn pack_rules_required() -> Vec<str> {
+    let required: Vec<str> = ["id", "charge_item", "estate"]
+    let switches: Vec<str> = pack_rule_switches()
+    let i: u64 = 0u64
+    while i < switches.len() {
+        required.push(switches[i].clone())
+        i += 1u64
+    }
+    let numbers: Vec<(str, u64, u64)> = pack_rule_numbers()
+    let j: u64 = 0u64
+    while j < numbers.len() {
+        required.push(numbers[j].0.clone())
+        j += 1u64
+    }
+    let limits: Vec<(str, u64)> = pack_service_limits()
+    let k: u64 = 0u64
+    while k < limits.len() {
+        required.push(limits[k].0.clone())
+        k += 1u64
+    }
+    move required
+}
+
+priv fn pack_rules_numbers(v: std.json.Value, numbers: Vec<(str, u64, u64)>) fails { kit.ToolError } {
+    let m: u64 = 0u64
+    while m < numbers.len() {
+        let fv: std.json.Value = pack_req(v, numbers[m].0.clone())?
+        let w: str = "rules"
+        w.push(".")
+        w.push(numbers[m].0.clone())
+        let _ = pack_integer_u(fv, w, numbers[m].1, numbers[m].2)?
+        m += 1u64
+    }
+}
+
+priv fn pack_rules_limits(v: std.json.Value, limits: Vec<(str, u64)>, providers: Set<str>) fails { kit.ToolError } {
+    let s: u64 = 0u64
+    while s < limits.len() {
+        let svc: str = kit.json_opt_str(v, limits[s].0.clone())
+        if svc != "" {
+            let pv: std.json.Value = pack_req(v, limits[s].0.clone())?
+            let w: str = "rules"
+            w.push(".")
+            w.push(limits[s].0.clone())
+            let token: str = pack_provider(pv, w, limits[s].1)?
+            if !providers.contains(token.clone()) {
+                fail kit.tool_err("$w requires $token in pack.json providers")
+            }
+        }
+        s += 1u64
+    }
+}
+
+priv fn pack_rules(v: std.json.Value, providers: Set<str>) fails { kit.ToolError } {
+    let required: Vec<str> = pack_rules_required()
+    pack_fields(v, "rules", required, ["agronomy", "diet"])?
+    let idv: std.json.Value = pack_req(v, "id")?
+    let _ = pack_identifier(idv, "rules.id")?
+    pack_flags(v, pack_rule_switches(), "rules")?
+    let numbers: Vec<(str, u64, u64)> = pack_rule_numbers()
+    pack_rules_numbers(v, numbers)?
+    let charge: str = kit.json_opt_str(v, "charge_item")
+    if charge != "" {
+        let cv: std.json.Value = pack_req(v, "charge_item")?
+        let _ = pack_identifier(cv, "rules.charge_item")?
+    }
+    let limits: Vec<(str, u64)> = pack_service_limits()
+    pack_rules_limits(v, limits, providers)?
+    if kit.json_opt_bool(v, "allow_miniature", false) && kit.json_opt_str(v, "miniature_provider") == "" {
+        fail kit.tool_err("rules.allow_miniature requires an explicit miniature_provider")
+    }
+    let estate: std.json.Value = pack_req(v, "estate")?
+    pack_rules_estate(estate)?
+    match kit.json_obj_get(v, "agronomy") {
+        .Some(agronomy) => pack_rules_agronomy(agronomy)?,
+        .None => {}
+    }
+    match kit.json_obj_get(v, "diet") {
+        .Some(diet) => pack_rules_diet(diet)?,
+        .None => {}
+    }
+}
+
+priv fn pack_agronomy_switches() -> Vec<str> {
+    [
+        "allow_grades",
+        "botanical_pollination",
+        "legume_nitrogen",
+        "soil_depletion",
+        "weeds",
+        "weed_spread",
+        "plant_hazards",
+        "blight_spread",
+    ]
+}
+
+priv fn pack_agronomy_numbers() -> Vec<(str, u64, u64)> {
+    [
+        ("grade_select_cost", 1u64, 64u64),
+        ("grade_max", 0u64, 3u64),
+        ("soil_drain_per_harvest", 0u64, 100u64),
+        ("soil_fallow_recovery", 0u64, 100u64),
+        ("crop_rotation_penalty", 0u64, 100u64),
+        ("weed_interval_ticks", 100u64, 100_000u64),
+        ("mulch_suppression", 0u64, 100u64),
+        ("drought_stress_ticks", 100u64, 100_000u64),
+        ("lethal_stress", 0u64, 5u64),
+        ("overripe_rot_ticks", 0u64, 100_000u64),
+    ]
+}
+
+priv fn pack_agronomy_defaults() -> std.json.Value {
+    let keys: Vec<str> = [
+        "allow_grades",
+        "botanical_pollination",
+        "legume_nitrogen",
+        "soil_depletion",
+        "weeds",
+        "weed_spread",
+        "plant_hazards",
+        "blight_spread",
+        "grade_select_cost",
+        "grade_max",
+        "soil_drain_per_harvest",
+        "soil_fallow_recovery",
+        "crop_rotation_penalty",
+        "weed_interval_ticks",
+        "mulch_suppression",
+        "drought_stress_ticks",
+        "lethal_stress",
+        "overripe_rot_ticks",
+    ]
+    let vals: Vec<std.json.Value> = [
+        kit.json_bool(true),
+        kit.json_bool(false),
+        kit.json_bool(false),
+        kit.json_bool(false),
+        kit.json_bool(false),
+        kit.json_bool(false),
+        kit.json_bool(false),
+        kit.json_bool(false),
+        kit.json_u64(4u64),
+        kit.json_u64(3u64),
+        kit.json_u64(25u64),
+        kit.json_u64(5u64),
+        kit.json_u64(20u64),
+        kit.json_u64(800u64),
+        kit.json_u64(75u64),
+        kit.json_u64(1200u64),
+        kit.json_u64(0u64),
+        kit.json_u64(0u64),
+    ]
+    pack_obj_of(move keys, move vals)
+}
+
+priv fn pack_rules_agronomy(agronomy: std.json.Value) fails { kit.ToolError } {
+    let switches: Vec<str> = pack_agronomy_switches()
+    let numbers: Vec<(str, u64, u64)> = pack_agronomy_numbers()
+    let areq: Vec<str> = Vec.new<str>()
+    let si: u64 = 0u64
+    while si < switches.len() {
+        areq.push(switches[si].clone())
+        si += 1u64
+    }
+    let ni: u64 = 0u64
+    while ni < numbers.len() {
+        areq.push(numbers[ni].0.clone())
+        ni += 1u64
+    }
+    pack_fields(agronomy, "rules.agronomy", areq, Vec.new<str>())?
+    pack_flags(agronomy, switches, "rules.agronomy")?
+    let a: u64 = 0u64
+    while a < numbers.len() {
+        let key: str = numbers[a].0.clone()
+        let fv: std.json.Value = pack_req(agronomy, key)?
+        let w: str = "rules.agronomy."
+        w.push(key)
+        let _ = pack_integer_u(fv, w, numbers[a].1, numbers[a].2)?
+        a += 1u64
+    }
+}
+
+priv fn pack_rules_estate(estate: std.json.Value) fails { kit.ToolError } {
+    let ereq: Vec<str> = Vec.new<str>()
+    let p: u64 = 0u64
+    while p < pack_estate_periods().len() {
+        ereq.push(pack_estate_periods()[p].clone())
+        p += 1u64
+    }
+    let c: u64 = 0u64
+    while c < pack_estate_costs().len() {
+        ereq.push(pack_estate_costs()[c].clone())
+        c += 1u64
+    }
+    let o: u64 = 0u64
+    while o < pack_estate_observations().len() {
+        ereq.push(pack_estate_observations()[o].clone())
+        o += 1u64
+    }
+    let e: u64 = 0u64
+    while e < pack_estate_switches().len() {
+        ereq.push(pack_estate_switches()[e].clone())
+        e += 1u64
+    }
+    pack_fields(estate, "rules.estate", ereq, Vec.new<str>())?
+    pack_flags(estate, pack_estate_switches(), "rules.estate")?
+    let all: Vec<str> = pack_estate_periods()
+    let c2: u64 = 0u64
+    while c2 < pack_estate_costs().len() {
+        all.push(pack_estate_costs()[c2].clone())
+        c2 += 1u64
+    }
+    let o2: u64 = 0u64
+    while o2 < pack_estate_observations().len() {
+        all.push(pack_estate_observations()[o2].clone())
+        o2 += 1u64
+    }
+    let a: u64 = 0u64
+    while a < all.len() {
+        let key: str = all[a].clone()
+        let fv: std.json.Value = pack_req(estate, key)?
+        let w: str = "rules.estate"
+        w.push(".")
+        w.push(key)
+        if pack_estate_periods().contains(key.clone()) {
+            let _ = pack_integer_u(fv, w, 0u64, PACK_UINT)?
+        } else if pack_estate_costs().contains(key.clone()) {
+            let _ = pack_integer_u(fv, w, 1u64, 64u64)?
+        } else {
+            let _ = pack_integer_u(fv, w, 1u64, PACK_UINT)?
+        }
+        a += 1u64
+    }
+}

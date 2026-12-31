@@ -1,0 +1,319 @@
+namespace release
+
+// Native Blood release bundler.
+//
+// bundle() walks the handoff tree and packs a deterministic zip through
+// kit.ZipWriter: required root files (README.md, AGENTS.md,
+// workspace.blood), the mod, tools, docs, examples, design and work trees
+// (skipping dot entries, .blood-db, __pycache__ and .pyc files, keeping the
+// same suffix allowlist as the canonical walk), the dist/ release artifacts,
+// and, when include_proof holds, the verified proof/ visit. A SHA256SUMS.txt
+// manifest entry (one "<hex>  <arc>" line per packed file) rides inside the
+// archive so readers can verify every entry with kit.open_zip.
+// Proof verification mirrors evidence(): the captures receipt must agree
+// with results.json on pack_sha256, the archived techarium.clot must hash
+// to that same receipt, and every photo must match its recorded sha256.
+// The per-photo RECORDS list lives in the proof.album helper, so the
+// static receipt set (README.md, index.html, selection.json, captures.json
+// plus continuation.json when present) is what travels here.
+
+priv struct BunItem {
+    arc: str
+    src: str
+}
+
+priv fn bun_suffix_ok(name: str) -> bool {
+    if name == "LICENSE" {
+        return true
+    }
+    let ext: str = kit.path_ext(name)
+    ext == ".blood" || ext == ".in" || ext == ".md" || ext == ".json" || ext == ".bin" || ext == ".sh" || ext == ".html" || ext == ".css" || ext == ".js" || ext == ".cjs" || ext == ".png" || ext == ".woff2" || ext == ".svg"
+}
+
+priv fn bun_skip_name(name: str) -> bool {
+    name == ".blood-db" || name == "__pycache__" || std.text.ends_with(name, ".pyc")
+}
+
+// lstat-based plain-file check: symlinks never count, mirroring the
+// resolve() == path guard in add().
+priv fn bun_is_plain_file(path: str) -> bool needs { std.sys.Fs } {
+    if !kit.path_exists(path) {
+        return false
+    }
+    match try std.sys.Fs.lstat(path) {
+        .Ok { value } => match value.kind {
+            .File => true,
+            _ => false
+        },
+        .Err { .. } => false
+    }
+}
+
+priv fn bun_arc(root: str, full: str) -> str fails { kit.ToolError } {
+    match kit.path_rel(root, full) {
+        .Some(r) => "Techarium/$r",
+        _ => fail kit.tool_err("Handoff file $full escapes $root")
+    }
+}
+
+// Recursive project walk with the canonical suffix allowlist. Dot entries and
+// tool caches are skipped, symlinks and odd files fail, everything else
+// lands under Techarium/.
+priv fn bun_walk(root: str, dir: str) -> Vec<BunItem> needs { std.sys.Fs } fails { kit.ToolError } {
+    let listed: Vec<std.sys.DirEntry> = try {
+        std.sys.Fs.list(dir)?
+    } catch {
+        e => fail kit.io_err("list", e)
+    }
+    let names: Vec<str> = Vec.new<str>()
+    for e in listed {
+        names.push(e.name.clone())
+    }
+    names.sort_by(|a: str, b: str| -> Ordering { std.text.cmp(a, b) })
+    let found: Vec<BunItem> = Vec.new<BunItem>()
+    for name in names {
+        if std.text.starts_with(name, ".") || bun_skip_name(name) {
+            continue
+        }
+        let full: str = kit.path_join(dir, name)
+        let st: std.sys.Stat = try {
+            std.sys.Fs.lstat(full)?
+        } catch {
+            e => fail kit.io_err("lstat", e)
+        }
+        match st.kind {
+            .Symlink => fail kit.tool_err("Unexpected file in handoff: $full"),
+            .Dir => {
+                let sub: Vec<BunItem> = bun_walk(root, full)?
+                for item in move sub {
+                    found.push(move item)
+                }
+            },
+            .File => {
+                if bun_suffix_ok(name) {
+                    let arc: str = bun_arc(root, full)?
+                    found.push(BunItem { arc: move arc, src: move full })
+                }
+            },
+            _ => fail kit.tool_err("Unexpected file in handoff: $full")
+        }
+    }
+    found
+}
+
+// Mirrors evidence(): receipt agreement, installer match, required files,
+// then hash-checked photos.
+priv fn bun_with_proof(move acc: Vec<BunItem>, root: str, dist: str) -> Vec<BunItem> needs { std.sys.Fs, std.sys.Stdio } fails { kit.ToolError } {
+    let out: str = kit.path_join(root, "proof")
+    let results: str = kit.path_join(out, "results.json")
+    let captures: str = kit.path_join(out, "captures.json")
+    if !bun_is_plain_file(results) || !bun_is_plain_file(captures) {
+        kit.print_line("bundle: skipped proof folder $out (no completed visit receipts)")
+        return acc
+    }
+    let installer: str = kit.path_join(dist, "techarium-linux-aarch64.zip")
+    if !bun_is_plain_file(installer) {
+        kit.print_line("bundle: skipped proof folder $out (no archived installer in $dist)")
+        return acc
+    }
+    let album: std.json.Value = kit.parse_json_file(captures)?
+    let capture: std.json.Value = kit.parse_json_file(results)?
+    let album_pack: str = kit.json_req_str(album, "pack_sha256", captures)?
+    let capture_pack: str = kit.json_req_str(capture, "pack_sha256", results)?
+    if album_pack != capture_pack {
+        fail kit.tool_err("$out contains photos from a different build")
+    }
+    let raw: Vec<u8> = kit.read_bytes(installer)?
+    let arch: kit.ZipArchive = kit.open_zip(raw.view_of())?
+    let clot_idx: u64 = match kit.find_zip_entry(raw.view_of(), arch, "techarium.clot") {
+        .Some(i) => i,
+        .None => fail kit.tool_err("The archived installer does not match this session.")
+    }
+    let clot_bytes: Vec<u8> = kit.read_zip_entry(raw.view_of(), arch.entries[clot_idx])?
+    if kit.sha256_hex(clot_bytes.view_of()) != capture_pack {
+        fail kit.tool_err("The archived installer does not match this session.")
+    }
+    let continuation: str = kit.path_join(out, "continuation.json")
+    if bun_is_plain_file(continuation) {
+        let arc: str = bun_arc(root, continuation)?
+        acc.push(BunItem { arc: move arc, src: move continuation })
+    }
+    let extra: Vec<str> = Vec.new<str>()
+    extra.push("README.md")
+    extra.push("index.html")
+    extra.push("selection.json")
+    extra.push("captures.json")
+    for name in extra {
+        let full: str = kit.path_join(out, name)
+        if !bun_is_plain_file(full) {
+            fail kit.tool_err("Unexpected file in handoff: $full")
+        }
+        let arc: str = bun_arc(root, full)?
+        acc.push(BunItem { arc: move arc, src: move full })
+    }
+    let images: std.json.Value = match kit.json_obj_get(album, "images") {
+        .Some(v) => v,
+        _ => fail kit.tool_err("$captures omits images")
+    }
+    match images {
+        .List { items } => {
+            let view: [std.json.Value] = std.buf.view_of(items)
+            let i: u64 = 0u64
+            while i < view.len() {
+                let photo: std.json.Value = view[i].clone()
+                let file: str = kit.json_req_str(photo, "file", captures)?
+                let want_hex: str = kit.json_req_str(photo, "sha256", captures)?
+                if !kit.is_safe_rel_path(file) || kit.path_name(file) != file || !std.text.ends_with(file, ".png") {
+                    fail kit.tool_err("Invalid capture name $file")
+                }
+                let full: str = kit.path_join(out, file)
+                let bytes: Vec<u8> = kit.read_bytes(full)?
+                if kit.sha256_hex(bytes.view_of()) != want_hex {
+                    fail kit.tool_err("$full does not match its original capture receipt")
+                }
+                let arc: str = bun_arc(root, full)?
+                acc.push(BunItem { arc: move arc, src: move full })
+                i += 1u64
+            }
+        },
+        _ => fail kit.tool_err("$captures images is not a list")
+    }
+    acc
+}
+
+// Release artifacts mirror releases(): the installer and source zips with
+// sidecars, the catalog references, and every file named by the layers
+// SHA256SUMS. Missing files are skipped with a notice.
+priv fn bun_releases(move items: Vec<BunItem>, root: str) -> Vec<BunItem> needs { std.sys.Fs, std.sys.Stdio } fails { kit.ToolError } {
+    let dist: str = kit.path_join(root, "dist")
+    let rels: Vec<str> = Vec.new<str>()
+    rels.push("techarium-linux-aarch64.zip")
+    rels.push("techarium-linux-aarch64.zip.sha256")
+    rels.push("techarium-source.zip")
+    rels.push("techarium-source.zip.sha256")
+    rels.push("techarium.json")
+    rels.push("techarium-pack.json")
+    rels.push("techarium-almanac.json")
+    for name in rels {
+        let full: str = kit.path_join(dist, name)
+        if bun_is_plain_file(full) {
+            items.push(BunItem { arc: "Techarium/dist/$name", src: move full })
+        } else {
+            kit.print_line("bundle: skipped missing release file $full")
+        }
+    }
+    let layers_dir: str = kit.path_join(dist, "techarium-layers")
+    let layers_sums: str = kit.path_join(layers_dir, "SHA256SUMS")
+    if bun_is_plain_file(layers_sums) {
+        items.push(BunItem { arc: "Techarium/dist/techarium-layers/SHA256SUMS", src: layers_sums.clone() })
+        let text: str = kit.read_text_file(layers_sums)?
+        let lines: Vec<str> = kit.str_lines(text)
+        for line in lines {
+            if line.len() == 0u64 {
+                continue
+            }
+            let at: u64 = match try std.text.find(line, "  ") {
+                .Ok { value } => value,
+                .Err { .. } => fail kit.tool_err("malformed SHA256SUMS line in $layers_sums")
+            }
+            let entry: str = kit.slice_str(line, at + 2u64, line.len())
+            if !kit.is_safe_rel_path(entry) {
+                fail kit.tool_err("Unsafe path in SHA256SUMS: $entry")
+            }
+            let full: str = kit.path_join(layers_dir, entry)
+            if kit.path_rel(layers_dir, full) is .None {
+                fail kit.tool_err("Escaping path in SHA256SUMS: $entry")
+            }
+            if !bun_is_plain_file(full) {
+                fail kit.tool_err("Unexpected file in handoff: $full")
+            }
+            items.push(BunItem { arc: "Techarium/dist/techarium-layers/$entry", src: move full })
+        }
+    }
+    items
+}
+
+priv fn bun_write_archive(items: Vec<BunItem>, out_zip: str) needs { std.sys.Fs, std.sys.Stdio } fails { kit.ToolError } {
+    let view: [BunItem] = items.view_of()
+    let order: Vec<u64> = Vec.new<u64>()
+    let k: u64 = 0u64
+    while k < items.len() {
+        order.push(k)
+        k += 1u64
+    }
+    order.sort_by(|a: u64, b: u64| -> Ordering { std.text.cmp(view[a].arc, view[b].arc) })
+    let w: kit.ZipWriter = kit.ZipWriter.new()
+    let sums: str = ""
+    let prev: str = ""
+    let first: bool = true
+    let n: u64 = 0u64
+    while n < order.len() {
+        let arc: str = view[order[n]].arc.clone()
+        let src: str = view[order[n]].src.clone()
+        if !first && arc == prev {
+            fail kit.tool_err("duplicate archive entry: $arc")
+        }
+        let data: Vec<u8> = kit.read_bytes(src)?
+        w.add_file(arc, data.view_of(), true)?
+        let hex: str = kit.sha256_hex(data.view_of())
+        sums = "$sums$hex  $arc\n"
+        prev = arc
+        first = false
+        n += 1u64
+    }
+    let sums_raw: Vec<u8> = std.bytes.of_str(sums)
+    w.add_file("SHA256SUMS.txt", sums_raw.view_of(), true)?
+    let raw: Vec<u8> = w.finish()
+    kit.write_bytes(out_zip, raw.view_of())?
+    kit.print_line(out_zip)
+}
+
+pub fn bundle(root_dir: str, out_zip: str, include_proof: bool) needs { std.sys.Fs, std.sys.Stdio } fails { kit.ToolError } {
+    let root: str = root_dir.clone()
+    let items: Vec<BunItem> = Vec.new<BunItem>()
+    let core: Vec<str> = Vec.new<str>()
+    core.push("README.md")
+    core.push("AGENTS.md")
+    core.push("ARCHITECTURE.md")
+    core.push("workspace.blood")
+    for name in core {
+        let full: str = kit.path_join(root, name)
+        if !bun_is_plain_file(full) {
+            fail kit.tool_err("Unexpected file in handoff: $full")
+        }
+        items.push(BunItem { arc: "Techarium/$name", src: move full })
+    }
+    let extra_roots: Vec<str> = Vec.new<str>()
+    extra_roots.push("Techarium-Design-Plan.pdf")
+    extra_roots.push(".gitignore")
+    for name in extra_roots {
+        let full: str = kit.path_join(root, name)
+        if bun_is_plain_file(full) {
+            items.push(BunItem { arc: "Techarium/$name", src: move full })
+        }
+    }
+    let dirs: Vec<str> = Vec.new<str>()
+    dirs.push("mod")
+    dirs.push("tools")
+    dirs.push("docs")
+    dirs.push("examples")
+    dirs.push("design")
+    dirs.push("work")
+    for d in dirs {
+        let full: str = kit.path_join(root, d)
+        if kit.is_dir(full) {
+            let sub: Vec<BunItem> = bun_walk(root, full)?
+            for item in move sub {
+                items.push(move item)
+            }
+        }
+    }
+    let with_releases: Vec<BunItem> = bun_releases(move items, root)?
+    let dist: str = kit.path_join(root, "dist")
+    let with_proof: Vec<BunItem> = if include_proof {
+        bun_with_proof(move with_releases, root, dist)?
+    } else {
+        with_releases
+    }
+    bun_write_archive(with_proof, out_zip)?
+}

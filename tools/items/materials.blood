@@ -1,0 +1,174 @@
+namespace items
+
+// Declarative semantic material registry. Loads tools/items/art/materials.json
+// plus optional pack material overrides, synthesizing calibrated 5-stop Jappa
+// ramps through kit.jappa_ramp (OKLCH) and anchoring the 9 locked MASTER_RAMPS.
+
+pub struct MaterialLib {
+    pub ramps: Map<str, Vec<kit.Rgba>>
+}
+
+priv fn mat_json_num(v: std.json.Value) -> Option<f64> {
+    kit.json_as_f64(v)
+}
+
+priv fn mat_parse_master(obj: std.json.Value, name: str) -> Vec<kit.Rgba> fails { kit.ToolError } {
+    let mname: str = match kit.json_obj_get(obj, "master") {
+        .Some(v) => match kit.json_as_str(v) {
+            .Some(s) => move s,
+            .None => fail kit.tool_err("material $name: master must be string")
+        },
+        .None => fail kit.tool_err("material $name: missing master")
+    }
+    let stops: Vec<std.json.Value> = kit.json_req_list(obj, "stops", "material $name")?
+    if stops.len() != 5u64 {
+        fail kit.tool_err("material $name: stops requires 5 indices")
+    }
+    let master: Vec<str> = kit.master_ramp(mname)
+    let out: Vec<kit.Rgba> = Vec.with_capacity<kit.Rgba>(5u64)
+    let i: u64 = 0u64
+    while i < 5u64 {
+        let idx: u64 = match kit.json_as_u64(stops[i].clone()) {
+            .Some(n) => n,
+            .None => fail kit.tool_err("material $name: invalid stop index")
+        }
+        if idx >= master.len() {
+            fail kit.tool_err("material $name: stop index out of range")
+        }
+        let col: kit.Rgba = kit.ink(master[idx].clone())
+        if i == 0u64 {
+            out.push(kit.clamp_outline_contrast(col, 2.75))
+        } else {
+            out.push(col)
+        }
+        i += 1u64
+    }
+    out
+}
+
+priv fn mat_parse_hex(obj: std.json.Value, name: str) -> Vec<kit.Rgba> fails { kit.ToolError } {
+    let list: Vec<std.json.Value> = kit.json_req_list(obj, "hex", "material $name")?
+    if list.len() != 5u64 {
+        fail kit.tool_err("material $name: hex requires 5 stops")
+    }
+    let out: Vec<kit.Rgba> = Vec.with_capacity<kit.Rgba>(5u64)
+    let i: u64 = 0u64
+    while i < 5u64 {
+        let s: str = match kit.json_as_str(list[i].clone()) {
+            .Some(t) => move t,
+            .None => fail kit.tool_err("material $name: hex stop must be string")
+        }
+        let col: kit.Rgba = kit.parse_ink(s)?
+        if i == 0u64 {
+            out.push(kit.clamp_outline_contrast(col, 2.75))
+        } else {
+            out.push(col)
+        }
+        i += 1u64
+    }
+    out
+}
+
+priv fn mat_parse_oklch(obj: std.json.Value, name: str) -> Vec<kit.Rgba> fails { kit.ToolError } {
+    let list: Vec<std.json.Value> = kit.json_req_list(obj, "oklch", "material $name")?
+    if list.len() != 3u64 {
+        fail kit.tool_err("material $name: oklch requires [L, C, H]")
+    }
+    let l: f64 = match mat_json_num(list[0].clone()) {
+        .Some(n) => n,
+        .None => fail kit.tool_err("material $name: invalid L")
+    }
+    let c: f64 = match mat_json_num(list[1].clone()) {
+        .Some(n) => n,
+        .None => fail kit.tool_err("material $name: invalid C")
+    }
+    let h: f64 = match mat_json_num(list[2].clone()) {
+        .Some(n) => n,
+        .None => fail kit.tool_err("material $name: invalid H")
+    }
+    let finish: str = match kit.json_obj_get(obj, "finish") {
+        .Some(v) => match kit.json_as_str(v) {
+            .Some(s) => move s,
+            .None => "food"
+        },
+        .None => "food"
+    }
+    kit.jappa_ramp(l, c, h, finish)
+}
+
+pub fn mat_merge_json(mut lib: MaterialLib, doc: std.json.Value) fails { kit.ToolError } {
+    match doc {
+        .Object { keys, values } => {
+            let i: u64 = 0u64
+            while i < std.buf.len(keys) {
+                let name: str = std.buf.get(keys, i).clone()
+                let entry: std.json.Value = std.buf.get(values, i).clone()
+                let ramp: Vec<kit.Rgba> = if kit.json_obj_get(entry, "oklch").is_some() {
+                    mat_parse_oklch(entry, name)?
+                } else if kit.json_obj_get(entry, "hex").is_some() {
+                    mat_parse_hex(entry, name)?
+                } else if kit.json_obj_get(entry, "master").is_some() {
+                    mat_parse_master(entry, name)?
+                } else {
+                    fail kit.tool_err("material $name requires oklch, hex, or master")
+                }
+                lib.ramps.insert(name, ramp)
+                i += 1u64
+            }
+        },
+        _ => fail kit.tool_err("materials document must be a JSON object")
+    }
+}
+
+pub fn mat_load_file(path: str) -> MaterialLib needs { std.sys.Fs } fails { kit.ToolError } {
+    let lib: MaterialLib = MaterialLib { ramps: Map.new<str, Vec<kit.Rgba>>() }
+    let doc: std.json.Value = kit.parse_json_file(path)?
+    mat_merge_json(mut lib, doc)?
+    lib
+}
+
+pub fn mat_get(lib: MaterialLib, name: str) -> Vec<kit.Rgba> fails { kit.ToolError } {
+    match lib.ramps.lookup(name.clone()) {
+        .Some(r) => r,
+        .None => fail kit.tool_err("unknown sprite material '$name'")
+    }
+}
+
+priv fn mat_shift_ramp(ramp: Vec<kit.Rgba>, hue_delta_deg: i32) -> Vec<kit.Rgba> {
+    if hue_delta_deg == 0i32 {
+        return ramp.clone()
+    }
+    let d: f64 = hue_delta_deg.to_f64()
+    let out: Vec<kit.Rgba> = Vec.with_capacity<kit.Rgba>(5u64)
+    let i: u64 = 0u64
+    while i < 5u64 {
+        let ok: kit.Oklch = kit.rgba_to_oklch(ramp[i])
+        let shifted: kit.Rgba = kit.oklch_to_rgba(ok.l, ok.c, ok.h + d)
+        if i == 0u64 {
+            out.push(kit.clamp_outline_contrast(shifted, 2.75))
+        } else {
+            out.push(shifted)
+        }
+        i += 1u64
+    }
+    out
+}
+
+priv fn mat_fnv1a(text: str) -> u64 {
+    let raw: [u8] = std.bytes.of_str(text)
+    let h: u64 = 5381u64
+    let i: u64 = 0u64
+    while i < raw.len() {
+        h = (h * 131u64 + raw[i].to_u64() + 17u64) % 2147483647u64
+        i += 1u64
+    }
+    h
+}
+
+pub fn mat_synth_for_id(id: str, base_l: f64, base_c: f64, hue_min: f64, hue_span: f64, finish: str) -> Vec<kit.Rgba> {
+    let h: u64 = mat_fnv1a(id)
+    let f_hue: f64 = (h % 360u64).to_f64() / 360.0
+    let f_lum: f64 = (((h / 360u64) % 100u64).to_f64() / 100.0 - 0.5) * 0.10
+    let f_chr: f64 = (((h / 36000u64) % 100u64).to_f64() / 100.0 - 0.5) * 0.04
+    kit.jappa_ramp(base_l + f_lum, base_c + f_chr, hue_min + f_hue * hue_span, finish)
+}

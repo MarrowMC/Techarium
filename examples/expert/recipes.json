@@ -1,0 +1,17 @@
+{
+  "recipes": [
+    {
+      "id": "techarium:copper_fern_spores",
+      "name": "Culture Copper Fern Spores",
+      "station": "vat",
+      "output": "techarium:copper_fern_spores",
+      "count": 1,
+      "ticks": 1200,
+      "inputs": [
+        {"item": "minecraft:fern", "count": 1},
+        {"item": "minecraft:raw_copper", "count": 1},
+        {"item": "techarium:compost", "count": 2}
+      ]
+    }
+  ]
+}

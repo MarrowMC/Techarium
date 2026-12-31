@@ -1,0 +1,86 @@
+namespace techarium
+
+// Complete per-player snapshots. A new list removes departed workers and
+// stale construction lines even when a previous report never made it through.
+const FIELD_CHANNEL: str = "techarium:field_report_1"
+const FIELD_BYTES: u64 = 32768
+priv const FIELD_WORKERS: u64 = 32
+priv const FIELD_MARKS: u64 = 64
+
+/// The visible parts of a worker. A dock identifies it across route changes,
+/// including when the server changes the order of a player's nearby list.
+@derive(Eq, std.Json)
+pub struct ViewFarmer {
+    dock: farm.Tile
+    feet_y: i32
+    /// Height at the next lane tile. Flat plots need only the current height.
+    pub next_y: i32
+    at: farm.Tile
+    next: farm.Tile
+    progress: u8
+    facing: u8
+    action: farm.WorkKind
+    tool: str
+    load: u32
+    capacity: u32
+    tint: u32
+}
+
+pub fn farmer_view(worker: farm.Worker, feet_y: i32) -> ViewFarmer {
+    ViewFarmer {
+        dock: worker.dock, feet_y, next_y: feet_y, at: worker.at, next: worker.next
+        progress: worker.progress, facing: worker.facing
+        action: if worker.enabled { worker.action } else { farm.WorkKind.Parked }
+        tool: worker.active_tool.clone()
+        load: farm.stock_total(worker.cargo), capacity: worker.cargo.capacity
+        tint: worker.color
+    }
+}
+
+@derive(std.Json)
+struct FieldReport {
+    dim: i32
+    status: str
+    marks: Vec<Trace>
+    workers: Vec<ViewFarmer>
+    open: bool
+}
+
+/// Send after a field change or as a heartbeat. The server selects only
+/// observations this player may see, in priority order. No reply is needed.
+pub fn emit_report(pid: u32, dim: i32, status: str, marks: [Trace], workers: [ViewFarmer], open: bool) -> bool
+    needs { marrow.Net } {
+    if status.len() > FIELD_BYTES { return false }
+    let report = FieldReport { dim, status: status.clone(), marks: [], workers: [], open }
+    for i in 0..std.num.min(marks.len(), FIELD_MARKS) { report.marks.push(marks[i].clone()) }
+    for i in 0..std.num.min(workers.len(), FIELD_WORKERS) { report.workers.push(workers[i].clone()) }
+    let body = std.json.encode(report)
+    let bytes: [u8] = body
+    bytes.len() <= FIELD_BYTES && marrow.Net.send_player(pid, marrow.channel_hash(FIELD_CHANNEL), bytes)
+}
+
+fn same_level(a: marrow.WorldIdentity, b: marrow.WorldIdentity) -> bool {
+    a.world_epoch == b.world_epoch && a.dim_epoch == b.dim_epoch && a.dim == b.dim
+}
+
+fn field_report(bytes: [u8]) -> Option<FieldReport> {
+    let .Ok(text) = try std.text.from_utf8_slice(bytes) else { return .None }
+    let .Ok(report) = try std.json.decode<FieldReport>(text) else { return .None }
+    if report.marks.len() > FIELD_MARKS || report.workers.len() > FIELD_WORKERS { return .None }
+    for worker in report.workers {
+        if worker.facing > 3 || worker.feet_y == std.i32.MAX || worker.next_y == std.i32.MAX || worker.load > worker.capacity { return .None }
+        if worker.progress == 0 {
+            if worker.at != worker.next { return .None }
+            let rise = worker.next_y.to_i64() - worker.feet_y.to_i64()
+            if rise < -1 || rise > 1 { return .None }
+        } else {
+            if worker.progress != 50 { return .None }
+            let dx = worker.next.x.to_i64() - worker.at.x.to_i64()
+            let dz = worker.next.z.to_i64() - worker.at.z.to_i64()
+            let rise = worker.next_y.to_i64() - worker.feet_y.to_i64()
+            if rise < -1 || rise > 1 { return .None }
+            if !((dx == 0 && (dz == 1 || dz == -1)) || (dz == 0 && (dx == 1 || dx == -1))) { return .None }
+        }
+    }
+    .Some(move report)
+}

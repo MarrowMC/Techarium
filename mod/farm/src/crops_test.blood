@@ -1,0 +1,223 @@
+namespace farm
+
+test "crop catalog registers, indexes, overrides, and rejects collisions" {
+    let catalog = CropCatalog.new()
+    let wheat_i = match register_crop(mut catalog, "test:wheat", "field", "minecraft:wheat_seeds", "minecraft:wheat") {
+        .Ok(i) => i,
+        .Err(_) => assert false,
+    }
+    assert crop_index(catalog, "test:wheat") == .Some(wheat_i)
+    assert crop_for_seed(catalog, "minecraft:wheat_seeds") == .Some(wheat_i)
+    assert check_crop_references(catalog.crops[wheat_i], { item => item.starts_with("minecraft:") }).is_ok()
+    assert check_crop_references(catalog.crops[wheat_i], { _ => false }).is_err()
+
+    // Duplicate planting_item and namespace-stripped block-path collision fail.
+    assert register_crop(mut catalog, "test:other_wheat", "field", "minecraft:wheat_seeds", "minecraft:wheat").is_err()
+    assert register_crop(mut catalog, "other:wheat", "field", "other:wheat_seeds", "minecraft:wheat").is_err()
+
+    // Disabled crop releases lookup and skips reference validation.
+    let disabled = Crop { enabled: false, ..catalog.crops[wheat_i].clone() }
+    assert check_crop_references(disabled, { _ => false }).is_ok()
+    catalog.crops[wheat_i].enabled = false
+    assert crop_index(catalog, "test:wheat").is_none()
+    assert crop_for_seed(catalog, "minecraft:wheat_seeds").is_none()
+
+    // Decode handles optional insect_pollinated / nitrogen_fixer and explicit false overrides.
+    let raw = "{\"crops\":[{\"id\":\"test:soy\",\"habit\":\"field\",\"planting_item\":\"test:soy\",\"produce\":\"test:soy\",\"insect_pollinated\":true,\"nitrogen_fixer\":true},{\"id\":\"test:olive\",\"habit\":\"tree\",\"planting_item\":\"test:olive_sapling\",\"produce\":\"test:olive\",\"insect_pollinated\":false}],\"overrides\":[{\"id\":\"test:soy\",\"nitrogen_fixer\":false,\"seed_return\":0}]}"
+    let decoded = match decode_crops(raw) {
+        .Ok(c) => move c,
+        .Err(_) => assert false,
+    }
+    assert decoded.crops[0].insect_pollinated == .Some(true)
+    assert !decoded.crops[0].nitrogen_fixer
+    assert decoded.crops[0].seed_return == 0
+    assert decoded.crops[1].insect_pollinated == .Some(false)
+    assert !decoded.crops[1].nitrogen_fixer
+
+    // Reject override touching habit, unknown fields, and trailing JSON.
+    let habit_patch = "{\"crops\":[{\"id\":\"test:a\",\"habit\":\"field\",\"planting_item\":\"test:a\",\"produce\":\"test:a\"}],\"overrides\":[{\"id\":\"test:a\",\"habit\":\"bush\"}]}"
+    assert decode_crops(habit_patch).is_err()
+    let unknown_field = "{\"id\":\"test:a\",\"habit\":\"field\",\"planting_item\":\"test:a\",\"produce\":\"test:a\",\"bogus\":1}"
+    assert decode_crops(unknown_field).is_err()
+    let trailing = "{\"id\":\"test:a\",\"habit\":\"field\",\"planting_item\":\"test:a\",\"produce\":\"test:a\"} {}"
+    assert decode_crops(trailing).is_err()
+}
+
+test "pollination_bonus applies explicit override, needs_pollination, and habit fallback" {
+    let field_default = test_wheat()
+    assert !pollination_bonus(field_default)
+
+    let field_insect = Crop { insect_pollinated: .Some(true), ..field_default.clone() }
+    assert pollination_bonus(field_insect)
+
+    let tree_default = Crop {
+        id: "test:apple", habit: "tree", planting_item: "test:apple_sapling",
+        produce: "minecraft:apple", name: "Apple", headroom: 6, spacing: 5, sites: 4, regrow_ticks: 1000,
+    }
+    assert pollination_bonus(tree_default)
+
+    let tree_wind = Crop { insect_pollinated: .Some(false), ..tree_default.clone() }
+    assert !pollination_bonus(tree_wind)
+
+    // needs_pollination always wins over explicit insect_pollinated: false.
+    let forced = Crop { needs_pollination: true, ..tree_wind.clone() }
+    assert pollination_bonus(forced)
+}
+
+test "grow, growth_issue, preview_pick, and pick preserve fractional ticks and revisions" {
+    let wheat = Crop { growth_ticks: 100, min_yield: 2, max_yield: 6, peak_ticks: 10, ..test_wheat() }
+    let bed = Bed { watered: true, sheltered: true, composted: true }
+    assert !growth_issue(wheat, Bed { flooded: true }).is_empty()
+    assert growth_issue(wheat, bed).is_empty()
+
+    // One 100-tick step matches one hundred 1-tick steps including fractional care.
+    let single = sow(wheat)
+    grow(mut single, wheat, bed, 100, 5)
+    let stepped = sow(wheat)
+    for _ in 0..100 { grow(mut stepped, wheat, bed, 1, 5) }
+    assert single == stepped
+    assert single.ripe
+
+    // Huge tick count never overflows and ages ripe fruit past peak_ticks.
+    let aged = sow(wheat)
+    grow(mut aged, wheat, bed, std.u64.MAX, 0)
+    assert aged.ripe
+    let stale_preview = match preview_pick(aged, wheat, 0) {
+        .Ok(h) => move h,
+        .Err(_) => assert false,
+    }
+    assert stale_preview.count == wheat.min_yield
+    assert stale_preview.quality == 1
+
+    // Fresh ripe crop yields full bonus, revision guard rejects stale picks, annual becomes spent.
+    let fresh = sow(wheat)
+    grow(mut fresh, wheat, bed, 58, 0)
+    assert fresh.ripe && fresh.ripe_ticks == 0
+    assert preview_pick(fresh, wheat, 1).is_err()
+    let picked = match pick(mut fresh, wheat, 0) {
+        .Ok(h) => move h,
+        .Err(_) => assert false,
+    }
+    assert picked.count == wheat.max_yield
+    assert fresh.spent && fresh.revision == 1
+    assert pick(mut fresh, wheat, 1).is_err()
+
+    // Regrowing crop clears ripe and increments revision while staying alive.
+    let bush = Crop {
+        id: "test:berry", habit: "bush", planting_item: "test:berry_cutting",
+        produce: "test:berry", name: "Berry", headroom: 2, growth_ticks: 40, regrow_ticks: 20,
+    }
+    let plant = sow(bush)
+    grow(mut plant, bush, bed, 40, 0)
+    assert pick(mut plant, bush, 0).is_ok()
+    assert !plant.spent && !plant.ripe && plant.revision == 1
+
+    // Shared string helpers.
+    assert short_name("techarium:soybean") == "soybean"
+    assert short_name("plain") == "plain"
+    assert has_control_char("bad\nline")
+    assert has_control_char("bad\u{7f}")
+    assert !has_control_char("Sunfield Plot")
+}
+
+test "plant phase exits preserve saved-plant validity" {
+    let wheat = Crop { growth_ticks: 100, min_yield: 2, max_yield: 6, peak_ticks: 10, ..test_wheat() }
+    let bed = Bed { watered: true, sheltered: true, composted: true }
+    let bush = Crop {
+        id: "test:berry", habit: "bush", planting_item: "test:berry_cutting",
+        produce: "test:berry", name: "Berry", headroom: 2, growth_ticks: 40, regrow_ticks: 20,
+    }
+
+    // sow starts Growing and stays valid.
+    let seed = sow(wheat)
+    assert seed.phase() == PlantPhase.Growing
+    assert validate_plant(seed).is_ok()
+
+    // Growing -> Ripe through growth.
+    grow(mut seed, wheat, bed, 100, 0)
+    assert seed.phase() == PlantPhase.Ripe
+    assert validate_plant(seed).is_ok()
+
+    // Ripe -> Spent through an annual harvest.
+    assert pick(mut seed, wheat, 0).is_ok()
+    assert seed.phase() == PlantPhase.Spent
+    assert validate_plant(seed).is_ok()
+    // A spent bed rejects further picks and withers.
+    assert pick(mut seed, wheat, 1).is_err()
+    assert seed.wither_to_spent().is_err()
+    assert validate_plant(seed).is_ok()
+
+    // Ripe -> Growing through a perennial regrow harvest, twice.
+    let cane = sow(bush)
+    grow(mut cane, bush, bed, 40, 0)
+    assert cane.phase() == PlantPhase.Ripe
+    assert pick(mut cane, bush, 0).is_ok()
+    assert cane.phase() == PlantPhase.Growing
+    assert cane.revision == 1
+    assert validate_plant(cane).is_ok()
+    grow(mut cane, bush, bed, 20, 0)
+    assert cane.phase() == PlantPhase.Ripe
+    assert pick(mut cane, bush, 1).is_ok()
+    assert cane.phase() == PlantPhase.Growing
+    assert cane.revision == 2
+    assert validate_plant(cane).is_ok()
+
+    // Ripe -> Growing through a flush drop on a stressed perennial.
+    grow(mut cane, bush, bed, 20, 0)
+    assert cane.phase() == PlantPhase.Ripe
+    assert cane.drop_flush().is_ok()
+    assert cane.phase() == PlantPhase.Growing
+    assert cane.revision == 3
+    assert validate_plant(cane).is_ok()
+    // Dropping a growing flush stays Growing and stays valid.
+    assert cane.drop_flush().is_ok()
+    assert cane.phase() == PlantPhase.Growing
+    assert cane.revision == 4
+    assert validate_plant(cane).is_ok()
+
+    // Growing -> Spent and Ripe -> Spent through withering.
+    let shoot = sow(wheat)
+    grow(mut shoot, wheat, bed, 10, 0)
+    assert shoot.phase() == PlantPhase.Growing
+    assert shoot.wither_to_spent().is_ok()
+    assert shoot.phase() == PlantPhase.Spent
+    assert validate_plant(shoot).is_ok()
+    let fruit = sow(wheat)
+    grow(mut fruit, wheat, bed, 100, 0)
+    assert fruit.phase() == PlantPhase.Ripe
+    assert fruit.wither_to_spent().is_ok()
+    assert fruit.phase() == PlantPhase.Spent
+    assert validate_plant(fruit).is_ok()
+
+    // u64.MAX revision ceiling: harvest and wither refuse, the flush still drops.
+    let last = sow(wheat)
+    grow(mut last, wheat, bed, 100, 0)
+    last.revision = std.u64.MAX
+    assert validate_plant(last).is_ok()
+    assert pick(mut last, wheat, std.u64.MAX).is_err()
+    assert last.wither_to_spent().is_err()
+    assert last.phase() == PlantPhase.Ripe
+    assert validate_plant(last).is_ok()
+    let crown = sow(bush)
+    grow(mut crown, bush, bed, 40, 0)
+    crown.revision = std.u64.MAX
+    assert crown.drop_flush().is_ok()
+    assert crown.phase() == PlantPhase.Growing
+    assert crown.revision == std.u64.MAX
+    assert validate_plant(crown).is_ok()
+
+    // save_reload rejects impossible records without a catalog lookup.
+    let bad_fraction = sow(wheat)
+    bad_fraction.fraction = 4u32
+    assert validate_plant(bad_fraction).is_err()
+    let bad_unripe = sow(wheat)
+    bad_unripe.progress = 3u32
+    bad_unripe.ripe_ticks = 5u32
+    assert validate_plant(bad_unripe).is_err()
+    let bad_ripe = sow(wheat)
+    bad_ripe.ripe = true
+    assert validate_plant(bad_ripe).is_err()
+    let bad_spent = sow(wheat)
+    bad_spent.spent = true
+    assert validate_plant(bad_spent).is_err()
+}

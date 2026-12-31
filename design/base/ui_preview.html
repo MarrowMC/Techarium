@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Techarium Base UI</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    font-family: var(--font-sans, system-ui, -apple-system, sans-serif);
+    color: var(--foreground);
+  }
+  .section { margin-bottom: 18px; }
+  .section:last-child { margin-bottom: 0; }
+  .section-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 8px;
+    padding-bottom: 5px;
+    border-bottom: 1px solid var(--border);
+  }
+  .section-title {
+    margin: 0;
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    color: var(--foreground);
+  }
+  .section-meta {
+    font-size: 11px;
+    font-family: var(--font-mono, ui-monospace, monospace);
+    color: var(--muted-foreground, var(--foreground));
+    opacity: 0.78;
+    white-space: nowrap;
+  }
+  .two-up {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+  }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius, 8px);
+    padding: 16px;
+    min-width: 0;
+  }
+  .stage {
+    width: 100%;
+    height: 204px;
+    border-radius: calc(var(--radius, 8px) - 2px);
+    background: #171a1c;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .stage img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    display: block;
+  }
+  .stage-live img {
+    object-fit: cover;
+    object-position: 50% 50%;
+  }
+  .stage-hero {
+    width: 100%;
+    border-radius: calc(var(--radius, 8px) - 2px);
+    background: #171a1c;
+    overflow: hidden;
+  }
+  .stage-hero img {
+    width: 100%;
+    height: auto;
+    display: block;
+  }
+  .label-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: 8px;
+  }
+  .badge {
+    display: inline-block;
+    font-size: 10.5px;
+    font-weight: 600;
+    padding: 2px 7px;
+    border-radius: 999px;
+    line-height: 1.3;
+    white-space: nowrap;
+  }
+  .badge-live {
+    background: var(--secondary);
+    color: var(--secondary-foreground, var(--foreground));
+    border: 1px solid var(--border);
+  }
+  .badge-spec {
+    background: var(--success, #2f6f46);
+    color: var(--success-foreground, #f4faf5);
+  }
+  .note {
+    font-size: 11px;
+    color: var(--muted-foreground, var(--foreground));
+    opacity: 0.84;
+    line-height: 1.35;
+    text-align: right;
+  }
+  .sheet-wrap {
+    width: 100%;
+    overflow-x: auto;
+    border-radius: var(--radius, 8px);
+    border: 1px solid var(--border);
+  }
+  .sheet-wrap img {
+    width: 100%;
+    height: auto;
+    display: block;
+  }
+  @media (max-width: 540px) {
+    .two-up { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+
+<div class="section">
+  <div class="section-head">
+    <h2 class="section-title">Field Desk: Plot Map</h2>
+    <span class="section-meta">35 controls ink-centered (0 misses)</span>
+  </div>
+  <div class="two-up">
+    <div class="card">
+      <div class="stage stage-live">
+        <img src="../../proof/map.png" alt="Live in-game capture: Field Desk Map">
+      </div>
+      <div class="label-row">
+        <span class="badge badge-live">Live 26.4.1 capture</span>
+        <span class="note">Sunfield map rendered in game</span>
+      </div>
+    </div>
+    <div class="card">
+      <div class="stage">
+        <img src="renders/ui_desk_map.png" alt="Base Field Desk Map">
+      </div>
+      <div class="label-row">
+        <span class="badge badge-spec">Showcase spec</span>
+        <span class="note">Oak frame, limestone top, tacked map</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="section">
+  <div class="section-head">
+    <h2 class="section-title">Field Desk: Seed Market</h2>
+    <span class="section-meta">mineral slots, single primary button</span>
+  </div>
+  <div class="two-up">
+    <div class="card">
+      <div class="stage stage-live">
+        <img src="../../proof/market.png" alt="Live in-game capture: Seed Market">
+      </div>
+      <div class="label-row">
+        <span class="badge badge-live">Live 26.4.1 capture</span>
+        <span class="note">Mineral grid and Buy 2 CTA in game</span>
+      </div>
+    </div>
+    <div class="card">
+      <div class="stage">
+        <img src="renders/ui_desk_market.png" alt="Base Seed Market">
+      </div>
+      <div class="label-row">
+        <span class="badge badge-spec">Showcase spec</span>
+        <span class="note">Seed grid, centered Buy 2 button</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="section">
+  <div class="section-head">
+    <h2 class="section-title">Field Almanac: Crops</h2>
+    <span class="section-meta">forest cloth cover, plain human copy</span>
+  </div>
+  <div class="two-up">
+    <div class="card">
+      <div class="stage stage-live">
+        <img src="../../proof/guide.png" alt="Live in-game capture: Field Almanac">
+      </div>
+      <div class="label-row">
+        <span class="badge badge-live">Live 26.4.1 capture</span>
+        <span class="note">Forest cloth spread and route map in game</span>
+      </div>
+    </div>
+    <div class="card">
+      <div class="stage">
+        <img src="renders/ui_guide.png" alt="Base Field Almanac">
+      </div>
+      <div class="label-row">
+        <span class="badge badge-spec">Showcase spec</span>
+        <span class="note">Real crops.json stats, clean guide prose</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="section">
+  <div class="section-head">
+    <h2 class="section-title">Full-Scale Detail: Field Almanac</h2>
+    <span class="section-meta">Minecraft 26.4.1 ascii.png bitmap font</span>
+  </div>
+  <div class="card">
+    <div class="stage-hero">
+      <img src="renders/ui_guide.png" alt="Full-scale detail of Field Almanac">
+    </div>
+  </div>
+</div>
+
+<div class="section">
+  <div class="section-head">
+    <h2 class="section-title">Field Toast and Single-Bevel Controls</h2>
+    <span class="section-meta">exact 32px toast, 0px button center error</span>
+  </div>
+  <div class="sheet-wrap">
+    <img src="renders/ui_widgets.png" alt="Passive HUD Toast and 2x controls">
+  </div>
+</div>
+
+</body>
+</html>

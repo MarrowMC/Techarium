@@ -1,0 +1,168 @@
+namespace farm
+
+priv fn test_transfer_terms(owner: str = "owner-1") -> TransferTerms {
+    TransferTerms {
+        enabled: true, ordered: true, active: true, owner: owner.clone(),
+        selected: "mini.v1", version: 1,
+        host: TransferHost {
+            provider: "mini.v1", version: 1, id: "array-1",
+            rules: "test:rules", resource: "rf", per_tick: 10, max_ticks: 40,
+        },
+    }
+}
+
+priv fn test_transfer_plan(serial: u64, direction: TransferDirection) -> TransferPlan {
+    TransferPlan {
+        plot: "plot-1", owner: "owner-1", serial, direction, schema: 1, tick: 0, snapshot: "{}",
+        cells: [TransferCell {
+            key: "bed/0/2/64/2", plot: "plot-1", owner: "owner-1",
+            at: TransferSite { dimension: "0", x: 2, y: 64, z: 2 },
+            installed: "techarium:soil_bed", vacant: "minecraft:air", seen: .Owned,
+        }],
+    }
+}
+
+test "custody state machine handles forward commit, rollback, quarantine, and slice billing" {
+    let terms = test_transfer_terms()
+    assert terms.permits("owner-1")
+    assert !terms.permits("other")
+
+    // Forward flow: Physical -> Preserve -> Move -> Activate -> Committed.
+    let c = match Custody.new("plot-1", "owner-1") {
+        .Ok(v) => move v,
+        .Err(_) => assert false,
+    }
+    let plan = test_transfer_plan(1, .Compress)
+    assert c.owner() == "owner-1"
+    assert c.stage() == .Physical
+    assert c.serial() == 0
+    assert c.preview(terms, plan).is_ok()
+    assert c.begin(terms, plan).is_ok()
+    assert c.stage() == .Preserve && c.serial() == 1 && c.frozen().is_some()
+    assert c.installation().is_some()
+
+    let preserve_eff = match c.request(terms) { .Ok(e) => move e, .Err(_) => assert false }
+    let preserve_json = std.json.encode(c)
+    assert c.ack(preserve_eff, .Stored(preserve_json)).is_ok()
+    assert c.stage() == .Move
+
+    let move_eff = match c.request(terms) { .Ok(e) => move e, .Err(_) => assert false }
+    // Unknown quarantines the journal; normal request becomes probe until reconciled.
+    assert c.ack(move_eff, .Unknown("timeout")).is_ok()
+    let probe = match c.reconcile(terms) { .Ok(e) => move e, .Err(_) => assert false }
+    assert probe.probe
+    assert c.ack(probe, .Applied(probe.id.clone(), "minecraft:air")).is_ok()
+    assert c.stage() == .Activate
+
+    // Duplicate exact receipt is harmless; wrong post-image fails.
+    assert c.ack(probe, .Applied(probe.id.clone(), "minecraft:air")).is_ok()
+    assert c.ack(probe, .Applied(probe.id.clone(), "minecraft:stone")).is_err()
+
+    let act_eff = match c.request(terms) { .Ok(e) => move e, .Err(_) => assert false }
+    assert c.ack(act_eff, .Verified(act_eff.id.clone(), ["minecraft:air"], terms.clone())).is_ok()
+    assert c.stage() == .Committed && c.stored() && c.miniature(terms) && !c.physical()
+
+    // Slice billing enforces strict monotonic sequence and max_ticks.
+    assert c.authorize(terms, 1, 20) == .Ok(200)
+    assert c.sequence() == 1
+    assert c.authorize(terms, 1, 20).is_err()
+    assert c.authorize(terms, 2, 41).is_err()
+
+    // Rollback from prefix == 0 moves to Release -> Cancelled; double Blocked refused.
+    let rb = match Custody.new("plot-1", "owner-1") { .Ok(v) => move v, .Err(_) => assert false }
+    assert rb.begin(terms, plan).is_ok()
+    let e0 = match rb.request(terms) { .Ok(e) => move e, .Err(_) => assert false }
+    assert rb.ack(e0, .Blocked("protected")).is_ok()
+    assert rb.stage() == .Release
+    let e1 = match rb.request(terms) { .Ok(e) => move e, .Err(_) => assert false }
+    assert rb.ack(e1, .Blocked("again")).is_err()
+    assert rb.ack(e1, .Verified(e1.id.clone(), ["techarium:soil_bed"], terms.clone())).is_ok()
+    assert rb.stage() == .Cancelled && rb.physical()
+    assert rb.validate("plot-1", "owner-1").is_ok()
+}
+
+test "miniature preview, begin, readback, service, and blueprint guards fail closed" {
+    let terrain = test_square_terrain(6)
+    test_set_cell(mut terrain, Tile { x: 2, z: 2 }, LandCell { kind: .Bed, headroom: 4, depth: 2 })
+    let catalog = CropCatalog.new()
+    assert register_crop(mut catalog, "test:wheat", "field", "minecraft:wheat_seeds", "minecraft:wheat").is_ok()
+    let rules = test_rules()
+    rules.allow_miniature = true
+    rules.miniature_provider = "mini.v1"
+    let almanac = Almanac { crops: catalog, recipes: RecipeBook { recipes: [] }, rules }
+    let custody = match Custody.new("plot-1", "owner-1") { .Ok(c) => move c, .Err(_) => assert false }
+    let db = Ledger {
+        serial: 1,
+        plots: [Plot {
+            id: "plot-1", name: "Mini", owner: "owner-1", dim: 0, y: 64,
+            area: terrain.area, gate: Tile { x: 3, z: 0 }, custody: move custody,
+        }],
+    }
+    let terms = test_transfer_terms()
+    let cells = Vec.new<TransferCell>()
+    for i in 0..terrain.area.count() {
+        let p = terrain.area.tile_at(i)
+        let kind = terrain.columns[i].ground.kind
+        let installed = match kind {
+            .Boundary => "techarium:hedge",
+            .Gate => "techarium:gate",
+            .Bed => "techarium:soil_bed",
+            _ => continue,
+        }
+        let h = if kind is .Bed { -1i32 } else { 0i32 }
+        let block_y = 64 + h
+        cells.push(TransferCell {
+            key: "cell/0/${p.x}/$block_y/${p.z}", plot: "plot-1", owner: "owner-1",
+            at: TransferSite { dimension: "0", x: p.x, y: block_y, z: p.z },
+            installed, vacant: "minecraft:air", seen: .Owned,
+        })
+    }
+    let survey = MiniatureSurvey { terrain: terrain.clone(), complete: false, cells: move cells }
+    // Incomplete survey fails preview; external store blocks transfer.
+    assert db.preview_miniature(0, almanac, terms, .Compress, survey).is_err()
+    survey.complete = true
+    db.plots[0].garden.kitchen.stores.push(KitchenStore { id: "ext-1" })
+    assert db.preview_miniature(0, almanac, terms, .Compress, survey).is_err()
+    db.plots[0].garden.kitchen.stores.clear()
+
+    let plan = match db.preview_miniature(0, almanac, terms, .Compress, survey) {
+        .Ok(p) => move p,
+        .Err(_) => assert false,
+    }
+    let saves = 0u64
+    let serial = match db.begin_miniature(0, almanac, terms, plan, survey, { _ => saves += 1; .Ok(()) }) {
+        .Ok(s) => s,
+        .Err(_) => assert false,
+    }
+    assert serial == 1 && saves == 1
+    // Exact replay returns existing serial without calling save again.
+    assert db.begin_miniature(0, almanac, terms, plan, survey, { _ => saves += 1; .Ok(()) }) == .Ok(1)
+    assert saves == 1
+
+    let readback = match db.plots[0].miniature_readback() {
+        .Ok(o) => move o,
+        .Err(_) => assert false,
+    }
+    assert db.plots[0].service_miniature(almanac, terms, { _ => .Ok(readback.clone()) }, { _ => .Ok(()) }) == .Ok(.Move)
+    let units = 500u64
+    assert db.plots[0].run_miniature(mut units, almanac, terms, 1, 20, Reading {}, { _, _ => .Ok(()) }).is_err()
+    assert units == 500u64
+    let sample_site = Site {
+        key: 1, row: 0, root: Tile { x: 2, z: 2 }, fruit: Spot { at: Tile { x: 2, z: 2 } },
+        plant: sow(almanac.crops.crops[0]),
+    }
+    assert !miniature_site(sample_site, almanac.crops.crops[0]).is_empty()
+    assert db.plots[0].restore_survey(almanac, terms).is_err()
+
+    // Blueprint showcase emits fixtures with zero overlapping spots; populate rejects wrong size.
+    let pieces = showcase(Tile { x: 0, z: 0 }, true)
+    assert !pieces.is_empty()
+    let seen = Set.new<Spot>()
+    for piece in pieces { assert seen.insert(piece.spot) }
+    let bad_garden = Garden {}
+    let small_field = match survey_field(terrain, bad_garden, almanac.crops, Tile { x: 3, z: 0 }) {
+        .Ok(f) => move f,
+        .Err(_) => assert false,
+    }
+    assert populate(mut bad_garden, small_field, almanac).is_err()
+}

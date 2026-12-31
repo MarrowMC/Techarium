@@ -1,0 +1,68 @@
+namespace techarium
+
+// A technology pack supplies its own writer. This method runs under the same
+// server lease as hand harvests, saving, claims and worker settlement. A
+// provider cannot use a block tap or untrusted client packet as a writer.
+fn visit_installations(mut s: Server) needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite, marrow.Save } {
+    if !s.book.rules.allow_miniature || s.clock % 4 != 0 || s.db.plots.is_empty() { return }
+    let token = s.book.rules.miniature_provider.clone()
+    if token.is_empty() || !marrow.Core.service_exists(marrow.service_hash(token)) { return }
+    for i in 0..s.db.plots.len() {
+        if s.db.plots[i].hand.pending() || !s.db.plots[i].pending.is_empty() { continue }
+        // The installation owns its own durable transaction and receipts.
+        // Marrow's ordinary world save is a mirror for a hosted plot.
+        match installation_turn(s.db, i, s.book, s.clock) {
+            .Err(problem) => {
+                if s.regions[i].host_issue != problem {
+                    marrow.Core.log(.Warn, "Techarium host $token at ${s.db.plots[i].id}: $problem")
+                    s.regions[i].host_issue = move problem
+                }
+            },
+            .Ok(.None) => {},
+            .Ok(.Some(next)) => {
+                if verify_publication(s.db, i, next, token) is .Err(reason) {
+                    s.regions[i].host_issue = move reason
+                    continue
+                }
+                s.db.plots[i] = move next
+                s.regions[i] = Region {}
+                s.dirty = true
+                if !save_session(mut s) { return }
+            },
+        }
+    }
+}
+
+// Shield the live ledger from an adapter returning the wrong plot, a stale
+// clock, a reused parcel, an unfunded turn or an unverified physical write.
+priv fn verify_publication(db: farm.Ledger, index: u64, next: farm.Plot, token: str) -> Result<(), str> {
+    let old: view farm.Plot = db.plots[index]
+    if next.id != old.id || next.owner != old.owner || next.members != old.members || next.name != old.name
+        || next.area != old.area || next.dim != old.dim || next.y != old.y || next.gate != old.gate
+        || next.hand.pending() || !next.pending.is_empty() || next.custody.serial() < old.custody.serial()
+        || next.garden.tick < old.garden.tick {
+        return .Err("Installation published an incompatible plot.")
+    }
+    if old.custody.physical() && next.custody.physical() { return .Err("A provider cannot modify a physical garden.") }
+    let .Some(host) = next.custody.installation() else { return .Err("Missing installation receipt.") }
+    if host.provider != token { return .Err("Receipt belongs to another provider.") }
+    if next.garden.tick != old.garden.tick {
+        if !old.custody.stored() || !next.custody.stored() || next.custody.serial() != old.custody.serial()
+            || next.custody.sequence() <= old.custody.sequence()
+            || next.custody.sequence() - old.custody.sequence() != 1
+            || next.garden.tick - old.garden.tick != 4 {
+            return .Err("Publish exactly one paid turn for a stored farm.")
+        }
+    }
+    if !next.custody.stored() {
+        for j in 0..db.plots.len() {
+            if j == index { continue }
+            let other: view farm.Plot = db.plots[j]
+            if !other.custody.stored() && next.dim == other.dim && next.area.overlaps(other.area) {
+                return .Err("Another plot now occupies this parcel.")
+            }
+        }
+    }
+    next.custody.validate(next.id, next.owner)?
+    farm.validate_garden(next.garden, next.area)
+}

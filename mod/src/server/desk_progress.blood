@@ -1,0 +1,27 @@
+namespace techarium
+
+fn upgrade_title(tier: u32) -> str {
+    match tier {
+        2 => "Thriving farm (+50% growth)",
+        1 => "Mixed garden (+25% growth)",
+        _ => "Open field",
+    }
+}
+
+priv fn upgrade_hint(up: farm.FieldUpgrade) -> str {
+    if up.tier == 2 { return "extra care builds fuller harvests" }
+    if up.rows == 0 { return "mark and plant the first row" }
+    if up.rows == 1 && up.varieties < 2 { return "plant a second variety on a new row" }
+    if up.varieties < 2 { return "add another variety" }
+    if up.rows < 2 { return "plant a second marked row" }
+    if !up.irrigated { return "irrigate a planted bed" }
+    if up.varieties < 4 { return "grow four varieties" }
+    if up.rows < 3 { return "plant a third marked row" }
+    "shelter a crop or pollinate it with a hive"
+}
+
+fn upgrade_message(up: farm.FieldUpgrade) -> str {
+    let kinds = if up.varieties == 1 { "1 variety" } else { "${up.varieties} varieties" }
+    let rows = if up.rows == 1 { "1 planted row" } else { "${up.rows} planted rows" }
+    "$kinds, $rows, ${upgrade_hint(up)}"
+}

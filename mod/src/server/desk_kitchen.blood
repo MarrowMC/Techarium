@@ -1,0 +1,226 @@
+namespace techarium
+
+priv fn station_label(station: str) -> str {
+    match station {
+        "oven" => "Oven",
+        "counter" => "Counter",
+        "board" => "Board",
+        "mill" => "Mill",
+        "press" => "Press",
+        "mixer" => "Mixer",
+        "vat" => "Vat",
+        "fermenter" => "Fermenter",
+        "fryer" => "Fryer",
+        "wok" => "Wok Range",
+        "steamer" => "Bamboo Steamer",
+        "loom" => "Loom",
+        "dryer" => "Dryer",
+        "brewer" => "Brewer",
+        _ => station.clone(),
+    }
+}
+
+// Each stock contributes a range of the same list. Only visit visible slots.
+// Linked shelves can supply a batch but have no direct withdrawal command.
+priv fn stock_lines(mut sheet: DeskPage, stock: farm.Stock, name: str, action: str,
+    offset: u64, first: u64, end: u64) -> u64 {
+    let next = offset + stock.items.len()
+    if next <= first || offset >= end { return next }
+    let start = std.num.max(first, offset)
+    let stop = std.num.min(next, end)
+    for i in start..stop {
+        let slot: view farm.StockItem = stock.items[i - offset]
+        let free = farm.stock_available(stock, slot.item)
+        let state = if stock.locked { "locked" } else { "$free free" }
+        let held = if slot.reserved > 0 { ", ${slot.reserved} reserved" } else { "" }
+        let source = if action.is_empty() { "shelf:$name" } else { action.clone() }
+        let entry = DeskEntry {
+            key: "$source:${slot.item}",
+            title: desk_caption("${slot.count} × ${display_name(slot.item)}", 27),
+            detail: desk_caption("$name, $state$held")
+        }
+        if free > 0 && !action.is_empty() && farm.hand_item_valid(slot.item) {
+            let verb = if action == "take" { "Take" } else { "Get" }
+            offer(mut entry, "$verb 1", "$action ${slot.item} 1")
+            let stack = std.num.min(free, 64u32)
+            if stack > 1 { offer(mut entry, "$verb $stack", "$action ${slot.item} $stack") }
+        }
+        sheet.entries.push(move entry)
+    }
+    next
+}
+
+priv fn pantry_page(mut sheet: DeskPage, g: farm.Garden) {
+    let count = g.output.items.len() + g.recovery.items.len() + g.pantry.items.len()
+    for store in g.kitchen.stores { count += store.stock.items.len() }
+    let (first, end) = desk_slice(mut sheet, count)
+    let offset = stock_lines(mut sheet, g.output, "Prepared", "collect", 0, first, end)
+    offset = stock_lines(mut sheet, g.recovery, "Gate recovery", "recovery", offset, first, end)
+    offset = stock_lines(mut sheet, g.pantry, "Pantry", "take", offset, first, end)
+    for store in g.kitchen.stores {
+        offset = stock_lines(mut sheet, store.stock, "Shelf ${store.id}", "", offset, first, end)
+    }
+    let cargo = 0u64
+    for worker in g.fleet.workers { cargo += farm.stock_total(worker.cargo).to_u64() }
+    let aboard = if cargo > 0 { ", $cargo aboard Farmers" } else { "" }
+    sheet.summary = if g.pantry.locked { "Place a crate to open the pantry$aboard" }
+        else if count == 0 { "0 stored, 0 prepared$aboard" }
+        else { "${farm.stock_total(g.pantry)}/${g.pantry.capacity} stored, ${farm.stock_total(g.output)} prepared$aboard" }
+}
+
+priv fn kitchen_access(g: farm.Garden, field: farm.Field, rules: farm.Rules) -> str {
+    if !rules.allow_kitchen { return "Kitchen disabled by this pack" }
+    if field.crates.is_empty() { return "Place a harvest crate inside the plot" }
+    if g.pantry.locked { return "Unlock the pantry" }
+    desk_caption(field.issue)
+}
+
+priv fn ingredient_hint(reason: str) -> str {
+    reason.replace("Missing ", "needs ").replace(" in unlocked, unreserved stock", "")
+        .replace("minecraft:", "").replace("techarium:", "").replace("_", " ")
+        .replace(" x ", " × ").replace(" and ", ", ")
+}
+
+// Show what the same one-batch planner would actually draw, including swaps.
+priv fn batch_bill(plan: farm.BatchPlan) -> str {
+    let parts = Vec.new<str>()
+    for draw in plan.withdrawals {
+        parts.push("${draw.count} × ${display_name(draw.item)}")
+        if parts.len() == 3 { break }
+    }
+    let more = if parts.len() < plan.withdrawals.len() { ", …" } else { "" }
+    "${std.text.join(parts, ", ")}$more"
+}
+
+priv fn output_space(output: farm.Stock, goods: [farm.Product]) -> str {
+    if output.locked { return "Unlock output storage" }
+    let need = 0u64
+    for item in goods { need += item.count.to_u64() }
+    let room = farm.stock_room(output).to_u64()
+    if need > room { return "Clear output space in Pantry, ${need - room} more" }
+    ""
+}
+
+priv fn cooking_line(g: farm.Garden, field: farm.Field, recipes: farm.RecipeBook,
+    recipe: farm.Recipe, access: str) -> DeskEntry {
+    let entry = DeskEntry {
+        key: "recipe:${recipe.id}", title: desk_caption("${recipe.count} × ${recipe.name}", 27)
+    }
+    let station = recipe.station.clone()
+    let bench = station_label(station)
+    if !field.stations.contains(station) {
+        entry.detail = "Install $bench inside this plot"
+    } else if !access.is_empty() {
+        entry.detail = "$bench, ${recipe.ticks} ticks per batch"
+    } else {
+        match farm.plan_batch(g.pantry, g.kitchen.stores, recipes, station, recipe.id, 1) {
+            .Err(why) => { entry.detail = desk_caption("$bench, ${ingredient_hint(why)}") }
+            .Ok(plan) => {
+                let room = output_space(g.output, plan.products)
+                if farm.station_available(g.kitchen, station).is_err() {
+                    entry.detail = "$bench busy, check Orders"
+                } else if !room.is_empty() {
+                    entry.detail = move room
+                } else {
+                    entry.detail = desk_caption("$bench, ${batch_bill(plan)}")
+                    offer(mut entry, "Cook", "cook ${recipe.id}")
+                }
+            }
+        }
+        // An order can wait for stock or a busy appliance. Never schedule a repeat.
+        if g.kitchen.orders.len() < 128 {
+            offer(mut entry, "Order", "order ${recipe.id}")
+        }
+    }
+    offer(mut entry, "Recipe", "recipe ${recipe.id}")
+    move entry
+}
+
+priv fn cooking_page(mut sheet: DeskPage, g: farm.Garden, field: farm.Field, book: farm.Almanac, access: str) {
+    let recipes = Vec.new<u64>()
+    let missing = Vec.new<u64>()
+    for i in 0..book.recipes.recipes.len() {
+        let r: view farm.Recipe = book.recipes.recipes[i]
+        if !book.rules.permits_recipe(r) { continue }
+        if field.stations.contains(r.station) { recipes.push(i) } else { missing.push(i) }
+    }
+    let installed = recipes.len()
+    for i in missing { recipes.push(i) }
+    let (first, end) = desk_slice(mut sheet, recipes.len())
+    sheet.summary = if !access.is_empty() { access.clone() }
+        else if recipes.is_empty() { "No recipes in this pack" }
+        else if g.kitchen.orders.len() >= 128 { "Order board full, cook by hand" }
+        else { "Equipped for $installed/${recipes.len()} recipes, single batches" }
+    for i in first..end {
+        let r: view farm.Recipe = book.recipes.recipes[recipes[i]]
+        sheet.entries.push(cooking_line(g, field, book.recipes, r, access))
+    }
+}
+
+priv fn order_state(mut entry: DeskEntry, order: farm.KitchenOrder, g: farm.Garden,
+    field: farm.Field, book: farm.Almanac, access: str, current: bool) -> str {
+    let r: view farm.Recipe = order.recipe
+    if !access.is_empty() || !field.stations.contains(r.station) {
+        let phase = match order.phase {
+            .Queued => "Queued", .Reserved(_) => "Reserved",
+            .Working { .. } => "Started", .Ready(_) => "Ready",
+        }
+        if access.is_empty() { return "$phase, replace the ${r.station}" }
+        return "$phase, ${r.station} paused"
+    }
+    let bench = station_label(r.station)
+    match order.phase {
+        .Ready(goods) => {
+            let room = output_space(g.output, goods)
+            if room.is_empty() { return "Ready, delivering to Pantry" }
+            return move room
+        }
+        .Working { started, .. } => {
+            let ticks = r.ticks.to_u64()
+            let elapsed = g.tick - std.num.min(g.tick, started)
+            let left = ticks - std.num.min(ticks, elapsed)
+            return "$bench, $left ticks left"
+        }
+        _ => {}
+    }
+    if !book.rules.permits_recipe(r) {
+        if order.phase is .Reserved(_) { return "Reserved, paused by this pack" }
+        return "Paused by this pack"
+    }
+    if !current { return "Restore the original recipe to resume" }
+    if order.phase is .Reserved(plan) { return "Reserved, ${batch_bill(plan)}" }
+    if farm.plan_batch(g.pantry, g.kitchen.stores, book.recipes, r.station, r.id, 1) is .Err(why) {
+        return "$bench, ${ingredient_hint(why)}"
+    }
+    offer(mut entry, "Reserve", "reserve ${order.id}")
+    if order.due > g.tick { return "$bench, due in ${order.due - g.tick} ticks" }
+    "$bench, queued, ingredients available"
+}
+
+priv fn orders_page(mut sheet: DeskPage, g: farm.Garden, field: farm.Field, book: farm.Almanac, access: str) {
+    let count = g.kitchen.orders.len()
+    let (first, end) = desk_slice(mut sheet, count)
+    sheet.summary = if !access.is_empty() { access.clone() }
+        else if count == 0 { "0 orders queued" }
+        else { "$count on board, collect finished goods in Pantry" }
+    for i in first..end {
+        let order: view farm.KitchenOrder = g.kitchen.orders[i]
+        let entry = DeskEntry {
+            key: "order:${order.id}",
+            title: desk_caption("#${order.id}, ${order.remaining} × ${order.recipe.name}", 36)
+        }
+        let current = book.rules.permits_recipe(order.recipe) && farm.check_order_recipe(book.recipes, order.recipe).is_ok()
+        let state = order_state(mut entry, order, g, field, book, access, current)
+        let repeat = if order.interval == 0 { "" } else { "Every ${order.interval}t, " }
+        entry.detail = desk_caption("$repeat$state")
+        if current { offer(mut entry, "Recipe", "recipe ${order.recipe.id}") }
+        sheet.entries.push(move entry)
+    }
+}
+
+fn desk_kitchen(mut sheet: DeskPage, g: farm.Garden, field: farm.Field, book: farm.Almanac) {
+    if sheet.tab == DESK_PANTRY { pantry_page(mut sheet, g); return }
+    let access = kitchen_access(g, field, book.rules)
+    if sheet.tab == DESK_COOK { cooking_page(mut sheet, g, field, book, access) }
+    if sheet.tab == DESK_ORDERS { orders_page(mut sheet, g, field, book, access) }
+}

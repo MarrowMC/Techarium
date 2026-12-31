@@ -1,0 +1,366 @@
+namespace farm
+
+test "bounds, layout, coverage, and routing cover partitions and edge steps" {
+    assert bounds(Tile { x: 4, z: 5 }, Tile { x: 0, z: 1 }).is_some()
+    assert bounds(Tile { x: 0, z: 0 }, Tile { x: 1, z: 1 }).is_none()
+    let area = Bounds { min_x: 0, min_z: 0, max_x: 8, max_z: 8 }
+    assert world_bounds(area, 64)
+    assert !world_bounds(Bounds { min_x: -30000001, min_z: 0, max_x: -30000000 + 4, max_z: 4 }, 64)
+    assert !world_bounds(area, 2049)
+    assert area.contains(Tile { x: 0, z: 0 }) && !area.inside(Tile { x: 0, z: 0 })
+    assert area.overlaps(Bounds { min_x: 8, min_z: 8, max_x: 12, max_z: 12 })
+    assert area.tile(0) == .Some(Tile { x: 0, z: 0 })
+    assert area.tile(999).is_none()
+
+    // Sealed roofed cell with one leak reports the leak; wall partitions block spray and bees.
+    let terrain = test_square_terrain(6)
+    for x in 1i32..=5 {
+        for z in 1i32..=5 {
+            test_set_cell(mut terrain, Tile { x, z }, LandCell { kind: .Lane, headroom: 4, roof: true })
+        }
+    }
+    test_set_cell(mut terrain, Tile { x: 3, z: 1 }, LandCell { kind: .Water, headroom: 4, roof: false })
+    test_set_cell(mut terrain, Tile { x: 3, z: 2 }, LandCell { kind: .Sprinkler, headroom: 4, roof: true })
+    for z in 1i32..=5 { test_set_cell(mut terrain, Tile { x: 4, z }, LandCell { kind: .Wall, headroom: 4, roof: true }) }
+    let catalog = CropCatalog.new()
+    let field = match survey_field(terrain, Garden {}, catalog, Tile { x: 3, z: 0 }) {
+        .Ok(f) => move f,
+        .Err(_) => assert false,
+    }
+    assert !field.coverage.at(Tile { x: 2, z: 2 }).sheltered
+    assert field.coverage.opening(Tile { x: 2, z: 2 }).is_some()
+    assert field.coverage.at(Tile { x: 2, z: 2 }).irrigated
+    assert !field.coverage.at(Tile { x: 5, z: 2 }).irrigated
+    assert field.coverage.at(Tile { x: 99, z: 99 }) == FieldBenefits {}
+
+    // Row, planting space, reach, and elevation step rules.
+    assert field.land.bounds() == terrain.area
+    assert field.land.survey(Tile { x: 3, z: 0 }).is_none()
+    assert field.land.survey(Tile { x: 3, z: 3 }).is_some()
+    assert field.land.row(Tile { x: 1, z: 1 }, Tile { x: 1, z: 3 }).is_ok()
+    assert field.land.row(Tile { x: 1, z: 1 }, Tile { x: 2, z: 2 }).is_err()
+    assert plant_space("tree", 99, 6, 2).spacing == 0
+    assert field.land.can_move(Tile { x: 1, z: 2 }, Tile { x: 2, z: 2 })
+    assert !field.land.can_move(Tile { x: 1, z: 2 }, Tile { x: 2, z: 3 })
+    assert field.land.can_reach(Tile { x: 1, z: 2 }, Tile { x: 2, z: 2 })
+    let reach = match field.land.reach(Tile { x: 1, z: 2 }) {
+        .Ok(r) => move r,
+        .Err(_) => assert false,
+    }
+    assert reach.approach(Tile { x: 3, z: 2 }).is_some()
+    assert reach.approach(Tile { x: 5, z: 2 }).is_none()
+}
+
+test "legume nitrogen fixation enriches neighbors within Manhattan 2 without self-boost" {
+    let terrain = test_square_terrain(10)
+    for x in 1i32..=9 {
+        test_set_cell(mut terrain, Tile { x, z: 4 }, LandCell { kind: .Bed, headroom: 4, depth: 2 })
+        test_set_cell(mut terrain, Tile { x, z: 5 }, LandCell { kind: .Bed, headroom: 4, depth: 2 })
+        test_set_cell(mut terrain, Tile { x, z: 6 }, LandCell { kind: .Bed, headroom: 4, depth: 2 })
+    }
+    let soy = Crop {
+        id: "test:soybean", habit: "field", planting_item: "test:soy",
+        produce: "test:soy", name: "Soybean", nitrogen_fixer: true, insect_pollinated: .Some(true),
+    }
+    let wheat = test_wheat()
+    let spent_soy = sow(soy)
+    spent_soy.revision = 1
+    spent_soy.spent = true
+    let catalog = CropCatalog.new()
+    assert register_crop(mut catalog, "test:soybean", "field", "test:soy", "test:soy").is_ok()
+    catalog.crops[0].nitrogen_fixer = true
+    catalog.crops[0].insect_pollinated = .Some(true)
+    assert register_crop(mut catalog, "test:wheat", "field", "minecraft:wheat_seeds", "minecraft:wheat").is_ok()
+    // Living legume at (3,5), adjacent legume at (4,5), spent legume at (8,5),
+    // non-legume at (2,5) [dist 1], (3,3) [outside], (1,5) [dist 2], (6,5) [dist 3 from (3,5), dist 2 from (4,5)],
+    // and (9,5) [dist 1 from spent legume].
+    let garden = Garden {
+        next_key: 10,
+        sites: [
+            Site { key: 1, row: 0, root: Tile { x: 3, z: 5 }, fruit: Spot { at: Tile { x: 3, z: 5 } }, plant: sow(soy) },
+            Site { key: 2, row: 0, root: Tile { x: 4, z: 5 }, fruit: Spot { at: Tile { x: 4, z: 5 } }, plant: sow(soy) },
+            Site { key: 3, row: 0, root: Tile { x: 2, z: 5 }, fruit: Spot { at: Tile { x: 2, z: 5 } }, plant: sow(wheat) },
+            Site { key: 4, row: 0, root: Tile { x: 1, z: 5 }, fruit: Spot { at: Tile { x: 1, z: 5 } }, plant: sow(wheat) },
+            Site { key: 5, row: 0, root: Tile { x: 7, z: 5 }, fruit: Spot { at: Tile { x: 7, z: 5 } }, plant: sow(wheat) },
+            Site { key: 6, row: 0, root: Tile { x: 8, z: 5 }, fruit: Spot { at: Tile { x: 8, z: 5 } }, plant: spent_soy },
+            Site { key: 7, row: 0, root: Tile { x: 9, z: 5 }, fruit: Spot { at: Tile { x: 9, z: 5 } }, plant: sow(wheat) },
+        ],
+    }
+    let nitro = AgronomyRules { legume_nitrogen: true, botanical_pollination: true }
+    let field = match survey_field(terrain, garden, catalog, Tile { x: 5, z: 0 }, nitro) {
+        .Ok(f) => move f,
+        .Err(_) => assert false,
+    }
+    // Monoculture legumes never self-boost.
+    assert !field.bed(garden.sites[0]).composted
+    assert field.bed(garden.sites[0]).nutrients == .Some(40u32)
+    assert !field.bed(garden.sites[1]).composted
+    // Neighbors at Manhattan distance 1 and 2 gain composted + 100 nutrients.
+    assert field.bed(garden.sites[2]).composted
+    assert field.bed(garden.sites[2]).nutrients == .Some(100u32)
+    assert field.bed(garden.sites[3]).composted
+    assert field.bed(garden.sites[3]).nutrients == .Some(100u32)
+    // Distance 3 from (4,5) and neighbor of spent legume stay unenriched.
+    assert !field.bed(garden.sites[4]).composted
+    assert field.bed(garden.sites[4]).nutrients == .Some(40u32)
+    assert !field.bed(garden.sites[6]).composted
+
+    // Farmer Fertilize skips legume-enriched beds and Pollinate follows pollination_bonus.
+    let targets = assignments(garden, field, catalog)
+    assert targets[2].fertilized
+    assert !targets[4].fertilized
+    assert targets[0].pollinatable
+    assert !targets[2].pollinatable
+}
+
+test "adversarial replays: orchard height, taught bounds, pending custody, members cap, and fuel refund" {
+    let area = Bounds { min_x: 0, min_z: 0, max_x: 8, max_z: 8 }
+    let wheat = test_wheat()
+
+    // 1. Orchard site with fruit.height < 2 must be rejected so repair/uproot cannot queue height -2.
+    let bad_orchard = Garden {
+        next_key: 2,
+        sites: [Site {
+            key: 1, row: 0, root: Tile { x: 4, z: 4 },
+            fruit: Spot { at: Tile { x: 4, z: 4 }, height: 1 },
+            orchard: true, plant: sow(wheat),
+        }],
+    }
+    assert validate_garden(bad_orchard, area).is_err()
+    bad_orchard.sites[0].fruit.height = 2
+    assert validate_garden(bad_orchard, area).is_ok()
+
+    // 2. Taught lane bounds and uniqueness.
+    let oob_taught = Garden { taught: [Tile { x: 0, z: 1 }] }
+    assert validate_garden(oob_taught, area).is_err()
+    let dup_taught = Garden { taught: [Tile { x: 2, z: 2 }, Tile { x: 2, z: 2 }] }
+    assert validate_garden(dup_taught, area).is_err()
+    let ok_taught = Garden { taught: [Tile { x: 2, z: 2 }, Tile { x: 3, z: 2 }] }
+    assert validate_garden(ok_taught, area).is_ok()
+
+    // 3. Members cap and non-physical pending edits rejected by validate_ledger.
+    let plot_custody = match Custody.new("plot-1", "owner-1") {
+        .Ok(c) => move c,
+        .Err(_) => assert false,
+    }
+    let members = Vec.new<str>()
+    for i in 0..MAX_PLOT_MEMBERS { members.push("m-$i") }
+    let db = Ledger {
+        serial: 1,
+        plots: [Plot {
+            id: "plot-1", name: "Test", owner: "owner-1", members: move members,
+            dim: 0, y: 64, area, gate: Tile { x: 4, z: 0 }, custody: move plot_custody,
+        }],
+    }
+    assert validate_ledger(db).is_ok()
+    db.plots[0].members.push("overflow")
+    assert validate_ledger(db).is_err()
+    db.plots[0].members.clear()
+
+    // Force a non-physical Frozen custody via JSON-backed begin step.
+    let host = TransferHost { provider: "p.v1", version: 1, id: "h1", rules: "test:rules", resource: "rf", per_tick: 1, max_ticks: 40 }
+    let terms = TransferTerms { enabled: true, ordered: true, active: true, owner: "owner-1", selected: "p.v1", version: 1, host }
+    let plan = TransferPlan {
+        plot: "plot-1", owner: "owner-1", serial: 1, direction: .Compress, schema: 1, tick: 0, snapshot: "{}",
+        cells: [TransferCell {
+            key: "k1", plot: "plot-1", owner: "owner-1",
+            at: TransferSite { dimension: "0", x: 1, y: 64, z: 1 },
+            installed: "techarium:soil_bed", vacant: "minecraft:air", seen: .Owned,
+        }],
+    }
+    assert db.plots[0].custody.begin(terms, plan).is_ok()
+    assert !db.plots[0].custody.physical()
+    db.plots[0].pending.push(Change { spot: Spot { at: Tile { x: 2, z: 2 } }, before: "minecraft:air", after: "minecraft:stone" })
+    assert validate_ledger(db).is_err()
+
+    // 4. Fuel charge refund on failed fulfill leaves pantry intact and Plot.preview_retire unblocked by charges.
+    let terrain = test_square_terrain(6)
+    test_set_cell(mut terrain, Tile { x: 2, z: 2 }, LandCell { kind: .Crate, headroom: 4 })
+    test_set_cell(mut terrain, Tile { x: 3, z: 2 }, LandCell { kind: .Dock, headroom: 4 })
+    test_set_cell(mut terrain, Tile { x: 4, z: 2 }, LandCell { kind: .Bed, headroom: 4, depth: 2 })
+    let catalog = CropCatalog.new()
+    assert register_crop(mut catalog, "test:wheat", "field", "minecraft:wheat_seeds", "minecraft:wheat").is_ok()
+    let almanac = Almanac { crops: catalog, recipes: RecipeBook { recipes: [] }, rules: test_rules("minecraft:coal", 16) }
+    let ripe_wheat = sow(wheat)
+    grow(mut ripe_wheat, wheat, Bed { watered: true }, 1800, 0)
+    let garden = Garden {
+        next_key: 2,
+        sites: [Site { key: 1, row: 0, root: Tile { x: 4, z: 2 }, fruit: Spot { at: Tile { x: 4, z: 2 } }, plant: move ripe_wheat }],
+    }
+    assert stock_add(mut garden.pantry, "minecraft:coal", 1)
+    assert deploy(mut garden.fleet, Tile { x: 3, z: 2 }, Tile { x: 2, z: 2 }).is_ok()
+    let field = match survey_field(terrain, garden, almanac.crops, Tile { x: 3, z: 0 }) {
+        .Ok(f) => move f,
+        .Err(_) => assert false,
+    }
+    // Fail permission on every fulfill so the newly opened coal charge must refund.
+    let _ = advance_checked(mut garden, field, almanac, { _, _ => false })
+    assert garden.charges == 0
+    assert stock_count(garden.pantry, "minecraft:coal") == 1
+    // Clock overflow guard returns empty changes safely.
+    let max_garden = Garden { tick: std.u64.MAX - 2 }
+    assert advance(mut max_garden, field, almanac).is_empty()
+}
+
+test "claim, mark, unmark, retire, upgrade, and rules enforce plot ownership invariants" {
+    let terrain = test_square_terrain(8)
+    test_set_cell(mut terrain, Tile { x: 2, z: 2 }, LandCell { kind: .Bed, headroom: 4, depth: 2 })
+    test_set_cell(mut terrain, Tile { x: 3, z: 2 }, LandCell { kind: .Bed, headroom: 4, depth: 2 })
+    test_set_cell(mut terrain, Tile { x: 2, z: 4 }, LandCell { kind: .Bed, headroom: 4, depth: 2 })
+    test_set_cell(mut terrain, Tile { x: 3, z: 4 }, LandCell { kind: .Bed, headroom: 4, depth: 2 })
+    test_set_cell(mut terrain, Tile { x: 1, z: 2 }, LandCell { kind: .Water, headroom: 4 })
+    test_set_cell(mut terrain, Tile { x: 2, z: 3 }, LandCell { kind: .Sprinkler, headroom: 4 })
+    let catalog = CropCatalog.new()
+    assert register_crop(mut catalog, "test:wheat", "field", "minecraft:wheat_seeds", "minecraft:wheat").is_ok()
+    assert register_crop(mut catalog, "test:carrot", "root", "minecraft:carrot", "minecraft:carrot").is_ok()
+    let rules = test_rules()
+    let almanac = Almanac { crops: catalog, recipes: RecipeBook { recipes: [] }, rules }
+    let field = match survey_field(terrain, Garden {}, almanac.crops, Tile { x: 4, z: 0 }) {
+        .Ok(f) => move f,
+        .Err(_) => assert false,
+    }
+    let db = Ledger {}
+    let idx = match db.claim("owner-1", 0, 64, terrain.area, Tile { x: 4, z: 0 }, field.land, almanac.rules) {
+        .Ok(i) => i,
+        .Err(_) => assert false,
+    }
+    assert db.locate(0, Tile { x: 2, z: 2 }) == .Some(idx)
+    assert db.plots[idx].permits("owner-1") && !db.plots[idx].permits("other") && !db.plots[idx].permits("")
+    let row1 = match db.plots[idx].garden.mark(field.land, Tile { x: 2, z: 2 }, Tile { x: 3, z: 2 }) {
+        .Ok(id) => id,
+        .Err(_) => assert false,
+    }
+    let row2 = match db.plots[idx].garden.mark(field.land, Tile { x: 2, z: 4 }, Tile { x: 3, z: 4 }) {
+        .Ok(id) => id,
+        .Err(_) => assert false,
+    }
+    assert db.plots[idx].garden.row_at(Tile { x: 2, z: 2 }).is_some()
+    assert !db.plots[idx].garden.hand_row(row1)
+    assert db.plots[idx].garden.unmark(row2, almanac.crops).is_ok()
+    assert db.plots[idx].preview_retire("other", almanac.crops).is_err()
+    assert db.plots[idx].preview_retire("owner-1", almanac.crops).is_ok()
+    let plot_id = db.plots[idx].id.clone()
+    assert db.retire(idx, "owner-1", "wrong-id", almanac.crops).is_err()
+    assert db.retire(idx, "owner-1", plot_id, almanac.crops).is_ok()
+    assert db.plots.is_empty()
+
+    assert hand_item_valid("minecraft:wheat")
+    assert !hand_item_valid("minecraft:air")
+    assert !hand_item_valid("Bad:Item")
+    assert HandJournal { retry: true }.pending()
+    assert tree_frame(Tile { x: 4, z: 4 }).len() > 10
+    let wheat_crop = almanac.crops.crops[0].clone()
+    let spent_site = Site {
+        key: 1, row: 0, root: Tile { x: 2, z: 2 }, fruit: Spot { at: Tile { x: 2, z: 2 } },
+        plant: Plant { crop_id: "test:wheat", revision: 1, spent: true },
+    }
+    assert spent_site.model(wheat_crop) == "minecraft:air"
+    assert load_almanac("{}", "{}", "{}").is_err()
+
+    // Planting check, hint, field.prepare/condition, field_upgrade, permits_recipe, site lookups, and harvest.
+    let space = plant_space(wheat_crop.habit, wheat_crop.spacing, wheat_crop.headroom, wheat_crop.root_depth)
+    assert field.land.planting(Tile { x: 2, z: 2 }, space).is_none()
+    if field.land.planting(Tile { x: 0, z: 0 }, space) is .Some(issue) { assert !issue.hint().is_empty() }
+    else { assert false }
+    let ripe_site = Site {
+        key: 1, row: row1, root: Tile { x: 2, z: 2 }, fruit: Spot { at: Tile { x: 2, z: 2 } },
+        plant: sow(wheat_crop),
+    }
+    grow(mut ripe_site.plant, wheat_crop, Bed { watered: true }, 1800, 0)
+    let up_garden = Garden { next_key: 2, next_row: 3, rows: [Row { id: row1, cells: [Tile { x: 2, z: 2 }, Tile { x: 3, z: 2 }] }, Row { id: row2, cells: [Tile { x: 2, z: 4 }, Tile { x: 3, z: 4 }] }], sites: [ripe_site.clone()] }
+    field.prepare(mut up_garden, almanac.rules)
+    assert up_garden.pantry.locked
+    assert field.condition(ripe_site, wheat_crop).is_empty()
+    assert up_garden.at_root(Tile { x: 2, z: 2 }) == .Some(0)
+    assert up_garden.site_at(Spot { at: Tile { x: 2, z: 2 } }) == .Some(0)
+    assert field_upgrade(up_garden, field, almanac).tier == 0
+    assert ripe_site.harvest(field, wheat_crop, 0).is_ok()
+    assert ripe_site.plant.spent && !ripe_site.watered
+    let test_recipe = Recipe {
+        id: "test:bread", name: "Bread", station: "oven", output: "minecraft:bread",
+        count: 1, ticks: 20, inputs: [Ingredient { item: "minecraft:wheat", count: 3 }],
+    }
+    assert almanac.rules.permits_recipe(test_recipe)
+    let no_kitchen = Rules { allow_kitchen: false, ..almanac.rules.clone() }
+    assert !no_kitchen.permits_recipe(test_recipe)
+
+    // Replay proof for plot/worker plain-name sanitization (blanks, C0/C1/DEL, '§', length cap).
+    assert valid_plain_name("Sunfield", 48)
+    assert valid_plain_name("Orchard 1", 48)
+    assert !valid_plain_name("", 48)
+    assert !valid_plain_name("   \t  ", 48)
+    assert !valid_plain_name("Bad§Name", 48)
+    assert !valid_plain_name("Bad\nName", 48)
+    assert !valid_plain_name("Bad\u{0085}Name", 48)
+    assert !valid_plain_name("123456789", 8)
+}
+
+test "hand journal exits: validate, retire block, and ledger fail-closed permits" {
+    // Clear state validates and is never pending.
+    let clear = HandJournal {}
+    assert !clear.pending()
+    assert validate_hand(clear).is_ok()
+
+    // A single hotbar debit is a well-formed pending payment.
+    let paying = HandJournal {
+        actor: "grower-1",
+        writes: [HandWrite { slot: 0, item: "minecraft:wheat", before: 8, after: 4 }],
+    }
+    assert paying.pending()
+    assert validate_hand(paying).is_ok()
+
+    // The settler produces retry and review one at a time; both together is
+    // not a reachable state and must not validate.
+    let retrying = HandJournal {
+        actor: "grower-1",
+        writes: [HandWrite { slot: 0, item: "minecraft:wheat", before: 8, after: 4 }],
+        retry: true,
+    }
+    assert validate_hand(retrying).is_ok()
+    let reviewing = HandJournal {
+        actor: "grower-1",
+        writes: [HandWrite { slot: 0, item: "minecraft:wheat", before: 8, after: 4 }],
+        review: true,
+    }
+    assert validate_hand(reviewing).is_ok()
+    let both = HandJournal {
+        actor: "grower-1",
+        writes: [HandWrite { slot: 0, item: "minecraft:wheat", before: 8, after: 4 }],
+        retry: true, review: true,
+    }
+    assert validate_hand(both).is_err()
+
+    // A debit outside the hotbar can never count as the leading payment.
+    let bad_debit = HandJournal {
+        actor: "grower-1",
+        writes: [HandWrite { slot: 9, item: "minecraft:wheat", before: 8, after: 4 }],
+    }
+    assert validate_hand(bad_debit).is_err()
+
+    // A pending hand blocks retirement until the actor settles it.
+    let custody = match Custody.new("plot-1", "owner-1") {
+        .Ok(c) => move c,
+        .Err(_) => assert false,
+    }
+    let area = Bounds { min_x: 0, min_z: 0, max_x: 8, max_z: 8 }
+    let hand = HandJournal {
+        actor: "grower-1",
+        writes: [HandWrite { slot: 0, item: "minecraft:wheat", before: 8, after: 4 }],
+    }
+    let db = Ledger {
+        serial: 1,
+        plots: [Plot {
+            id: "plot-1", name: "Test", owner: "owner-1", members: ["grower-1"],
+            dim: 0, y: 64, area, gate: Tile { x: 4, z: 0 },
+            custody: move custody, hand: move hand,
+        }],
+    }
+    let catalog = CropCatalog.new()
+    assert db.plots[0].preview_retire("owner-1", catalog).is_err()
+    // A restart keeps a well-owned pending hand loadable so the actor can
+    // still settle or confirm it after rejoining.
+    assert validate_ledger(db).is_ok()
+    // Losing the actor's access fails closed instead of stranding the receipt.
+    db.plots[0].members.clear()
+    assert validate_ledger(db).is_err()
+}

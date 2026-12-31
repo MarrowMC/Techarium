@@ -1,0 +1,17 @@
+Package {
+    name: "techarium"
+    caps: []
+    unloaded: ["marrow.blood"]
+    deps: [
+        Dep { name: "farm", source: .Path { path: "farm" }, caps: [] },
+        Dep { name: "echo", caps: [] },
+        Dep { name: "marrow", caps: [] },
+        Dep { name: "content", caps: [] },
+        Dep { name: "wire", caps: [] },
+        Dep { name: "prim", caps: [] },
+        Dep { name: "resource", caps: [] },
+        Dep { name: "anim", caps: [] },
+        Dep { name: "ai", caps: [] },
+        Dep { name: "math", caps: [] },
+    ]
+}

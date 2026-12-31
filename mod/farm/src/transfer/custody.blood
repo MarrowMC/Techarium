@@ -1,0 +1,203 @@
+namespace farm
+
+@derive(Eq, std.Json)
+@std.Json(deny_unknown_fields: true)
+priv struct FrozenTransfer {
+    plan: TransferPlan
+    host: TransferHost
+}
+
+@derive(Eq, std.Json)
+@std.Json(deny_unknown_fields: true)
+priv struct TransferReversal {
+    stage: TransferStage
+    touched: u64
+    reason: str
+}
+
+@derive(Eq, std.Json)
+priv enum TransferIssue { Clear, Waiting(str), Disputed(str) }
+
+/// Embed next to the authoritative live plot, outside the machine item.
+/// Only the frozen plan is a snapshot. It never becomes a second working plot.
+@derive(Eq, std.Json)
+@std.Json(deny_unknown_fields: true)
+pub struct Custody {
+    priv format: u32
+    priv plot: str
+    priv owner: str
+    priv paid: u64
+    priv record: Option<FrozenTransfer>
+    priv stage: TransferStage
+    priv prefix: u64
+    priv reversal: Option<TransferReversal>
+    priv issue: TransferIssue
+}
+
+/// Only for a genuinely new physical farm. Never replace an unreadable save.
+pub fn Custody.new(plot: str, owner: str) -> Result<Custody, str> {
+    if !transfer_name(plot) || !transfer_name(owner) { return .Err("Missing plot or owner identity") }
+    .Ok(Custody {
+        format: 1, plot: plot.clone(), owner: owner.clone(), paid: 0,
+        record: .None, stage: .Physical, prefix: 0, reversal: .None, issue: .Clear
+    })
+}
+
+pub fn Custody.plot(c: Custody) -> view str { c.plot }
+pub fn Custody.owner(c: Custody) -> view str { c.owner }
+pub fn Custody.stage(c: Custody) -> TransferStage { c.stage }
+pub fn Custody.sequence(c: Custody) -> u64 { c.paid }
+
+pub fn Custody.serial(c: Custody) -> u64 {
+    if c.record is .Some(r) { r.plan.serial } else { 0 }
+}
+
+/// Read-only evidence for recovery and inspection. A completed operation's
+/// snapshot predates later production. Always restore from the live plot.
+pub fn Custody.frozen(c: Custody) -> Option<view TransferPlan> from { c } {
+    if c.record is .Some(r) { .Some(r.plan) } else { .None }
+}
+
+/// Stable recovery identity, including the required provider and rules version.
+/// Possession of the saved identity does not grant a live authorization.
+pub fn Custody.installation(c: Custody) -> Option<view TransferHost> from { c } {
+    if c.record is .Some(r) { .Some(r.host) } else { .None }
+}
+
+fn Custody.quarantined(c: Custody) -> bool { c.issue is .Disputed(_) }
+
+priv fn valid_forward_step(stage: TransferStage, index: u64, size: u64) -> bool {
+    match stage {
+        .Preserve => index == 0
+        .Move => index < size
+        .Activate => index == size
+        _ => false
+    }
+}
+
+// Cheap checks on every gate. Full inspection of every cell happens once
+// at entry and once on reload, never on each production tick.
+priv fn custody_shape(c: Custody) -> bool {
+    if c.format != 1 || !transfer_name(c.owner) || !transfer_name(c.plot) { return false }
+    let .Some(r) = c.record else {
+        return c.stage == .Physical && c.paid == 0 && c.prefix == 0
+            && c.reversal.is_none() && c.issue is .Clear
+    }
+    let size = r.plan.cells.len()
+    if size == 0 || size > TRANSFER_CELL_LIMIT || r.plan.serial == 0 || r.plan.owner != c.owner
+        || r.plan.plot != c.plot || r.plan.schema == 0 || r.plan.snapshot.is_empty()
+        || !compatible_host(r.host) { return false }
+    if r.plan.serial == 1 && r.plan.direction != .Compress { return false }
+    if c.reversal is .Some(back) {
+        if !valid_forward_step(back.stage, back.touched, size)
+            || back.touched < c.prefix || back.reason.is_empty() { return false }
+        return match c.stage {
+            .Undo => c.prefix > 0
+            .Release => c.prefix == 0
+            .Cancelled => c.prefix == 0 && c.issue is .Clear
+            _ => false
+        }
+    }
+    if c.stage == .Committed { return c.prefix == size && c.issue is .Clear }
+    valid_forward_step(c.stage, c.prefix, size)
+}
+
+/// Validate the embedded journal against the outer server record after decode.
+pub fn Custody.validate(c: Custody, plot: str, owner: str) -> Result<(), str> {
+    if c.plot != plot || c.owner != owner || !custody_shape(c) {
+        return .Err("Invalid custody version, owner or transfer progress")
+    }
+    if c.record is .Some(r) { inspect_transfer(r.plan, plot, owner)? }
+    if c.reversal is .Some(back) { effect_reason(back.reason)? }
+    match c.issue {
+        .Waiting(reason) | .Disputed(reason) => effect_reason(reason)?
+        .Clear => {}
+    }
+    .Ok(())
+}
+
+/// Stored is ownership, independent of the live provider's availability.
+@derive(Copy, Eq)
+priv enum TransferAuthority { Physical, Stored, Frozen, Quarantined, Invalid }
+
+priv fn Custody.authority(c: Custody) -> TransferAuthority {
+    if !custody_shape(c) { return .Invalid }
+    if c.quarantined() { return .Quarantined }
+    let .Some(r) = c.record else { return .Physical }
+    if c.stage != .Committed && c.stage != .Cancelled { return .Frozen }
+    if placing_farm(r.plan.direction, c.stage == .Cancelled) { .Physical } else { .Stored }
+}
+
+/// Gate every physical producer, inventory port and payout with this check.
+pub fn Custody.physical(c: Custody) -> bool {
+    c.authority() == .Physical
+}
+
+/// The parcel has been released, including when its host is suspended.
+/// Use miniature(terms) for production authority.
+pub fn Custody.stored(c: Custody) -> bool {
+    c.authority() == .Stored
+}
+
+priv fn current_host(c: Custody, terms: TransferTerms) -> bool {
+    c.record is .Some(r) && terms.permits(c.owner) && terms.host == r.host
+}
+
+/// Losing the host, permission, version, rules or ordering suspends all ports.
+pub fn Custody.miniature(c: Custody, terms: TransferTerms) -> bool {
+    c.stored() && current_host(c, terms)
+}
+
+/// Inspection has no side effects. Use the same plan to confirm under the
+/// plot's edit lock. Only an identical request can reuse the latest serial.
+pub fn Custody.preview(c: Custody, terms: TransferTerms, plan: TransferPlan) -> Result<u64, str> {
+    if !custody_shape(c) { return .Err("Invalid custody record") }
+    if !terms.permits(c.owner) { return .Err("Pack, authorized live provider and ordered storage required") }
+    if c.record is .Some(r) && r.plan.serial == plan.serial {
+        if r.host == terms.host && r.plan == plan { return .Ok(plan.serial) }
+        return .Err("Transfer serial already bound to another request")
+    }
+    let .Ok(next) = try c.serial().checked_add(1) else { return .Err("Transfer serial space exhausted") }
+    if plan.serial != next { return .Err("Stale or skipped transfer serial") }
+    inspect_transfer(plan, c.plot, c.owner)?
+    if plan.direction == .Compress {
+        if !c.physical() { return .Err("Plot is not physically active") }
+    } else {
+        if !c.miniature(terms) { return .Err("Restore requires the recorded host and an idle miniature") }
+        let .Some(r) = c.record else { return .Err("Missing frozen footprint") }
+        if plan.schema != r.plan.schema || !same_footprint(r.plan, plan) {
+            return .Err("Restore changed the snapshot schema or farm footprint")
+        }
+    }
+    if c.record is .Some(previous) && plan.tick < previous.plan.tick {
+        return .Err("Farm clock regressed")
+    }
+    .Ok(next)
+}
+
+/// Freeze exactly once. Persist this record with the locked farm before
+/// dispatching any effect. Replaying a completed request never re-freezes it.
+pub fn Custody.begin(mut c: Custody, terms: TransferTerms, plan: TransferPlan) -> Result<u64, str> {
+    let serial = c.preview(terms, plan)?
+    if serial != c.serial() {
+        c.record = .Some(FrozenTransfer { plan: plan.clone(), host: terms.host.clone() })
+        c.stage = .Preserve
+        c.prefix = 0
+        c.reversal = .None
+        c.issue = .Clear
+    }
+    .Ok(serial)
+}
+
+/// Reserve one paid slice on a staged copy. Commit the returned debit, this
+/// record and exactly those active ticks in the same server transaction.
+/// Sequence is plot-wide, including across restores. No elapsed-time input.
+pub fn Custody.authorize(mut c: Custody, terms: TransferTerms, sequence: u64, ticks: u32) -> Result<u64, str> {
+    if !c.miniature(terms) { return .Err("Miniature is suspended or in transfer") }
+    if ticks == 0 || ticks > terms.host.max_ticks { return .Err("Outside the host's active slice budget") }
+    let .Ok(next) = try c.paid.checked_add(1) else { return .Err("Slice sequence exhausted") }
+    if next != sequence { return .Err("Duplicate or skipped slice") }
+    let .Ok(cost) = try terms.host.per_tick.checked_mul(ticks.to_u64()) else { return .Err("Slice cost overflow") }
+    c.paid = sequence
+    .Ok(cost)
+}

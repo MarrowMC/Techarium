@@ -1,0 +1,101 @@
+namespace almanac
+
+// Hermetic gate for the thin almanac exporter: the resolved Reference JSON
+// must carry exactly what farm.load_almanac resolved, and bad catalogs must
+// refuse instead of emitting an empty pack.
+
+priv const REPO: str = "/data/projects/fun/Techarium"
+
+priv fn almanac_read(path: str) -> str needs { std.sys.Fs } {
+    let raw: Vec<u8> = match try std.sys.Fs.read(path) {
+        .Ok { value } => move value,
+        .Err { .. } => {
+            assert false
+            Vec.new<u8>()
+        }
+    }
+    std.text.from_utf8_lossy(raw.view_of())
+}
+
+test "almanac valid export matches load_almanac exactly" {
+    provide { std.sys.Host } {
+        let crops_text: str = almanac_read("${REPO}/mod/assets/techarium/catalog/crops.json")
+        let recipes_text: str = almanac_read("${REPO}/mod/assets/techarium/catalog/recipes.json")
+        let rules_text: str = almanac_read("${REPO}/mod/assets/techarium/catalog/rules.json")
+        let book: farm.Almanac = match farm.load_almanac(crops_text, recipes_text, rules_text) {
+            .Ok(b) => move b,
+            .Err(_) => {
+                assert false
+                return
+            }
+        }
+        // Freeze the shipped catalog shape: 106 total crops (4 disabled),
+        // 79 recipes, standalone rules.
+        assert book.crops.crops.len() == 106u64
+        assert book.recipes.recipes.len() == 79u64
+        assert book.rules.id == "techarium:standalone"
+        assert book.crops.crops[0].id == "techarium:potato"
+        assert book.crops.crops[0].habit == "root"
+        assert book.recipes.recipes[0].id == "techarium:baked_potato"
+        assert book.recipes.recipes[0].station == "oven"
+        assert book.recipes.recipes[0].output == "minecraft:baked_potato"
+        let resolved: Reference = Reference {
+            rules: move book.rules, crops: move book.crops.crops, recipes: move book.recipes.recipes
+        }
+        assert resolved.crops.len() == 106u64
+        assert resolved.recipes.len() == 79u64
+        assert resolved.rules.id == "techarium:standalone"
+        let text: str = std.json.encode(resolved)
+        assert text.len() > 1000u64
+        // The pure export helper must agree byte-for-byte on the same inputs.
+        let via_helper: str = match export_text(crops_text, recipes_text, rules_text) {
+            .Ok(t) => move t,
+            .Err(_) => {
+                assert false
+                return
+            }
+        }
+        assert via_helper == text
+        // The export must decode back to the same resolved fields.
+        let back: Reference = match try std.json.decode<Reference>(text) {
+            .Ok { value } => move value,
+            .Err { .. } => {
+                assert false
+                return
+            }
+        }
+        assert back.rules.id == "techarium:standalone"
+        assert back.crops.len() == 106u64
+        assert back.recipes.len() == 79u64
+        assert back.crops[0].id == "techarium:potato"
+        assert back.recipes[0].id == "techarium:baked_potato"
+        // Structural shape: exactly rules/crops/recipes at the top level.
+        let v: std.json.Value = match try std.json.decode_value_bytes(std.bytes.of_str(text), 128u64) {
+            .Ok { value } => move value,
+            .Err { .. } => {
+                assert false
+                return
+            }
+        }
+        assert (try v.get("rules")).is_ok()
+        assert (try v.get("crops")).is_ok()
+        assert (try v.get("recipes")).is_ok()
+        assert (try v.get("bogus")).is_err()
+    }
+}
+
+test "almanac rejects invalid and missing catalogs" {
+    provide { std.sys.Host } {
+        // Empty documents, garbage, and unknown fields never resolve.
+        assert farm.load_almanac("{}", "{}", "{}").is_err()
+        assert farm.load_almanac("not json", "{}", "{}").is_err()
+        assert farm.load_almanac("{\"crops\": []}", "{\"recipes\": []}", "{}").is_err()
+        assert farm.load_almanac("{\"crops\":[{\"id\":\"bad\"}]}", "{\"recipes\":[]}", "{\"id\":\"x\"}").is_err()
+        // The export helper refuses the same bad inputs instead of emitting.
+        assert export_text("{}", "{}", "{}").is_err()
+        assert export_text("not json", "{}", "{}").is_err()
+        // Missing files surface as errors instead of an empty export.
+        assert (try std.sys.Fs.read("/nonexistent-almanac-crops-xyz.json")).is_err()
+        assert (try std.sys.Fs.read("/nonexistent-almanac-rules-xyz.json")).is_err()
+    }
+}

@@ -1,0 +1,275 @@
+namespace items
+
+// Hermetic gate for the data-driven Blood sprite compiler and item builder:
+// verifies the 20 bespoke culinary heroes, 30 showcase dishes, global craft
+// invariants (16x16, 0 pure B/W, 1px margin, contrast, 0 duplicate collisions),
+// zero-code-edit modpack art compilation, and full staged item emission.
+
+priv const REPO: str = "/data/projects/fun/Techarium"
+priv const MOD: str = "/data/projects/fun/Techarium/mod"
+
+priv fn items_test_json(path: str) needs { std.sys.Fs } fails { kit.ToolError } {
+    let _ = kit.parse_json_file(path)?
+}
+
+priv fn assert_strict_craft(img: kit.Image, min_avg: f64, min_edge: f64, need_hero_box: bool) {
+    assert img.width == 16u32 && img.height == 16u32
+    assert kit.count_pure_bw_opaque(img) == 0u64
+    let min_x: u32 = 16u32
+    let max_x: u32 = 0u32
+    let min_y: u32 = 16u32
+    let max_y: u32 = 0u32
+    let area: u64 = 0u64
+    let perim: u64 = 0u64
+    let cr_sum: f64 = 0.0
+    let min_cr: f64 = 99.0
+    let y: u32 = 0u32
+    while y < 16u32 {
+        let x: u32 = 0u32
+        while x < 16u32 {
+            let p: kit.Rgba = img.get(x, y)
+            if p.a > 128u8 {
+                area += 1u64
+                if x < min_x { min_x = x }
+                if x > max_x { max_x = x }
+                if y < min_y { min_y = y }
+                if y > max_y { max_y = y }
+                let edge: bool = x == 0u32 || x == 15u32 || y == 0u32 || y == 15u32
+                    || img.get(x - 1u32, y).a <= 128u8 || img.get(x + 1u32, y).a <= 128u8
+                    || img.get(x, y - 1u32).a <= 128u8 || img.get(x, y + 1u32).a <= 128u8
+                if edge {
+                    perim += 1u64
+                    let cr: f64 = kit.slot_contrast(p)
+                    cr_sum += cr
+                    if cr < min_cr { min_cr = cr }
+                }
+            }
+            x += 1u32
+        }
+        y += 1u32
+    }
+    assert area >= 24u64
+    assert min_x >= 1u32 && max_x <= 14u32 && min_y >= 1u32 && max_y <= 14u32
+    assert perim > 0u64 && (cr_sum / perim.to_f64()) >= min_avg
+    assert min_cr >= min_edge
+    if need_hero_box {
+        assert area >= 100u64
+        assert max_x - min_x + 1u32 >= 12u32
+        assert max_y - min_y + 1u32 >= 11u32
+    }
+}
+
+priv fn hero_masks_equal(a: kit.Image, b: kit.Image) -> bool {
+    let y: u32 = 0u32
+    while y < 16u32 {
+        let x: u32 = 0u32
+        while x < 16u32 {
+            if (a.get(x, y).a > 128u8) != (b.get(x, y).a > 128u8) {
+                return false
+            }
+            x += 1u32
+        }
+        y += 1u32
+    }
+    true
+}
+
+priv fn rgba_hash(img: kit.Image) -> str {
+    kit.sha256_hex(img.pixels.view_of())
+}
+
+priv fn is_locked_legacy_hero(name: str) -> bool {
+    name == "tomato" || name == "kiwi" || name == "barley_seeds"
+        || name == "pruning_shears" || name == "surveyor" || name == "apple_pie"
+}
+
+test "bespoke 20 culinary hero dishes pass size, contrast, and uniqueness gates" {
+    provide { std.sys.Host } {
+        let ctx: ArtContext = art_load(REPO, "")?
+        let names: Vec<str> = [
+            "custom_sandwich", "club_sandwich", "classic_cheeseburger", "banh_mi", "avocado_toast",
+            "pizza", "margherita_pizza", "tacos_al_pastor", "shoyu_ramen", "mapo_tofu",
+            "pearl_milk_tea", "buttermilk_pancakes", "black_forest_cake", "glazed_donut", "strawberry_ice_cream",
+            "bavarian_pretzel", "masala_dosa", "salmon_nigiri", "salmon_onigiri", "butter_chicken",
+        ]
+        assert names.len() == 20u64
+        let imgs: Vec<kit.Image> = Vec.new<kit.Image>()
+        for n in names {
+            match art_compile_known(ctx, n)? {
+                .Some(img) => imgs.push(img),
+                .None => assert false
+            }
+        }
+        let i: u64 = 0u64
+        while i < imgs.len() {
+            assert_strict_craft(imgs[i], 2.6, 1.8, true)
+            let j: u64 = i + 1u64
+            while j < imgs.len() {
+                assert !hero_masks_equal(imgs[i], imgs[j])
+                j += 1u64
+            }
+            i += 1u64
+        }
+    }
+}
+
+test "all 30 showcase dishes and 6 original heroes load cleanly" {
+    provide { std.sys.Host } {
+        let orig: Map<str, kit.Image> = hero_sprites(REPO)?
+        assert orig.keys().len() == 6u64
+        for name in ["tomato", "kiwi", "barley_seeds", "pruning_shears", "surveyor", "apple_pie"] {
+            match orig.lookup(name.clone()) {
+                .Some(img) => assert img.width == 16u32 && img.height == 16u32 && kit.count_pure_bw_opaque(img) == 0u64,
+                .None => assert false
+            }
+        }
+        let culinary: Map<str, kit.Image> = culinary_hero_sprites(REPO)?
+        assert culinary.keys().len() == 30u64
+        for name in culinary.keys() {
+            match culinary.lookup(name.clone()) {
+                .Some(img) => assert_strict_craft(img, 2.5, 1.8, false),
+                .None => assert false
+            }
+        }
+    }
+}
+
+test "all declared data specs and overrides pass global craft and zero-collision gates" {
+    provide { std.sys.Host } {
+        let ctx: ArtContext = art_load(REPO, "")?
+        assert ctx.specs.keys().len() >= 800u64
+        let hashes: Map<str, str> = Map.new<str, str>()
+        let checked: u64 = 0u64
+        let ov_files: Vec<str> = kit.walk_files_sorted(ctx.base_overrides)?
+        for f in ov_files {
+            if !std.text.ends_with(f, ".png") {
+                continue
+            }
+            let base: str = kit.path_name(f)
+            let name: str = kit.slice_str(base, 0u64, base.len() - 4u64)
+            let img: kit.Image = kit.read_png(f)?
+            assert img.width == 16u32 && img.height == 16u32
+            assert kit.count_pure_bw_opaque(img) == 0u64
+            if !is_locked_legacy_hero(name) {
+                assert_strict_craft(img, 2.5, 1.8, false)
+            }
+            let h: str = rgba_hash(img)
+            assert !hashes.contains(h.clone())
+            hashes.insert(h, name.clone())
+            checked += 1u64
+        }
+        let spec_keys: Vec<str> = ctx.specs.keys()
+        spec_keys.sort()
+        for name in spec_keys {
+            if kit.is_file(kit.path_join(ctx.base_overrides, "$name.png")) {
+                continue
+            }
+            let img: kit.Image = match art_compile_known(ctx, name)? {
+                .Some(im) => im,
+                .None => {
+                    assert false
+                    kit.Image.new(1u32, 1u32)
+                }
+            }
+            assert_strict_craft(img, 2.5, 1.8, false)
+            let h: str = rgba_hash(img)
+            assert !hashes.contains(h.clone())
+            hashes.insert(h, name.clone())
+            checked += 1u64
+        }
+        assert checked >= 920u64
+    }
+}
+
+test "zero-blood-edit modpack art compiles via techarium-art.json, PNG override, and catalog fallback" {
+    provide { std.sys.Host } {
+        let tmp: str = kit.make_temp_dir("/tmp", "test-pack-art-")?
+        kit.copy_tree(kit.path_join(MOD.clone(), "assets/techarium/catalog"), kit.path_join(tmp, "assets/techarium/catalog"))?
+        kit.copy_file_ensure(kit.path_join(MOD.clone(), "assets/techarium/guide/handbook.json"), kit.path_join(tmp, "assets/techarium/guide/handbook.json"))?
+        let pack_art_json: str = "{\"materials\":{\"star_amber\":{\"oklch\":[0.74,0.17,82.0],\"finish\":\"food\"}},\"items\":{\"starfruit_tart\":{\"preset\":\"pie_wedge\",\"mats\":[\"dough_gold\",\"star_amber\",\"cream_warm\"]}}}"
+        kit.write_text_file(kit.path_join(tmp, "techarium-art.json"), pack_art_json)?
+        let ov_dir: str = kit.path_join(tmp, "techarium-art-overrides")
+        kit.ensure_dir(ov_dir)?
+        let ctx0: ArtContext = art_load(MOD, tmp)?
+        let tart: kit.Image = match art_compile_known(ctx0, "starfruit_tart")? {
+            .Some(im) => im,
+            .None => {
+                assert false
+                kit.Image.new(1u32, 1u32)
+            }
+        }
+        assert_strict_craft(tart, 2.5, 1.8, false)
+        // Test PNG override priority
+        kit.write_png(kit.path_join(ov_dir, "starfruit_tart.png"), tart)?
+        let ctx1: ArtContext = art_load(MOD, tmp)?
+        let tart_ov: kit.Image = match art_compile_known(ctx1, "starfruit_tart")? {
+            .Some(im) => im,
+            .None => {
+                assert false
+                kit.Image.new(1u32, 1u32)
+            }
+        }
+        assert rgba_hash(tart_ov) == rgba_hash(tart)
+        // Test zero-config catalog-driven OKLCH synthesis for unknown addon crop + dish
+        let auto_fruit: kit.Image = art_synth_crop_produce(ctx1, "dragon_starfruit", "tree")?
+        let auto_sapling: kit.Image = art_synth_crop_planting(ctx1, "dragon_starfruit_sapling", "tree")?
+        assert_strict_craft(auto_fruit, 2.5, 1.8, false)
+        assert_strict_craft(auto_sapling, 2.5, 1.8, false)
+        assert rgba_hash(auto_fruit) != rgba_hash(auto_sapling)
+        kit.remove_tree_if_exists(tmp)?
+    }
+}
+
+test "item build emits validated 16x16 sprites with zero duplicates" {
+    provide { std.sys.Host } {
+        let tmp: str = kit.make_temp_dir("/tmp", "test-items-")?
+        kit.copy_tree(kit.path_join(MOD.clone(), "assets/techarium/catalog"), kit.path_join(tmp, "assets/techarium/catalog"))?
+        kit.copy_file_ensure(kit.path_join(MOD.clone(), "assets/techarium/guide/handbook.json"), kit.path_join(tmp, "assets/techarium/guide/handbook.json"))?
+        build_with_source(MOD.clone(), tmp, true)?
+        let pngs: Vec<str> = kit.walk_files_sorted(kit.path_join(tmp, "assets/techarium/textures/item"))?
+        assert pngs.len() == 270u64
+        let seen: Set<str> = Set.new<str>()
+        let i: u64 = 0u64
+        while i < pngs.len() {
+            let img: kit.Image = kit.read_png(pngs[i].clone())?
+            assert img.width == 16u32 && img.height == 16u32
+            assert kit.count_pure_bw_opaque(img) == 0u64
+            let h: str = rgba_hash(img)
+            assert !seen.contains(h.clone())
+            let _ = seen.insert(h)
+            i += 1u64
+        }
+        assert kit.is_file(kit.path_join(tmp, "assets/techarium/textures/item/custom_sandwich.png"))
+        items_test_json(kit.path_join(tmp, "assets/techarium/lang/en_us.json"))?
+        items_test_json(kit.path_join(tmp, "techarium-items.json"))?
+        items_test_json(kit.path_join(tmp, "assets/techarium/catalog/market.json"))?
+        items_test_json(kit.path_join(tmp, "assets/techarium/guide/handbook.json"))?
+        items_test_json(kit.path_join(tmp, "assets/techarium/guide/workbench.json"))?
+        let manifest_text: str = kit.read_text_file(kit.path_join(tmp, "techarium-items.json"))?
+        assert manifest_text.contains("custom_sandwich")
+        assert manifest_text.contains("\"tab\"")
+        assert manifest_text.contains("\"handheld\"")
+        assert manifest_text.contains("\"pantry\"")
+        assert manifest_text.contains("\"kitchen\"")
+        assert manifest_text.contains("\"main\"")
+        assert manifest_text.contains("\"compost_bps\"")
+        let lang_text: str = kit.read_text_file(kit.path_join(tmp, "assets/techarium/lang/en_us.json"))?
+        assert lang_text.contains("itemGroup.techarium.main")
+        assert lang_text.contains("Techarium: Farm & Seeds")
+        assert lang_text.contains("itemGroup.techarium.pantry")
+        assert lang_text.contains("itemGroup.techarium.kitchen")
+        assert lang_text.contains("itemGroup.techarium.handheld")
+        assert lang_text.contains("Custom Sandwich")
+        assert lang_text.contains("tooltip.techarium.custom_sandwich")
+        assert lang_text.contains("Combine any bread, 1-4 fillings, and sauces")
+        let recipes: Vec<str> = kit.walk_files_sorted(kit.path_join(tmp, "data/techarium/recipe"))?
+        assert recipes.len() > 0u64
+        let cs_path: str = kit.path_join(tmp, "data/techarium/recipe/custom_sandwich.json")
+        assert kit.is_file(cs_path)
+        let cs_text: str = kit.read_text_file(cs_path)?
+        assert cs_text.contains("marrow:custom_crafting") && cs_text.contains("techarium:custom_sandwich")
+        let adv: Vec<str> = kit.walk_files_sorted(kit.path_join(tmp, "data/techarium/advancement"))?
+        assert adv.len() > 0u64
+        kit.remove_tree_if_exists(tmp)?
+    }
+}

@@ -1,0 +1,249 @@
+namespace techarium
+
+// IDs, unlike the words on a tab, are part of the navigation contract.
+// A crop and a recipe from the same publisher may have the same base ID.
+priv fn guide_subject(id: str) -> echo.Ref {
+    if id.ends_with("#crop") { return echo.Ref { id: id.clone(), kind: "techarium:crop", version: 1 } }
+    if id.ends_with("#recipe") { return echo.Ref { id: id.clone(), kind: "techarium:recipe", version: 1 } }
+    if id.ends_with("#craft") { return echo.Ref { id: id.clone(), kind: "techarium:craft", version: 1 } }
+    echo.Ref { id: "techarium:guide/$id", kind: "techarium:article", version: 1 }
+}
+
+priv fn guide_chapter(name: str) -> echo.Ref {
+    echo.Ref { id: "techarium:chapters/$name", kind: "techarium:chapter", version: 1 }
+}
+
+@derive(std.Json)
+priv struct GuideTopic {
+    id: str
+    chapter: str
+    title: str
+    body: str
+    tags: Vec<str> = []
+    links: Vec<str> = []
+    cues: Vec<str> = []
+    kit: Map<str, u32> = Map.new<str, u32>()
+}
+
+@derive(std.Json)
+priv struct GuideSource {
+    labels: Map<str, str>
+    articles: Vec<GuideTopic>
+}
+
+priv struct GuideChapter {
+    title: str
+    entries: Vec<echo.Ref>
+}
+
+priv struct GuideCue {
+    target: echo.Ref
+    terms: Vec<str>
+}
+
+priv struct GuideLibrary {
+    reader: echo.Reader
+    labels: Map<str, str>
+    chapters: Vec<GuideChapter>
+    cues: Vec<GuideCue>
+}
+
+priv fn guide_asset(path: str) -> Result<str, str> needs { marrow.Assets } {
+    let .Some(hash) = echo.marrow_asset_hash(path) else { return .Err("Invalid guide path $path") }
+    let probe: [u8; 0] = []
+    let size = marrow.Assets.read_asset(hash, mut probe)
+    if size <= 0 { return .Err("Cannot read $path") }
+    if size > 4194304 { return .Err("$path exceeds the 4 MiB guide limit") }
+    let bytes = Vec.filled<u8>(size.to_u64(), 0)
+    if marrow.Assets.read_asset(hash, mut bytes.view_of_mut()) != size { return .Err("Incomplete $path") }
+    let .Ok(text) = try std.text.from_utf8_slice(bytes.view_of()) else { return .Err("Invalid UTF-8 in $path") }
+    .Ok(move text)
+}
+
+// A pack can replace individual titles, paragraphs, labels and item names
+// through the current Minecraft locale without changing subject IDs or links.
+priv fn guide_translation(key: str, fallback: str) -> str needs { marrow.Assets } {
+    let bytes: [u8; 2048] = [0; 2048]
+    let n = marrow.Assets.localize(marrow.channel_hash(key), mut bytes).to_u64()
+    if n > 0 && n <= bytes.len() {
+        if (try std.text.from_utf8_slice(bytes[0..n])) is .Ok(line) && !line.trim_view().is_empty() {
+            return move line
+        }
+    }
+    fallback.clone()
+}
+
+priv fn guide_label(labels: Map<str, str>, key: str) -> str {
+    labels.lookup_str(key) ?? key.clone()
+}
+
+priv fn guide_lesson(anchor: echo.Ref, title: str, body: str, move tags: Vec<str>, move links: Vec<echo.Ref>) -> echo.Lesson {
+    let edition = echo.Edition {
+        locale: "en_us", title: title.clone(), summary: body.clone(),
+        keywords: move tags, captions: Map.new<str, str>()
+    }
+    echo.Lesson { anchor: anchor.clone(), editions: [move edition], frames: [], links: move links }
+}
+
+priv struct GuideDraft {
+    catalog: echo.Catalog = echo.Catalog.new()
+    lessons: Vec<echo.Lesson> = []
+    cues: Vec<GuideCue> = []
+}
+
+priv fn guide_put(mut draft: GuideDraft, chapter: str, move lesson: echo.Lesson) -> Result<(), str> {
+    let root = guide_chapter(chapter)
+    if draft.catalog.add(lesson.anchor, .Some(root.clone())) is .Err(reason) {
+        return .Err(reason.describe())
+    }
+    draft.lessons.push(move lesson)
+    .Ok(())
+}
+
+priv fn guide_topics(mut draft: GuideDraft, topics: Vec<GuideTopic>, bench: GuideWorkbench,
+    labels: Map<str, str>) -> Result<(), str> needs { marrow.Assets } {
+    for topic in topics {
+        let anchor = guide_subject(topic.id)
+        let title = guide_translation("guide.techarium.${topic.id}.title", topic.title)
+        let body = guide_translation("guide.techarium.${topic.id}.body", topic.body)
+        let links = Vec.new<echo.Ref>()
+        for id in topic.links { links.push(guide_subject(id)) }
+        if !topic.cues.is_empty() {
+            draft.cues.push(GuideCue { target: anchor.clone(), terms: topic.cues.clone() })
+        }
+        guide_put(mut draft, topic.chapter, guide_lesson(anchor, title, body, topic.tags.clone(), move links))?
+        if !topic.kit.is_empty() && bench.kits.get_view(topic.id) is .Some(bill) {
+            guide_materials(mut draft.catalog, anchor, title, bill.view_of(), labels)?
+        }
+    }
+    .Ok(())
+}
+
+// A broken crop pack need not hide the repair instructions or the kitchen.
+priv fn guide_crops() -> Result<farm.CropCatalog, str> needs { marrow.Assets } {
+    farm.decode_crops(guide_asset("techarium:catalog/crops.json")?)
+}
+
+// The saved kitchen still needs the full recipe book. Index only batches the
+// selected pack offers now, both for the Recipes chapter and producer links.
+priv fn guide_recipes(bench: GuideWorkbench) -> Result<Vec<farm.Recipe>, str> needs { marrow.Assets } {
+    if bench.recipes.is_empty() { return .Ok([]) }
+    let selected = Set.new<str>()
+    for id in bench.recipes { let _ = selected.insert(id.clone()) }
+    let book = farm.decode_recipes(guide_asset("techarium:catalog/recipes.json")?)?
+    let pages = Vec.new<farm.Recipe>()
+    for recipe in book.recipes {
+        if selected.contains(recipe.id) { pages.push(recipe.clone()) }
+    }
+    if pages.len() != bench.recipes.len() { return .Err("Recipe list does not match workbench.json") }
+    .Ok(move pages)
+}
+
+priv fn build_crop_pages(mut draft: GuideDraft, labels: Map<str, str>, bench: GuideWorkbench,
+    mut producers: Map<str, Vec<echo.Ref>>) -> Result<(), str> needs { marrow.Assets } {
+    match guide_crops() {
+        .Ok(catalog) => {
+            // A cutting can itself be another crop's harvest.
+            for crop in catalog.crops {
+                if crop.enabled { guide_add_source(mut producers, crop.produce, guide_subject("${crop.id}#crop")) }
+            }
+            for crop in catalog.crops {
+                if !crop.enabled { continue }
+                let key = guide_subject("${crop.id}#crop")
+                guide_put(mut draft, "crops", guide_crop_page(labels, crop, key, bench, producers))?
+                guide_craft_list(mut draft.catalog, key, bench, crop.planting_item, labels)?
+            }
+        },
+        .Err(reason) => guide_put(mut draft, "crops", guide_lesson(guide_subject("crop_error"),
+            guide_label(labels, "unavailable"), "crops.json\n$reason", [], []))?,
+    }
+    .Ok(())
+}
+
+priv fn build_recipe_pages(mut draft: GuideDraft, labels: Map<str, str>,
+    recipes: Result<Vec<farm.Recipe>, str>, producers: Map<str, Vec<echo.Ref>>) -> Result<(), str> needs { marrow.Assets } {
+    match recipes {
+        .Ok(pages) => {
+            for recipe in pages {
+                guide_put(mut draft, "recipes", guide_recipe_page(labels, recipe, producers))?
+                guide_offer_list(mut draft.catalog, recipe)?
+            }
+        },
+        .Err(reason) => guide_put(mut draft, "recipes", guide_lesson(guide_subject("recipe_error"),
+            guide_label(labels, "unavailable"), "recipes.json\n$reason", [], []))?,
+    }
+    .Ok(())
+}
+
+priv fn build_chapters(reader: echo.Reader, source: GuideSource, names: [str; 6],
+    labels: Map<str, str>, bench: GuideWorkbench) -> Result<Vec<GuideChapter>, str> {
+    let chapters = Vec.new<GuideChapter>()
+    for name in names {
+        let .Ok(entries) = reader.snapshot().discover_view(guide_chapter(name)) else {
+            return .Err("Missing guide chapter $name")
+        }
+        // Instructions and the workshop follow the order players build in.
+        // The two larger catalogs use Echo's public ID index.
+        let rows = Vec.new<echo.Ref>()
+        if name == "crops" || name == "recipes" {
+            for key in entries { rows.push(key.clone()) }
+        } else {
+            for topic in source.articles {
+                if topic.chapter == name { rows.push(guide_subject(topic.id)) }
+            }
+            if name == "craft" {
+                if reader.page(guide_subject("craft_error")).is_some() { rows.push(guide_subject("craft_error")) }
+                for item in bench.equipment { rows.push(guide_subject("$item#craft")) }
+            }
+        }
+        if !rows.is_empty() {
+            chapters.push(GuideChapter { title: guide_label(labels, name), entries: move rows })
+        }
+    }
+    .Ok(move chapters)
+}
+
+priv fn guide_load() -> Result<GuideLibrary, str> needs { marrow.Assets } {
+    let raw = guide_asset("techarium:guide/handbook.json")?
+    let .Ok(source) = try std.json.decode<GuideSource>(raw) else {
+        return .Err("Cannot read techarium:guide/handbook.json")
+    }
+    let labels = Map.new<str, str>()
+    for key in source.labels.keys_view() {
+        let fallback = guide_label(source.labels, key)
+        labels.insert(key.clone(), guide_translation("guide.techarium.$key", fallback))
+    }
+    let names: [str; 6] = ["field", "crops", "recipes", "farmer", "repairs", "craft"]
+    let draft = GuideDraft {}
+    for name in names {
+        if draft.catalog.add(guide_chapter(name), .None) is .Err(reason) { return .Err(reason.describe()) }
+    }
+    let bench = match guide_workbench() {
+        .Ok(ready) => move ready,
+        .Err(reason) => {
+            guide_put(mut draft, "craft", guide_lesson(guide_subject("craft_error"),
+                guide_label(labels, "unavailable"), "workbench.json\n$reason", [], []))?
+            GuideWorkbench {}
+        },
+    }
+    guide_topics(mut draft, source.articles, bench, labels)?
+    // A pack can supply a starter in a vat or mill. Index producer links
+    // before rendering crops so seed pages can lead back to that station.
+    let recipes = guide_recipes(bench)
+    let producers = Map.new<str, Vec<echo.Ref>>()
+    if recipes is .Ok(pages) {
+        for recipe in pages {
+            let key = guide_subject("${recipe.id}#recipe")
+            guide_add_source(mut producers, recipe.output, key)
+            for extra in recipe.byproducts { guide_add_source(mut producers, extra.item, key) }
+        }
+    }
+    build_crop_pages(mut draft, labels, bench, mut producers)?
+    guide_equipment(mut draft, bench, labels, producers)?
+    build_recipe_pages(mut draft, labels, recipes, producers)?
+    let snapshot = echo.Catalog.publish(move draft.catalog)
+    let reader = echo.Reader.new(move snapshot, move draft.lessons, "en_us")
+        .map_err { move error => error.describe() }?
+    let chapters = build_chapters(reader, source, names, labels, bench)?
+    .Ok(GuideLibrary { reader: move reader, labels: move labels, chapters: move chapters, cues: move draft.cues })
+}

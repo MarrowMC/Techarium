@@ -1,0 +1,16 @@
+namespace ui_art
+
+// Bevel polarity contract: normal buttons keep the light highlight along
+// top/left edges and the darker shade along bottom/right edges.
+
+test "normal button bevel keeps light on top and dark below" {
+    let atlas: kit.Image = build_ui_atlas()
+    // Normal button frame at (0, 54), 24x18: outer stone_shade, face
+    // stone_mid, top stone_hi, bottom #a9a49a.
+    assert atlas.get(0u32, 54u32) == ui_color("stone_shade")
+    assert atlas.get(2u32, 55u32) == ui_color("stone_hi")
+    assert atlas.get(1u32, 56u32) == ui_color("stone_hi")
+    assert atlas.get(2u32, 70u32) == ui_color("#a9a49a")
+    assert atlas.get(22u32, 56u32) == ui_color("#a9a49a")
+    assert atlas.get(12u32, 62u32) == ui_color("stone_mid")
+}

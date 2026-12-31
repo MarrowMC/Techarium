@@ -1,0 +1,377 @@
+namespace registry
+
+// Emit Marrow registrations and vanilla block drops for a staged Techarium pack.
+
+priv fn req_key(v: std.json.Value, key: str) -> std.json.Value fails { kit.ToolError } {
+    let .Some(field) = kit.json_obj_get(v, key) else {
+        fail kit.tool_err("registry input is missing \"${key}\"")
+    }
+    field
+}
+
+priv fn checked_len(v: std.json.Value, what: str) -> u64 fails { kit.ToolError } {
+    if !v.is_array() {
+        fail kit.tool_err("registry ${what} must be a JSON array")
+    }
+    v.len()
+}
+
+priv fn guard_object(v: std.json.Value, what: str) fails { kit.ToolError } {
+    if !v.is_object() {
+        fail kit.tool_err("registry ${what} entry must be a JSON object")
+    }
+}
+
+priv fn json_at(list: std.json.Value, i: u64) -> std.json.Value fails { kit.ToolError } {
+    try {
+        list.at(i)?
+    } catch {
+        _ => fail kit.tool_err("registry list entry is missing")
+    }
+}
+
+priv fn req_str(row: std.json.Value, key: str) -> str fails { kit.ToolError } {
+    let .Some(field) = kit.json_obj_get(row, key) else {
+        fail kit.tool_err("registry row is missing \"${key}\"")
+    }
+    let .Some(s) = kit.json_as_str(field) else {
+        fail kit.tool_err("registry \"${key}\" must be a string")
+    }
+    s
+}
+
+priv fn req_enabled(row: std.json.Value, id: str) -> bool fails { kit.ToolError } {
+    let .Some(field) = kit.json_obj_get(row, "enabled") else {
+        return true
+    }
+    let .Some(b) = kit.json_as_bool(field) else {
+        fail kit.tool_err("Invalid enabled flag for ${id}")
+    }
+    b
+}
+
+priv fn req_nutrition(row: std.json.Value, id: str) -> u64 fails { kit.ToolError } {
+    let .Some(field) = kit.json_obj_get(row, "nutrition") else {
+        return 0u64
+    }
+    let .Some(n) = kit.json_as_i64(field) else {
+        fail kit.tool_err("Invalid nutrition for ${id}")
+    }
+    if n < 0i64 || n > 65535i64 {
+        fail kit.tool_err("Invalid nutrition for ${id}")
+    }
+    n.to_u64()
+}
+
+priv fn req_container(row: std.json.Value, id: str) -> str fails { kit.ToolError } {
+    let .Some(field) = kit.json_obj_get(row, "container") else {
+        return ""
+    }
+    let .Some(s) = kit.json_as_str(field) else {
+        fail kit.tool_err("Invalid container for ${id}")
+    }
+    s
+}
+
+priv fn req_tab(row: std.json.Value, id: str) -> str fails { kit.ToolError } {
+    let .Some(field) = kit.json_obj_get(row, "tab") else {
+        return "main"
+    }
+    let .Some(s) = kit.json_as_str(field) else {
+        fail kit.tool_err("Invalid tab for ${id}")
+    }
+    if s != "main" && s != "pantry" && s != "kitchen" && s != "handheld" {
+        fail kit.tool_err("Invalid tab for ${id}")
+    }
+    s
+}
+
+priv fn req_opt_u64(row: std.json.Value, key: str, id: str) -> u64 fails { kit.ToolError } {
+    let .Some(field) = kit.json_obj_get(row, key) else {
+        return 0u64
+    }
+    let .Some(n) = kit.json_as_i64(field) else {
+        fail kit.tool_err("Invalid ${key} for ${id}")
+    }
+    if n < 0i64 || n > 65535i64 {
+        fail kit.tool_err("Invalid ${key} for ${id}")
+    }
+    n.to_u64()
+}
+
+priv fn req_cuisine(row: std.json.Value, id: str) -> str fails { kit.ToolError } {
+    let .Some(field) = kit.json_obj_get(row, "cuisine") else {
+        return ""
+    }
+    let .Some(s) = kit.json_as_str(field) else {
+        fail kit.tool_err("Invalid cuisine for ${id}")
+    }
+    s
+}
+
+priv fn req_has_nutrients(row: std.json.Value, id: str) -> bool fails { kit.ToolError } {
+    let .Some(field) = kit.json_obj_get(row, "nutrients") else {
+        return false
+    }
+    if !field.is_array() {
+        fail kit.tool_err("Invalid nutrients for ${id}")
+    }
+    field.len() > 0u64
+}
+
+priv fn req_effects(row: std.json.Value, id: str) -> Vec<str> fails { kit.ToolError } {
+    let .Some(field) = kit.json_obj_get(row, "effects") else {
+        return []
+    }
+    if !field.is_array() {
+        fail kit.tool_err("Invalid effects for ${id}")
+    }
+    let out: Vec<str> = []
+    let i: u64 = 0u64
+    while i < field.len() {
+        let item: std.json.Value = json_at(field, i)?
+        let .Some(s) = kit.json_as_str(item) else {
+            fail kit.tool_err("Invalid effects for ${id}")
+        }
+        out.push(s)
+        i += 1u64
+    }
+    out
+}
+
+priv fn render_blocks(manifest: std.json.Value, mut seen: Vec<str>) -> Vec<BlockRow> fails { kit.ToolError } {
+    let block_list: std.json.Value = req_key(manifest, "blocks")?
+    let blocks: Vec<BlockRow> = Vec.new<BlockRow>()
+    let nb: u64 = checked_len(block_list, "blocks")?
+    let i: u64 = 0u64
+    while i < nb {
+        let row: std.json.Value = json_at(block_list, i)?
+        guard_object(row, "blocks")?
+        let id: str = req_str(row, "id")?
+        let path: str = resource_path(id, true)?
+        if seen.contains(path.clone()) {
+            fail kit.tool_err("Duplicate registry path \"${path}\" for ${id}")
+        }
+        seen.push(path.clone())
+        let enabled: bool = req_enabled(row, id)?
+        blocks.push(BlockRow { id: move id, path: move path, enabled })
+        i += 1u64
+    }
+    blocks
+}
+
+priv fn render_items(manifest: std.json.Value, mut seen: Vec<str>) -> Vec<ItemRow> fails { kit.ToolError } {
+    let item_list: std.json.Value = req_key(manifest, "items")?
+    let items: Vec<ItemRow> = Vec.new<ItemRow>()
+    let ni: u64 = checked_len(item_list, "items")?
+    let j: u64 = 0u64
+    while j < ni {
+        let row: std.json.Value = json_at(item_list, j)?
+        guard_object(row, "items")?
+        let id: str = req_str(row, "id")?
+        let path: str = resource_path(id, true)?
+        if seen.contains(path.clone()) {
+            fail kit.tool_err("Duplicate registry path \"${path}\" for ${id}")
+        }
+        seen.push(path.clone())
+        let nutrition: u64 = req_nutrition(row, id)?
+        let container: str = req_container(row, id)?
+        let enabled: bool = req_enabled(row, id)?
+        let tab: str = req_tab(row, id)?
+        let saturation: u64 = req_opt_u64(row, "saturation", id)?
+        let consume_ticks: u64 = req_opt_u64(row, "consume_ticks", id)?
+        let compost_bps: u64 = req_opt_u64(row, "compost_bps", id)?
+        if compost_bps != 0u64 && compost_bps != 3000u64 && compost_bps != 5000u64
+            && compost_bps != 6500u64 && compost_bps != 8500u64 && compost_bps != 10000u64 {
+            fail kit.tool_err("Invalid compost_bps ${compost_bps} for ${id}")
+        }
+        let cuisine: str = req_cuisine(row, id)?
+        let has_nutrients: bool = req_has_nutrients(row, id)?
+        let effects: Vec<str> = req_effects(row, id)?
+        items.push(ItemRow { id: move id, path: move path, nutrition, container: move container, enabled, tab: move tab, saturation, consume_ticks, compost_bps, cuisine: move cuisine, has_nutrients, effects: move effects })
+        j += 1u64
+    }
+    items
+}
+
+priv fn render_tabs(catalog: std.json.Value) -> Vec<StageEntry> fails { kit.ToolError } {
+    let crop_list: std.json.Value = req_key(catalog, "crops")?
+    let crop_seen: Vec<str> = Vec.new<str>()
+    let stages: Vec<StageEntry> = Vec.new<StageEntry>()
+    let nc: u64 = checked_len(crop_list, "crops")?
+    let k: u64 = 0u64
+    while k < nc {
+        let row: std.json.Value = json_at(crop_list, k)?
+        guard_object(row, "crops")?
+        let id: str = req_str(row, "id")?
+        let habit: str = req_str(row, "habit")?
+        let name: str = resource_path(id, false)?
+        if !kit.is_habit(habit) {
+            fail kit.tool_err("Unknown crop habit \"${habit}\"")
+        }
+        if crop_seen.contains(name.clone()) {
+            fail kit.tool_err("Duplicate registry path \"${name}\"")
+        }
+        crop_seen.push(name.clone())
+        let stage: u64 = 0u64
+        while stage < 4u64 {
+            let spath: str = "crop_"
+            spath.push(name)
+            spath.push("_")
+            spath.push_u64(stage)
+            let bounds: Bounds = outline(habit, stage)
+            let line: str = stage_line(spath, bounds)
+            stages.push(StageEntry { path: move spath, line: move line })
+            stage += 1u64
+        }
+        k += 1u64
+    }
+    stages
+}
+
+priv fn render_conflicts(blocks: Vec<BlockRow>, items: Vec<ItemRow>, stages: Vec<StageEntry>) -> Vec<str> fails { kit.ToolError } {
+    let item_paths: Vec<str> = Vec.new<str>()
+    let registered: Vec<str> = Vec.new<str>()
+    let b: u64 = 0u64
+    while b < blocks.len() {
+        registered.push(blocks[b].path.clone())
+        b += 1u64
+    }
+    let t: u64 = 0u64
+    while t < items.len() {
+        item_paths.push(items[t].path.clone())
+        registered.push(items[t].path.clone())
+        t += 1u64
+    }
+    let stage_paths: Vec<str> = Vec.new<str>()
+    let s: u64 = 0u64
+    while s < stages.len() {
+        stage_paths.push(stages[s].path.clone())
+        s += 1u64
+    }
+    let trunk: Vec<str> = ["orchard_trunk", "orchard_bough"]
+    let d: u64 = 0u64
+    while d < item_paths.len() {
+        let p: str = item_paths[d].clone()
+        if blocks_contains(blocks, p) {
+            fail kit.tool_err("Conflicting block and item registrations: \"${p}\"")
+        }
+        d += 1u64
+    }
+    let c: u64 = 0u64
+    while c < registered.len() {
+        let p: str = registered[c].clone()
+        if trunk.contains(p) || stage_paths.contains(p) {
+            fail kit.tool_err("Conflicting block and item registrations: \"${p}\"")
+        }
+        c += 1u64
+    }
+    registered
+}
+
+priv fn render_shapes(move blocks: Vec<BlockRow>, move items: Vec<ItemRow>, move stages: Vec<StageEntry>, template: str) -> Rendered fails { kit.ToolError } {
+    let registered: Vec<str> = render_conflicts(blocks, items, stages)?
+    blocks.sort_by(|a: BlockRow, b: BlockRow| -> Ordering { std.text.cmp(a.path, b.path) })
+    items.sort_by(|a: ItemRow, b: ItemRow| -> Ordering { std.text.cmp(a.path, b.path) })
+    stages.sort_by(|a: StageEntry, b: StageEntry| -> Ordering { std.text.cmp(a.path, b.path) })
+
+    let fixture_lines: Vec<str> = Vec.new<str>()
+    let f: u64 = 0u64
+    while f < blocks.len() {
+        fixture_lines.push(fixture_line(blocks[f].path.clone(), blocks[f].enabled))
+        f += 1u64
+    }
+    let item_lines: Vec<str> = Vec.new<str>()
+    let g: u64 = 0u64
+    while g < items.len() {
+        item_lines.push(item_line(items[g].id.clone(), items[g].path.clone(), items[g].tab.clone(), items[g].nutrition, items[g].saturation, items[g].consume_ticks, items[g].compost_bps, items[g].container.clone(), items[g].cuisine.clone(), items[g].has_nutrients, items[g].effects.clone(), items[g].enabled, registered)?)
+        g += 1u64
+    }
+    let stage_lines: Vec<str> = Vec.new<str>()
+    let h: u64 = 0u64
+    while h < stages.len() {
+        stage_lines.push(stages[h].line.clone())
+        h += 1u64
+    }
+    let visible: Vec<str> = Vec.new<str>()
+    let v: u64 = 0u64
+    while v < blocks.len() {
+        if blocks[v].enabled {
+            visible.push(blocks[v].path.clone())
+        }
+        v += 1u64
+    }
+    let w: u64 = 0u64
+    while w < items.len() {
+        if items[w].enabled {
+            visible.push(items[w].path.clone())
+        }
+        w += 1u64
+    }
+    if visible.is_empty() {
+        fail kit.tool_err("The Techarium tab needs at least one visible item")
+    }
+    let main_vis: Vec<str> = []
+    let pantry_vis: Vec<str> = []
+    let kitchen_vis: Vec<str> = []
+    let handheld_vis: Vec<str> = []
+    for it in items {
+        if it.enabled {
+            if it.tab == "pantry" { pantry_vis.push(it.path.clone()) } else if it.tab == "kitchen" { kitchen_vis.push(it.path.clone()) } else if it.tab == "handheld" { handheld_vis.push(it.path.clone()) } else { main_vis.push(it.path.clone()) }
+        }
+    }
+    for b in blocks {
+        if b.enabled { main_vis.push(b.path.clone()) }
+    }
+    let icon_main: str = if main_vis.contains("farmer") { "farmer" } else if main_vis.len() > 0u64 { min_str(move main_vis) } else { min_str(visible.clone()) }
+    let icon_pantry: str = if pantry_vis.len() > 0u64 { min_str(move pantry_vis) } else { icon_main.clone() }
+    let icon_kitchen: str = if kitchen_vis.len() > 0u64 { min_str(move kitchen_vis) } else { icon_main.clone() }
+    let icon_handheld: str = if handheld_vis.len() > 0u64 { min_str(move handheld_vis) } else { icon_main.clone() }
+    let code: str = template.replace(r"$icon_main", icon_main)
+    let code: str = code.replace(r"$icon_pantry", icon_pantry)
+    let code: str = code.replace(r"$icon_kitchen", icon_kitchen)
+    let code: str = code.replace(r"$icon_handheld", icon_handheld)
+    let code: str = code.replace(r"$icon", icon_main)
+    let code: str = code.replace(r"$fixtures", std.text.join(fixture_lines, "\n"))
+    let code: str = code.replace(r"$items", std.text.join(item_lines, "\n"))
+    let code: str = code.replace(r"$stages", std.text.join(stage_lines, "\n"))
+
+    let out_blocks: Vec<str> = Vec.new<str>()
+    let q: u64 = 0u64
+    while q < blocks.len() {
+        out_blocks.push(blocks[q].path.clone())
+        q += 1u64
+    }
+    Rendered { code: move code, blocks: move out_blocks }
+}
+
+priv fn render(manifest: std.json.Value, catalog: std.json.Value, template: str) -> Rendered fails { kit.ToolError } {
+    let seen: Vec<str> = Vec.new<str>()
+    let blocks: Vec<BlockRow> = render_blocks(manifest, mut seen)?
+    let items: Vec<ItemRow> = render_items(manifest, mut seen)?
+    let stages: Vec<StageEntry> = render_tabs(catalog)?
+    render_shapes(move blocks, move items, move stages, template)?
+}
+
+pub fn build(root_dir: str, out_dir: str, quiet: bool) needs { std.sys.Fs, std.sys.Stdio } fails { kit.ToolError } {
+    let template: str = kit.read_text_file(kit.path_join(root_dir, "tools/registry/registration.blood.in"))?
+    let manifest: std.json.Value = kit.parse_json_file(kit.path_join(out_dir, "techarium-items.json"))?
+    let catalog: std.json.Value = kit.parse_json_file(kit.path_join(out_dir, "assets/techarium/catalog/crops.json"))?
+    let rendered: Rendered = render(manifest, catalog, template)?
+    let code: str = rendered.code.clone()
+    let blocks: Vec<str> = rendered.blocks.clone()
+    kit.write_text_file(kit.path_join(out_dir, "src/registration.blood"), code)?
+    let i: u64 = 0u64
+    while i < blocks.len() {
+        let path: str = blocks[i].clone()
+        let loot_path: str = kit.path_join(out_dir, "data/techarium/loot_table/blocks/${path}.json")
+        kit.write_text_file(loot_path, loot_text(path))?
+        i += 1u64
+    }
+    if !quiet {
+        let msg: str = "registry: wrote "
+        msg.push_u64(blocks.len())
+        msg.push(" block drops and src/registration.blood")
+        kit.print_line(msg)
+    }
+}

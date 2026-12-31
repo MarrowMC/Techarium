@@ -1,0 +1,398 @@
+namespace showcase
+
+// Authentic Minecraft 26.4.1 bitmap font, in pure Blood.
+//
+// The 16x16 grid of 8x8 glyph cells is read from the vanilla client's
+// assets/minecraft/textures/font/ascii.png, and per-glyph advances come from
+// the chars table of assets/minecraft/font/include/default.json. Both files
+// are read straight from the Prism 26.4.1 client JAR via kit.open_zip,
+// kit.read_zip_entry and kit.decode_png, with no third-party packages.
+//
+// Five extra glyphs (times, right arrow, em/en dashes, single guillemet)
+// are hand-pixelled here since the vanilla sheet has no room for them.
+
+priv struct Glyph {
+    pub width: u64
+    pub advance: u64
+    pub rows: Vec<u8>
+}
+
+priv struct Font {
+    pub glyphs: Map<u64, Glyph>
+    pub extras: Map<u64, Glyph>
+}
+
+@derive(Copy)
+priv struct InkBounds {
+    pub x0: i32
+    pub y0: i32
+    pub x1: i32
+    pub y1: i32
+}
+
+@derive(Copy)
+priv struct FontChar {
+    pub code: u64
+    pub len: u64
+}
+
+priv struct FontRun {
+    pub advances: Vec<u64>
+    pub widths: Vec<u64>
+    pub rows: Vec<u8>
+    pub count: u64
+}
+
+priv fn font_blank() -> Glyph {
+    let rows: Vec<u8> = Vec.new<u8>()
+    let i: u64 = 0u64
+    while i < 8u64 {
+        rows.push(0u8)
+        i += 1u64
+    }
+    Glyph { width: 0u64, advance: 4u64, rows: move rows }
+}
+
+priv fn font_glyph_from_cell(sheet: kit.Image, cx: u32, cy: u32) -> Glyph {
+    let rows: Vec<u8> = Vec.new<u8>()
+    let y: u64 = 0u64
+    while y < 8u64 {
+        let bits: u8 = 0u8
+        let x: u64 = 0u64
+        while x < 8u64 {
+            let px: kit.Rgba = sheet.get(cx * 8u32 + x.to_u32(), cy * 8u32 + y.to_u32())
+            if px.a > 10u8 {
+                bits += 1u8 << x.to_u8()
+            }
+            x += 1u64
+        }
+        rows.push(bits)
+        y += 1u64
+    }
+    let w: u64 = 0u64
+    let x: u64 = 0u64
+    while x < 8u64 {
+        let y2: u64 = 0u64
+        while y2 < 8u64 {
+            if ((rows[y2] >> x.to_u8()) & 1u8) == 1u8 {
+                w = x + 1u64
+            }
+            y2 += 1u64
+        }
+        x += 1u64
+    }
+    if w == 0u64 {
+        font_blank()
+    } else {
+        Glyph { width: w, advance: w + 1u64, rows: move rows }
+    }
+}
+
+priv fn font_extra(pattern: Vec<str>) -> Glyph {
+    let h: u64 = pattern.len()
+    let wline: str = pattern[0].clone()
+    let w: u64 = wline.len()
+    let y0: u64 = if h >= 7u64 { 0u64 } else { (7u64 - h) / 2u64 }
+    let rows: Vec<u8> = Vec.new<u8>()
+    let gy: u64 = 0u64
+    while gy < 8u64 {
+        let bits: u8 = 0u8
+        if gy >= y0 && gy < y0 + h {
+            let prow: str = pattern[gy - y0].clone()
+            let line: [u8] = std.bytes.of_str(prow)
+            let x: u64 = 0u64
+            while x < w && x < line.len() {
+                if line[x] == '#' {
+                    bits += 1u8 << x.to_u8()
+                }
+                x += 1u64
+            }
+        }
+        rows.push(bits)
+        gy += 1u64
+    }
+    Glyph { width: w, advance: w + 1u64, rows: move rows }
+}
+
+// Locate the vanilla 26.4.1 client JAR inside the Prism cache.
+priv fn font_jar_path(root_dir: str) -> str needs { std.sys.Env } {
+    let prism: str = match try std.os.env("MARROW_PRISM_DIR") {
+        .Ok { value } => move value,
+        .Err { .. } => kit.path_join(kit.path_parent(root_dir), "marrow/.marrow/prism"),
+    }
+    kit.path_join(kit.path_join(prism, "libraries/com/mojang/minecraft/26.4.1"), "minecraft-26.4.1-client.jar")
+}
+
+// Decode ascii.png plus the default.json chars table from pre-extracted JAR entries.
+priv fn font_from_entries(entries: Map<str, Vec<u8>>) -> Font fails { kit.ToolError } {
+    let ascii_raw: Vec<u8> = match entries.lookup("assets/minecraft/textures/font/ascii.png") {
+        .Some(raw) => move raw,
+        .None => fail kit.tool_err("ascii.png missing from vanilla jar"),
+    }
+    let sheet: kit.Image = kit.decode_png(ascii_raw.view_of())?
+    let json_raw: Vec<u8> = match entries.lookup("assets/minecraft/font/include/default.json") {
+        .Some(raw) => move raw,
+        .None => fail kit.tool_err("default.json missing from vanilla jar"),
+    }
+    let cfg: std.json.Value = kit.parse_json_str(std.text.from_utf8_lossy(json_raw.view_of()))?
+    match kit.json_obj_get(cfg, "providers") {
+        .Some(p) => font_load_providers(p, sheet)?,
+        .None => fail kit.tool_err("font providers missing"),
+    }
+}
+
+priv fn font_load_providers(p: std.json.Value, sheet: kit.Image) -> Font fails { kit.ToolError } {
+    let chars_rows: Vec<str> = Vec.new<str>()
+    match p {
+        .List { items } => {
+            for item in std.buf.view_of(items) {
+                font_scan_provider(item, mut chars_rows)?
+            }
+        },
+        _ => fail kit.tool_err("bad font providers"),
+    }
+    if chars_rows.len() != 16u64 {
+        fail kit.tool_err("font chars must have 16 rows")
+    }
+    let glyphs: Map<u64, Glyph> = Map.new<u64, Glyph>()
+    let filled: u64 = 0u64
+    let ry: u64 = 0u64
+    while ry < 16u64 {
+        let row: [u8] = std.bytes.of_str(chars_rows[ry].clone())
+        let cx: u64 = 0u64
+        while cx < 16u64 && cx < row.len() {
+            let b: u8 = row[cx]
+            if b != 0u8 {
+                glyphs.insert(b.to_u64(), font_glyph_from_cell(sheet, cx.to_u32(), ry.to_u32()))
+                filled += 1u64
+            }
+            cx += 1u64
+        }
+        ry += 1u64
+    }
+    if filled == 0u64 {
+        fail kit.tool_err("font chars table is empty")
+    }
+    let extras: Map<u64, Glyph> = Map.new<u64, Glyph>()
+    extras.insert(0xD7u64, font_extra([".....", "#...#", ".#.#.", "..#..", ".#.#.", "#...#", "....."]))
+    extras.insert(0x2192u64, font_extra(["......", "...#..", "....#.", "######", "....#.", "...#..", "......"]))
+    extras.insert(0x2014u64, font_extra(["......", "......", "......", "######", "......", "......", "......"]))
+    extras.insert(0x2013u64, font_extra([".....", ".....", ".....", "#####", ".....", ".....", "....."]))
+    extras.insert(0x203Au64, font_extra(["...", "#..", ".#.", "..#", ".#.", "#..", "..."]))
+    Font { glyphs: move glyphs, extras: move extras }
+}
+
+priv fn font_scan_provider(pv: std.json.Value, mut chars_rows: Vec<str>) fails { kit.ToolError } {
+    match kit.json_obj_get(pv, "file") {
+        .Some(fv) => match kit.json_as_str(fv) {
+            .Some(f) => if f == "minecraft:font/ascii.png" {
+                match kit.json_obj_get(pv, "chars") {
+                    .Some(cv) => match cv {
+                        .List { items } => {
+                            for item in std.buf.view_of(items) {
+                                match kit.json_as_str(item) {
+                                    .Some(s) => chars_rows.push(s),
+                                    .None => fail kit.tool_err("bad font chars row"),
+                                }
+                            }
+                        },
+                        _ => fail kit.tool_err("bad font chars"),
+                    },
+                    .None => fail kit.tool_err("font chars missing"),
+                }
+            } else {},
+            .None => {},
+        },
+        .None => {},
+    }
+}
+
+// Decode one UTF-8 code point at byte offset at.
+priv fn font_decode(text: [u8], at: u64) -> FontChar {
+    let b0: u8 = text[at]
+    if b0 < 0x80u8 {
+        FontChar { code: b0.to_u64(), len: 1u64 }
+    } else if (b0 & 0xE0u8) == 0xC0u8 && at + 1u64 < text.len() && (text[at + 1u64] & 0xC0u8) == 0x80u8 {
+        let c1: u64 = (b0 & 0x1Fu8).to_u64() * 64u64 + (text[at + 1u64] & 0x3Fu8).to_u64()
+        FontChar { code: c1, len: 2u64 }
+    } else if (b0 & 0xF0u8) == 0xE0u8 && at + 2u64 < text.len() && (text[at + 1u64] & 0xC0u8) == 0x80u8 && (text[at + 2u64] & 0xC0u8) == 0x80u8 {
+        let c2: u64 = (b0 & 0x0Fu8).to_u64() * 4096u64 + (text[at + 1u64] & 0x3Fu8).to_u64() * 64u64 + (text[at + 2u64] & 0x3Fu8).to_u64()
+        FontChar { code: c2, len: 3u64 }
+    } else if (b0 & 0xF8u8) == 0xF0u8 && at + 3u64 < text.len() && (text[at + 1u64] & 0xC0u8) == 0x80u8 && (text[at + 2u64] & 0xC0u8) == 0x80u8 && (text[at + 3u64] & 0xC0u8) == 0x80u8 {
+        let c3: u64 = (b0 & 0x07u8).to_u64() * 262144u64 + (text[at + 1u64] & 0x3Fu8).to_u64() * 4096u64 + (text[at + 2u64] & 0x3Fu8).to_u64() * 64u64 + (text[at + 3u64] & 0x3Fu8).to_u64()
+        FontChar { code: c3, len: 4u64 }
+    } else {
+        FontChar { code: 0xFFFDu64, len: 1u64 }
+    }
+}
+
+priv fn font_push_glyph(g: Glyph, mut run: FontRun) {
+    run.advances.push(g.advance)
+    run.widths.push(g.width)
+    let rb: [u8] = g.rows.view_of()
+    let y: u64 = 0u64
+    while y < 8u64 {
+        if y < rb.len() {
+            run.rows.push(rb[y])
+        } else {
+            run.rows.push(0u8)
+        }
+        y += 1u64
+    }
+}
+
+priv fn font_push_blank(mut run: FontRun) {
+    run.advances.push(4u64)
+    run.widths.push(0u64)
+    let y: u64 = 0u64
+    while y < 8u64 {
+        run.rows.push(0u8)
+        y += 1u64
+    }
+}
+
+// Resolve one code point to drawable scalars without moving glyphs around.
+priv fn font_push_resolved(font: Font, code: u64, mut run: FontRun) {
+    match font.glyphs.lookup(code) {
+        .Some(g) => font_push_glyph(g, mut run),
+        .None => match font.extras.lookup(code) {
+            .Some(g) => font_push_glyph(g, mut run),
+            .None => match font.glyphs.lookup(63u64) {
+                .Some(g) => font_push_glyph(g, mut run),
+                .None => font_push_blank(mut run),
+            },
+        },
+    }
+}
+
+priv fn font_layout(font: Font, text: str) -> FontRun {
+    let run: FontRun = FontRun { advances: Vec.new<u64>(), widths: Vec.new<u64>(), rows: Vec.new<u8>(), count: 0u64 }
+    let raw: [u8] = std.bytes.of_str(text)
+    let at: u64 = 0u64
+    while at < raw.len() {
+        let fc: FontChar = font_decode(raw, at)
+        font_push_resolved(font, fc.code, mut run)
+        run.count += 1u64
+        at += fc.len
+    }
+    run
+}
+
+priv fn font_measure(font: Font, text: str) -> u64 {
+    let run: FontRun = font_layout(font, text)
+    if run.count == 0u64 {
+        return 0u64
+    }
+    let total: u64 = 0u64
+    let k: u64 = 0u64
+    while k < run.count {
+        total += run.advances[k]
+        k += 1u64
+    }
+    total - 1u64
+}
+
+// Optical cap-height ink bounds (rows 0..6, ignoring descender row 7).
+priv fn font_cap_bounds(font: Font, text: str) -> InkBounds {
+    font_bounds_run(font_layout(font, text), true)
+}
+
+priv fn font_bounds_run(run: FontRun, cap_only: bool) -> InkBounds {
+    if run.count == 0u64 {
+        return InkBounds { x0: 0i32, y0: 0i32, x1: 0i32, y1: 0i32 }
+    }
+    let top: u64 = if cap_only { 7u64 } else { 8u64 }
+    let x0: i32 = 1000000i32
+    let y0: i32 = 1000000i32
+    let x1: i32 = -1i32
+    let y1: i32 = -1i32
+    let cx: i32 = 0i32
+    let k: u64 = 0u64
+    while k < run.count {
+        let w: u64 = run.widths[k]
+        let y: u64 = 0u64
+        while y < top {
+            let bits: u8 = run.rows[k * 8u64 + y]
+            let x: u64 = 0u64
+            while x < w && x < 8u64 {
+                if ((bits >> x.to_u8()) & 1u8) == 1u8 {
+                    let px: i32 = cx + x.to_u32().to_i32()
+                    let py: i32 = y.to_u32().to_i32()
+                    if px < x0 {
+                        x0 = px
+                    }
+                    if py < y0 {
+                        y0 = py
+                    }
+                    if px > x1 {
+                        x1 = px
+                    }
+                    if py > y1 {
+                        y1 = py
+                    }
+                }
+                x += 1u64
+            }
+            y += 1u64
+        }
+        cx += run.advances[k].to_u32().to_i32()
+        k += 1u64
+    }
+    if x1 < 0i32 {
+        InkBounds { x0: 0i32, y0: 0i32, x1: 0i32, y1: 0i32 }
+    } else {
+        InkBounds { x0: x0, y0: y0, x1: x1, y1: y1 }
+    }
+}
+
+// Bitmap text drawing with optional 1px drop shadow and clip width.
+priv fn font_draw(mut img: kit.Image, font: Font, text: str, x: i32, y: i32, color: kit.Rgba, shadow: kit.Rgba, has_shadow: bool, max_w: u64, has_max: bool) -> u64 {
+    let run: FontRun = font_layout(font, text)
+    let limit: i32 = if has_max { x + max_w.to_u32().to_i32() } else { 1000000i32 }
+    let drawn: u64 = 0u64
+    let cx: i32 = x
+    let k: u64 = 0u64
+    while k < run.count {
+        let w: u64 = run.widths[k]
+        let adv: u64 = run.advances[k]
+        if cx + w.to_u32().to_i32() > limit {
+            break
+        }
+        if has_shadow {
+            font_blit(mut img, run, k, cx + 1i32, y + 1i32, shadow)
+        }
+        font_blit(mut img, run, k, cx, y, color)
+        drawn += adv
+        cx += adv.to_u32().to_i32()
+        k += 1u64
+    }
+    if drawn == 0u64 {
+        0u64
+    } else {
+        drawn - 1u64
+    }
+}
+
+priv fn font_blit(mut img: kit.Image, run: FontRun, k: u64, dx: i32, dy: i32, color: kit.Rgba) {
+    let w: u64 = run.widths[k]
+    let y: u64 = 0u64
+    while y < 8u64 {
+        let bits: u8 = run.rows[k * 8u64 + y]
+        let x: u64 = 0u64
+        while x < w && x < 8u64 {
+            if ((bits >> x.to_u8()) & 1u8) == 1u8 {
+                img.set_i32(dx + x.to_u32().to_i32(), dy + y.to_u32().to_i32(), color)
+            }
+            x += 1u64
+        }
+        y += 1u64
+    }
+}
+
+// Decode one vanilla item or block icon, cropped to a 16x16 frame.
+priv fn font_icon_from_raw(raw: [u8]) -> kit.Image fails { kit.ToolError } {
+    let img: kit.Image = kit.decode_png(raw)?
+    let w: u32 = if img.width > 16u32 { 16u32 } else { img.width }
+    let h: u32 = if img.height > 16u32 { 16u32 } else { img.height }
+    img.crop(0u32, 0u32, w, h)
+}

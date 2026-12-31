@@ -1,0 +1,209 @@
+namespace techarium
+
+priv const GUIDE_SCREEN: u16 = 0x5447u16
+priv const GUIDE_OPEN: str = "open_guide"
+
+/// Register from the mod's content builder. The host owns rebinding,
+/// including chords, mouse buttons and an intentionally unbound action.
+pub fn guide_register(mut pack: content.ContentPackBuilder) {
+    pack.add_keybind("techarium", "open_desk", "techarium:field_guide", content.KeybindDef {
+        id_hash: 0, name_off: 0, name_len: 0, category_off: 0, category_len: 0,
+        default_key: marrow.KEY_K.to_u16(), mod_mask: 0, context: content.KEYCTX_INGAME
+    })
+    pack.add_keybind("techarium", GUIDE_OPEN, "techarium:field_guide", content.KeybindDef {
+        id_hash: 0, name_off: 0, name_len: 0, category_off: 0, category_len: 0,
+        default_key: marrow.KEY_G.to_u16(), mod_mask: 0, context: content.KEYCTX_INGAME
+    })
+}
+
+priv enum GuideWindow {
+    Closed
+    Reading { book: GuideBook }
+    Notice { message: str }
+    Closing
+}
+
+pub struct GuideState {
+    priv window: GuideWindow = .Closed
+    priv hud: bool = true
+    priv badge: GuideBadge = GuideBadge {}
+    priv last: Option<echo.Ref> = .None
+    priv last_report: str = ""
+    priv preferences_loaded: bool = false
+    priv requested: bool = false
+    priv first_frame: bool = false
+}
+
+/// A field-guide item interaction may arrive on a network callback where
+/// no UI services are available. Consume it once, on the next client tick.
+pub fn guide_open(mut guide: GuideState) {
+    if guide.window is .Closed { guide.requested = true }
+}
+
+priv fn guide_requested(item: bool) -> bool needs { marrow.Core, marrow.Input, marrow.Ui } {
+    if !item && !marrow.Input.keybind_just_pressed(content.id_hash("techarium", GUIDE_OPEN)) { return false }
+    if marrow.Ui.gui_screen_open() || marrow.Ui.menu_info().is_some() || guide_hidden() { return false }
+    if marrow.Input.key_just_pressed(marrow.KEY_ESCAPE) { return false }
+    if item { return true }
+    for action in 0u32..marrow.ACTION_COUNT {
+        if marrow.Input.action_raw_down(action) { return false }
+    }
+    true
+}
+
+// close_local_screen can also close a vanilla container. A record of our
+// successful open, the scoped host ID and the absence of a menu must agree.
+priv fn guide_owned(guide: GuideState) -> bool needs { marrow.Ui } {
+    !(guide.window is .Closed) && marrow.Ui.gui_screen_open()
+        && marrow.Ui.gui_screen_id() == GUIDE_SCREEN.to_u32()
+        && marrow.Ui.menu_info().is_none() && !marrow.Ui.is_screen_suspended()
+}
+
+priv fn guide_dismiss(mut guide: GuideState) needs { marrow.Ui } {
+    if guide.window is .Closed { return }
+    if guide.window is .Reading(book) && book.library.reader.current() is .Some(page) {
+        guide.last = .Some(page.anchor.clone())
+        guide.last_report = book.report.clone()
+    }
+    if marrow.Ui.is_screen_suspended() { guide.window = .Closing; return }
+    if guide_owned(guide) {
+        marrow.Ui.set_focus(0)
+        if !marrow.Ui.close_local_screen() { guide.window = .Closing; return }
+    }
+    guide.window = .Closed
+}
+
+/// Reports refer to the old dimension. Keep the current display preference.
+fn guide_change_level(mut guide: GuideState) needs { marrow.Ui } {
+    guide_dismiss(mut guide)
+    guide.last_report = ""
+    guide.requested = false
+    guide.badge = GuideBadge {}
+}
+
+pub fn guide_close(mut guide: GuideState) needs { marrow.Core, marrow.Ui } {
+    guide_change_level(mut guide)
+    guide.last = .None
+    guide.preferences_loaded = false
+}
+
+priv fn guide_active(mut guide: GuideState) -> bool needs { marrow.Core, marrow.Ui } {
+    if guide.window is .Closed || marrow.Ui.is_screen_suspended() { return false }
+    if !guide_owned(guide) { guide.window = .Closed; return false }
+    if guide.window is .Closing || guide_hidden() { guide_dismiss(mut guide); return false }
+    true
+}
+
+/// Let the host deliver clicks and text to its widgets. Cancelling unrelated
+/// raw events here would also discard input still queued for the HUD pass.
+pub fn guide_input(mut guide: GuideState) needs { marrow.Core, marrow.Input, marrow.Ui } {
+    if !guide_active(mut guide) { return }
+    let escape = match marrow.Input.raw_event() {
+        .Some(event) => event.kind == marrow.RAW_INPUT_KEY && event.action == marrow.RAW_INPUT_ACTION_PRESS
+            && event.code == marrow.KEY_ESCAPE.to_i32(),
+        .None => marrow.Input.key_just_pressed(marrow.KEY_ESCAPE),
+    }
+    if escape {
+        marrow.Core.cancel_event()
+        guide_dismiss(mut guide)
+    }
+}
+
+priv fn guide_keyboard(mut book: GuideBook) -> GuideAction needs { marrow.Input, marrow.Ui } {
+    if !(book.notebook is .Closed) {
+        if book.notebook is .Editing(editor) && book.edit is .Idle { book.edit = guide_note_keys(editor) }
+        return .Idle
+    }
+    let ignore = std.mem.replace(mut book.ignore_enter, false)
+    if marrow.Input.key_just_pressed(marrow.KEY_TAB) {
+        if book.search is .Idle { book.search = .Requested }
+        else { guide_blur(mut book) }
+        return .Idle
+    }
+    if !(book.search is .Idle) { return .Idle }
+    if marrow.Input.key_just_pressed(marrow.KEY_BACKSPACE) { return .Back }
+    if marrow.Input.key_just_pressed(marrow.KEY_H) { return .ToggleHud }
+    if marrow.Input.key_just_pressed(marrow.KEY_N) { return .Notes }
+    if marrow.Input.key_just_pressed(marrow.KEY_R) { return .Report }
+    for i in 0..book.library.chapters.len() {
+        if marrow.Input.key_just_pressed(marrow.KEY_1 + i.to_u32()) { return .Chapter(i) }
+    }
+    if marrow.Input.key_just_pressed(marrow.KEY_UP) && book.place.row > 0 { return .Select(book.place.row - 1) }
+    if marrow.Input.key_just_pressed(marrow.KEY_DOWN) && book.place.row + 1 < guide_count(book) { return .Select(book.place.row + 1) }
+    if marrow.Input.key_just_pressed(marrow.KEY_HOME) { return .Select(0) }
+    if marrow.Input.key_just_pressed(marrow.KEY_END) && guide_count(book) > 0 { return .Select(guide_count(book) - 1) }
+    if marrow.Input.key_just_pressed(marrow.KEY_PAGE_UP) { return .Scroll(false) }
+    if marrow.Input.key_just_pressed(marrow.KEY_PAGE_DOWN) { return .Scroll(true) }
+    if marrow.Input.key_just_pressed(marrow.KEY_LEFT) { return .Cycle(false) }
+    if marrow.Input.key_just_pressed(marrow.KEY_RIGHT) { return .Cycle(true) }
+    if !ignore && marrow.Input.key_just_pressed(marrow.KEY_ENTER) { return .Follow }
+    .Idle
+}
+
+pub fn guide_tick(mut guide: GuideState) needs { marrow.Core, marrow.Input, marrow.Assets, marrow.Ui, marrow.Save } {
+    if !guide.preferences_loaded {
+        guide.hud = marrow.Save.cfg_get(GUIDE_HUD_KEY, "on") != "off"
+        guide.preferences_loaded = true
+    }
+    if guide.window is .Closed {
+        let request = std.mem.replace(mut guide.requested, false)
+        if !guide_requested(request) { return }
+        if !marrow.Ui.open_local_screen_ex(GUIDE_SCREEN, marrow.SCREEN_FLAG_NO_OVERLAYS) { return }
+        guide.first_frame = true
+        guide.window = match guide_open_book() {
+            .Ok(book) => .Reading(move book),
+            .Err(message) => .Notice(move message),
+        }
+        return
+    }
+    if !guide_active(mut guide) { return }
+    if marrow.Input.key_just_pressed(marrow.KEY_ESCAPE) { guide_dismiss(mut guide); return }
+    if guide.first_frame { return }
+    let current = std.mem.replace(mut guide.window, GuideWindow.Closed)
+    guide.window = match move current {
+        .Reading(book) => {
+            let action = guide_keyboard(mut book)
+            // Never send a queued click to a page a key just moved underneath it.
+            if !(action is .Idle) { book.accept_clicks = false }
+            guide_apply(mut book, move action, mut guide.hud)
+            .Reading(move book)
+        },
+        other => move other,
+    }
+}
+
+pub fn guide_draw(mut guide: GuideState, status: str) needs { marrow.Core, marrow.Input, marrow.Assets, marrow.Ui, marrow.Save } {
+    if guide.window is .Closed {
+        if !guide.hud || status.is_empty() || marrow.Ui.gui_screen_open() || guide_hidden() { return }
+        guide_card(mut guide.badge, status)
+        return
+    }
+    if !guide_active(mut guide) { return }
+    marrow.Ui.capture_mouse()
+    let close = false
+    let current = std.mem.replace(mut guide.window, GuideWindow.Closed)
+    guide.window = match move current {
+        .Reading(book) => {
+            guide_report(mut book, status)
+            if guide.first_frame {
+                if !status.is_empty() && status != guide.last_report {
+                    guide_target(mut book, guide_subject("report"))
+                } else if guide.last is .Some(key) {
+                    guide_target(mut book, key)
+                }
+            }
+            let action = if book.notebook is .Closed { guide_frame(mut book, guide.hud) }
+                else { guide_notes_frame(mut book) }
+            close = action is .Close
+            guide_apply(mut book, move action, mut guide.hud)
+            .Reading(move book)
+        },
+        .Notice(message) => {
+            close = guide_notice(message)
+            .Notice(move message)
+        },
+        other => move other,
+    }
+    guide.first_frame = false
+    if close { guide_dismiss(mut guide) }
+}

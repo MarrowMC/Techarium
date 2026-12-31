@@ -1,0 +1,301 @@
+namespace catalog
+
+// Survival crafting data tables: the workshop book, starter bills, nursery
+// bills and late estate chains. Logic over these tables lives in
+// crafting.blood; reachability over the built recipes lives in
+// survival.blood.
+
+pub fn craft_blocks() -> Map<str, str> {
+    let out: Map<str, str> = Map.new<str, str>()
+    out.insert("survey_stake", "Survey Stake")
+    out.insert("gate", "Farm Gate")
+    out.insert("hedge", "Living Hedge")
+    out.insert("trellis", "Trellis Post")
+    out.insert("trellis_beam", "Trellis Beam")
+    out.insert("channel", "Irrigation Channel")
+    out.insert("sprinkler", "Sprinkler")
+    out.insert("greenhouse_glass", "Greenhouse Glass")
+    out.insert("dock", "Farmer Dock")
+    out.insert("crate", "Harvest Crate")
+    for s in kit.stations() {
+        out.insert(s.id.clone(), s.label.clone())
+    }
+    out.insert("trough", "Feeding Trough")
+    out.insert("apiary", "Apiary")
+    out.insert("fishery", "Fishery")
+    out.insert("nursery", "Plant Nursery")
+    out.insert("seed_market", "Seed Market")
+    out.insert("soil_bed", "Soil Bed")
+    out.insert("water_bed", "Water Bed")
+    out.insert("grow_light", "Grow Light")
+    out.insert("climate_controller", "Climate Controller")
+    out
+}
+
+pub fn craft_tools() -> Map<str, str> {
+    let out: Map<str, str> = Map.new<str, str>()
+    out.insert("surveyor", "Plot Surveyor")
+    out.insert("farmer", "Farmer")
+    out.insert("pruning_shears", "Pruning Shears")
+    out.insert("row_marker", "Row Marker")
+    out.insert("wrench", "Farm Wrench")
+    out.insert("field_guide", "Techarium Field Almanac")
+    out.insert("pollen_brush", "Pollen Brush")
+    out
+}
+
+pub fn craft_block_names() -> Vec<str> {
+    let out: Vec<str> = ["survey_stake", "gate", "hedge", "trellis", "trellis_beam", "channel", "sprinkler", "greenhouse_glass", "dock", "crate"]
+    for s in kit.stations() {
+        out.push(s.id.clone())
+    }
+    out.push("trough")
+    out.push("apiary")
+    out.push("fishery")
+    out.push("nursery")
+    out.push("seed_market")
+    out.push("soil_bed")
+    out.push("water_bed")
+    out.push("grow_light")
+    out.push("climate_controller")
+    out
+}
+
+pub fn craft_tool_names() -> Vec<str> {
+    ["surveyor", "farmer", "pruning_shears", "row_marker", "wrench", "field_guide", "pollen_brush"]
+}
+
+pub fn craft_builtin_names() -> Vec<str> {
+    let out: Vec<str> = []
+    for n in craft_block_names() {
+        out.push("techarium:$n")
+    }
+    for n in craft_tool_names() {
+        out.push("techarium:$n")
+    }
+    for n in craft_supplies() {
+        out.push("techarium:$n")
+    }
+    for n in craft_dynamic_items() {
+        out.push("techarium:$n")
+    }
+    out
+}
+
+pub fn craft_stations() -> Vec<str> {
+    kit.station_ids()
+}
+
+pub fn craft_supplies() -> Vec<str> {
+    ["milk_bottle", "wool_bundle", "honey_jar", "animal_feed", "fish_feed", "compost"]
+}
+
+pub fn craft_dynamic_items() -> Vec<str> {
+    ["custom_sandwich"]
+}
+
+pub fn craft_is_block(name: str) -> bool {
+    craft_block_names().contains(name)
+}
+
+pub fn craft_is_tool(name: str) -> bool {
+    craft_tool_names().contains(name)
+}
+
+pub fn craft_is_station(name: str) -> bool {
+    kit.is_station(name)
+}
+
+pub fn craft_is_builtin(id: str) -> bool {
+    if !id.starts_with("techarium:") {
+        return false
+    }
+    let name: str = id.split(":")[1]
+    craft_is_block(name) || craft_is_tool(name) || craft_supplies().contains(name) || craft_dynamic_items().contains(name)
+}
+
+pub struct CraftPair {
+    pub sym: str
+    pub item: str
+}
+
+pub struct CraftStarter {
+    pub name: str
+    pub items: Vec<str>
+}
+
+pub fn craft_starters() -> Vec<CraftStarter> {
+    [
+        CraftStarter { name: "kiwi_cutting", items: ["stick", "wheat_seeds", "dandelion"] },
+        CraftStarter { name: "apple_sapling", items: ["#minecraft:saplings", "apple"] },
+        CraftStarter { name: "redcurrant_cutting", items: ["stick", "wheat_seeds", "poppy"] },
+        CraftStarter { name: "onion", items: ["wheat_seeds", "dirt", "white_dye"] },
+        CraftStarter { name: "peanut", items: ["wheat_seeds", "dirt", "sand"] },
+        CraftStarter { name: "passion_fruit_cutting", items: ["stick", "wheat_seeds", "allium"] },
+        CraftStarter { name: "gourd_seeds", items: ["wheat_seeds", "pumpkin_seeds"] },
+        CraftStarter { name: "pear_sapling", items: ["#minecraft:saplings", "apple", "wheat_seeds"] },
+        CraftStarter { name: "peach_sapling", items: ["#minecraft:saplings", "apple", "pink_dye"] },
+        CraftStarter { name: "olive_sapling", items: ["#minecraft:saplings", "wheat_seeds", "gray_dye"] },
+        CraftStarter { name: "orange_sapling", items: ["#minecraft:saplings", "apple", "orange_dye"] },
+        CraftStarter { name: "lemon_sapling", items: ["#minecraft:saplings", "apple", "yellow_dye"] },
+        CraftStarter { name: "cherry_sapling", items: ["#minecraft:saplings", "apple", "red_dye"] },
+        CraftStarter { name: "corn_seeds", items: ["wheat_seeds", "wheat", "dandelion"] },
+        CraftStarter { name: "barley_seeds", items: ["wheat_seeds", "wheat", "wheat"] },
+        CraftStarter { name: "flax_seeds", items: ["wheat_seeds", "string", "cornflower"] },
+        CraftStarter { name: "hemp_seeds", items: ["wheat_seeds", "string", "stick"] },
+        CraftStarter { name: "sunflower_seeds", items: ["wheat_seeds", "dandelion"] },
+        CraftStarter { name: "soybean", items: ["wheat_seeds", "wheat", "bone_meal"] },
+        CraftStarter { name: "blueberry_cutting", items: ["stick", "wheat_seeds", "cornflower"] },
+        CraftStarter { name: "strawberry_runner", items: ["wheat_seeds", "poppy", "sugar"] },
+        CraftStarter { name: "tea_cutting", items: ["stick", "wheat_seeds", "#minecraft:leaves"] },
+        CraftStarter { name: "coffee_cutting", items: ["stick", "wheat_seeds", "cocoa_beans"] },
+        CraftStarter { name: "cotton_seeds", items: ["wheat_seeds", "string", "white_dye"] },
+        CraftStarter { name: "herb_seeds", items: ["wheat_seeds", "dandelion", "poppy"] },
+        CraftStarter { name: "grape_cutting", items: ["stick", "wheat_seeds", "purple_dye"] },
+        CraftStarter { name: "bean", items: ["wheat_seeds", "stick", "bone_meal"] },
+        CraftStarter { name: "tomato_seeds", items: ["wheat_seeds", "poppy", "bone_meal"] },
+        CraftStarter { name: "pepper_seeds", items: ["wheat_seeds", "red_dye", "yellow_dye"] },
+        CraftStarter { name: "rice_seeds", items: ["wheat_seeds", "wheat", "water_bucket"] },
+        CraftStarter { name: "cranberry_cutting", items: ["stick", "poppy", "water_bucket"] },
+        CraftStarter { name: "water_chestnut", items: ["wheat_seeds", "clay_ball", "water_bucket"] },
+        CraftStarter { name: "truffle_spores", items: ["brown_mushroom", "dirt", "bone_meal"] },
+        CraftStarter { name: "vanilla_cutting", items: ["stick", "sugar", "white_dye"] },
+        CraftStarter { name: "rubber_sapling", items: ["#minecraft:saplings", "slime_ball"] }
+    ]
+}
+
+pub fn craft_is_starter(name: str) -> bool {
+    for s in craft_starters() {
+        if s.name == name {
+            return true
+        }
+    }
+    false
+}
+
+pub fn craft_starter_bill(name: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for s in craft_starters() {
+        if s.name == name {
+            for item in s.items {
+                out.push(craft_qualify(item))
+            }
+            break
+        }
+    }
+    out
+}
+
+pub fn craft_nursery_base(habit: str) -> Vec<str> {
+    if habit == "root" {
+        ["carrot", "dirt"]
+    } else if habit == "field" {
+        ["wheat_seeds", "dirt"]
+    } else if habit == "canopy" {
+        ["vine", "stick"]
+    } else if habit == "tree" {
+        ["#minecraft:saplings", "dirt"]
+    } else if habit == "bush" {
+        ["sweet_berries", "dirt"]
+    } else if habit == "vine" {
+        ["vine", "string"]
+    } else if habit == "wet" {
+        ["clay_ball", "wheat_seeds"]
+    } else {
+        ["red_mushroom", "dirt"]
+    }
+}
+
+pub fn craft_nursery_ok(habit: str, produce: str) -> bool {
+    if !produce.starts_with("techarium:") {
+        return false
+    }
+    match habit {
+        "root" => true,
+        "field" => true,
+        "canopy" => true,
+        "tree" => true,
+        "bush" => true,
+        "vine" => true,
+        "wet" => true,
+        "fungus" => true,
+        _ => false
+    }
+}
+
+pub fn craft_dyes() -> Vec<str> {
+    [
+        "red_dye", "yellow_dye", "blue_dye", "white_dye",
+        "orange_dye", "pink_dye", "purple_dye", "lime_dye",
+        "green_dye", "cyan_dye", "light_blue_dye", "magenta_dye",
+        "brown_dye", "gray_dye", "light_gray_dye", "black_dye"
+    ]
+}
+
+pub struct CraftLate {
+    pub material: str
+    pub block: str
+    pub count: u64
+    pub pattern: Vec<str>
+    pub key: Vec<CraftPair>
+    pub suffix: str
+}
+
+pub fn craft_late_chains() -> Vec<CraftLate> {
+    [
+        CraftLate { material: "techarium:rope", block: "trellis_beam", count: 12u64, pattern: [" R ", "SSS"], key: craft_key([("R", "techarium:rope"), ("S", "stick")]), suffix: "_from_rope" },
+        CraftLate { material: "techarium:pipe_fitting", block: "channel", count: 12u64, pattern: [" F ", "SSS"], key: craft_key([("F", "techarium:pipe_fitting"), ("S", "cobblestone")]), suffix: "_from_pipe_fitting" },
+        CraftLate { material: "techarium:fiber_panel", block: "crate", count: 2u64, pattern: ["PPP", "P P", "PPP"], key: craft_key([("P", "techarium:fiber_panel")]), suffix: "_from_fiber_panel" },
+        CraftLate { material: "techarium:fungal_panel", block: "soil_bed", count: 8u64, pattern: ["DDD", "PPP"], key: craft_key([("D", "dirt"), ("P", "techarium:fungal_panel")]), suffix: "_from_fungal_panel" },
+        CraftLate { material: "techarium:oilcloth", block: "water_bed", count: 8u64, pattern: ["PWP", "CCC"], key: craft_key([("P", "techarium:oilcloth"), ("W", "water_bucket"), ("C", "clay_ball")]), suffix: "_from_oilcloth" },
+        CraftLate { material: "techarium:waxed_cloth", block: "hedge", count: 12u64, pattern: ["LLL", " C "], key: craft_key([("L", "#minecraft:leaves"), ("C", "techarium:waxed_cloth")]), suffix: "_from_waxed_cloth" }
+    ]
+}
+
+pub fn craft_workshop() -> std.OrderedMap<str, CraftRec> {
+    let out: std.OrderedMap<str, CraftRec> = std.OrderedMap.new<str, CraftRec>()
+    out.insert("survey_stake", craft_shaped(4u64, ["FS", " S", " S"], craft_key([("F", "poppy"), ("S", "stick")])))
+    out.insert("gate", craft_shaped(1u64, [" S ", "PSP", "PSP"], craft_key([("P", "#minecraft:planks"), ("S", "stick")])))
+    out.insert("hedge", craft_shaped(8u64, ["LLL", "SSS"], craft_key([("L", "#minecraft:leaves"), ("S", "stick")])))
+    out.insert("trellis", craft_shaped(4u64, [" S ", "PLP", " L "], craft_key([("S", "string"), ("P", "stick"), ("L", "#minecraft:logs")])))
+    out.insert("trellis_beam", craft_shaped(6u64, ["S S", "PPP"], craft_key([("S", "string"), ("P", "stick")])))
+    out.insert("channel", craft_shaped(8u64, ["C C", "SSS"], craft_key([("C", "copper_ingot"), ("S", "cobblestone")])))
+    out.insert("sprinkler", craft_shaped(2u64, ["SCS", " C ", " I "], craft_key([("S", "iron_nugget"), ("C", "copper_ingot"), ("I", "iron_ingot")])))
+    out.insert("greenhouse_glass", craft_shaped(8u64, ["GGG", "GCG", "GGG"], craft_key([("G", "glass"), ("C", "copper_ingot")])))
+    out.insert("dock", craft_shaped(1u64, ["C C", "IRI", "SSS"], craft_key([("C", "copper_ingot"), ("I", "iron_ingot"), ("R", "redstone"), ("S", "stone")])))
+    out.insert("crate", craft_shaped(1u64, ["SPS", "P P", "SPS"], craft_key([("S", "stick"), ("P", "#minecraft:planks")])))
+    out.insert("counter", craft_shaped(1u64, ["SSS", "PCP", "PPP"], craft_key([("S", "stone_slab"), ("P", "#minecraft:planks"), ("C", "chest")])))
+    out.insert("board", craft_shaped(1u64, ["SP", "P "], craft_key([("S", "stick"), ("P", "#minecraft:planks")])))
+    out.insert("oven", craft_shaped(1u64, ["BBB", "BFB", "BIB"], craft_key([("B", "brick"), ("F", "furnace"), ("I", "iron_ingot")])))
+    out.insert("mill", craft_shaped(1u64, [" S ", "CGC", "PPP"], craft_key([("S", "stick"), ("C", "cobblestone"), ("G", "stone"), ("P", "#minecraft:planks")])))
+    out.insert("press", craft_shaped(1u64, ["IPI", "SCS", "SSS"], craft_key([("I", "iron_ingot"), ("P", "piston"), ("S", "#minecraft:planks"), ("C", "copper_ingot")])))
+    out.insert("mixer", craft_shaped(1u64, ["ICI", " S ", "PBP"], craft_key([("I", "iron_ingot"), ("C", "copper_ingot"), ("S", "stick"), ("P", "#minecraft:planks"), ("B", "bowl")])))
+    out.insert("fermenter", craft_shaped(1u64, [" G ", "CBC", " P "], craft_key([("G", "glass_bottle"), ("B", "barrel"), ("C", "copper_ingot"), ("P", "#minecraft:planks")])))
+    out.insert("fryer", craft_shaped(1u64, ["I I", "ICI", "FFF"], craft_key([("I", "iron_ingot"), ("C", "cauldron"), ("F", "charcoal")])))
+    out.insert("wok", craft_shaped(1u64, ["I I", "ISI", "CFC"], craft_key([("I", "iron_ingot"), ("S", "stone_slab"), ("C", "cobblestone"), ("F", "furnace")])))
+    out.insert("steamer", craft_shaped(1u64, ["BBB", "B B", "PCP"], craft_key([("B", "bamboo"), ("P", "#minecraft:planks"), ("C", "copper_ingot")])))
+    out.insert("vat", craft_shaped(1u64, ["C C", "CBC", "PPP"], craft_key([("C", "copper_ingot"), ("B", "bucket"), ("P", "#minecraft:planks")])))
+    out.insert("loom", craft_shaped(1u64, ["SWS", "SLS", "PPP"], craft_key([("S", "stick"), ("W", "string"), ("L", "loom"), ("P", "#minecraft:planks")])))
+    out.insert("dryer", craft_shaped(1u64, ["SSS", "T T", "SSS"], craft_key([("S", "stick"), ("T", "string")])))
+    out.insert("brewer", craft_shaped(1u64, ["GCG", " C ", "SFS"], craft_key([("G", "glass"), ("C", "copper_ingot"), ("S", "stone"), ("F", "furnace")])))
+    out.insert("trough", craft_shaped(1u64, ["P P", "PPP", "S S"], craft_key([("P", "#minecraft:planks"), ("S", "stick")])))
+    out.insert("apiary", craft_shaped(1u64, ["PPP", "HFH", "SSS"], craft_key([("P", "#minecraft:planks"), ("H", "honeycomb"), ("F", "dandelion"), ("S", "stick")])))
+    out.insert("fishery", craft_shaped(1u64, ["SRS", "TBT", "PPP"], craft_key([("S", "stick"), ("R", "fishing_rod"), ("T", "string"), ("B", "barrel"), ("P", "#minecraft:planks")])))
+    out.insert("nursery", craft_shaped(1u64, ["GGG", "PFP", "PPP"], craft_key([("G", "glass"), ("P", "#minecraft:planks"), ("F", "flower_pot")])))
+    out.insert("seed_market", craft_shaped(1u64, ["WWW", "PCP", "PSP"], craft_key([("W", "#minecraft:wool"), ("P", "#minecraft:planks"), ("C", "chest"), ("S", "wheat_seeds")])))
+    out.insert("soil_bed", craft_shaped(6u64, ["DDD", "PPP"], craft_key([("D", "dirt"), ("P", "#minecraft:planks")])))
+    out.insert("water_bed", craft_shaped(4u64, ["PWP", "CCC"], craft_key([("P", "#minecraft:planks"), ("W", "water_bucket"), ("C", "clay_ball")])))
+    out.insert("grow_light", craft_shaped(4u64, ["CCC", "GTG"], craft_key([("C", "copper_ingot"), ("G", "glass"), ("T", "lantern")])))
+    out.insert("climate_controller", craft_shaped(1u64, ["IGI", "CRC", "ISI"], craft_key([("I", "iron_ingot"), ("G", "glass"), ("C", "copper_ingot"), ("R", "redstone"), ("S", "stone")])))
+    out.insert("farmer", craft_shaped(1u64, ["WHW", "CRC", "IXI"], craft_key([("W", "wheat"), ("H", "hay_block"), ("C", "copper_ingot"), ("R", "redstone"), ("I", "iron_ingot"), ("X", "chest")])))
+    out.insert("surveyor", craft_shaped(1u64, [" G ", "SPS", " S "], craft_key([("G", "glass"), ("P", "paper"), ("S", "stick")])))
+    out.insert("pruning_shears", craft_loose(1u64, [craft_qualify("shears"), craft_qualify("copper_ingot"), craft_qualify("stick")]))
+    out.insert("row_marker", craft_loose(1u64, [craft_qualify("stick"), craft_qualify("stick"), craft_qualify("poppy")]))
+    out.insert("wrench", craft_shaped(1u64, ["I I", " C ", " C "], craft_key([("I", "iron_ingot"), ("C", "copper_ingot")])))
+    out.insert("field_guide", craft_loose(1u64, [craft_qualify("book"), craft_qualify("wheat_seeds")]))
+    out.insert("pollen_brush", craft_shaped(1u64, ["FD", " S"], craft_key([("F", "feather"), ("D", "dandelion"), ("S", "stick")])))
+    out.insert("milk_bottle", craft_loose(1u64, [craft_qualify("milk_bucket"), craft_qualify("glass_bottle")]))
+    out.insert("wool_bundle", craft_loose(1u64, [craft_qualify("#minecraft:wool"), craft_qualify("#minecraft:wool"), craft_qualify("string")]))
+    out.insert("honey_jar", craft_loose(1u64, [craft_qualify("honey_bottle"), craft_qualify("glass_bottle")]))
+    out
+}

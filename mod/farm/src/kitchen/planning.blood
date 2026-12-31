@@ -1,0 +1,206 @@
+namespace farm
+
+/// A reachable cupboard, refrigerator, sink or other linked physical store.
+/// "pantry" always refers to the main inventory supplied by the host.
+@derive(Eq, std.Json)
+@std.Json(deny_unknown_fields: true)
+pub struct KitchenStore {
+    pub id: str
+    pub stock: Stock = Stock {}
+}
+
+@derive(Eq, std.Json)
+@std.Json(deny_unknown_fields: true)
+pub struct Withdrawal {
+    pub source: str
+    pub item: str
+    pub count: u32
+}
+
+/// An exact preview. Callers cannot commit an old preview as a new transaction.
+@derive(Eq, std.Json)
+@std.Json(deny_unknown_fields: true)
+pub struct BatchPlan {
+    pub withdrawals: Vec<Withdrawal>
+    pub products: Vec<Product>
+}
+
+priv fn check_stores(stores: [KitchenStore]) -> Result<(), str> {
+    if stores.len() > 32 { return .Err("At most 32 linked stores per kitchen") }
+    let ids = Set.new<str>()
+    let _ = ids.insert("pantry")
+    for store in stores {
+        if store.id.trim().is_empty() || store.id.len() > 128 || !ids.insert(store.id.clone()) {
+            return .Err("Invalid or duplicate storage ID ${store.id}")
+        }
+    }
+    .Ok(())
+}
+
+// The matching graph is bounded by the number of input rows and choices,
+// independent of stack sizes. One item has one supply across all input rows.
+priv struct Supply {
+    item: str
+    initial: u32
+    free: u32
+}
+
+priv struct Demand {
+    options: Vec<u64> = []
+    used: Vec<u32> = []
+}
+
+priv fn offer(mut supply: Vec<Supply>, pantry: Stock, stores: [KitchenStore], item: str) -> u64 {
+    for i in 0..supply.len() { if supply[i].item == item { return i } }
+    let total = stock_available(pantry, item).to_u64()
+    for store in stores { total += stock_available(store.stock, item).to_u64() }
+    let free = std.num.min(total, std.u32.MAX_U64).to_u32()
+    let index = supply.len()
+    supply.push(Supply { item: item.clone(), initial: free, free })
+    index
+}
+
+@derive(Copy)
+priv struct Swap {
+    previous: u64 = 0
+    item: u64 = 0
+    limit: u32 = 0
+}
+
+// Breadth-first augmentation. If an earlier row took the only acceptable
+// apple, find a pear it can use, possibly through another row. A positive
+// limit marks a visited row and bounds the quantity moved along the path.
+priv fn allocate(mut supply: Vec<Supply>, mut rows: Vec<Demand>, start: u64, want: u32) -> u32 {
+    let path = Vec.filled<Swap>(start + 1, Swap {})
+    path[start].limit = want
+    let queue: Vec<u64> = [start]
+    let cursor = 0u64
+    while cursor < queue.len() {
+        let row = queue[cursor]
+        cursor += 1
+        for choice in 0..rows[row].options.len() {
+            let item = rows[row].options[choice]
+            let amount = std.num.min(path[row].limit, supply[item].free)
+            if amount > 0 {
+                supply[item].free -= amount
+                rows[row].used[item] += amount
+                let at = row
+                while at != start {
+                    let step = path[at]
+                    rows[at].used[step.item] -= amount
+                    rows[step.previous].used[step.item] += amount
+                    at = step.previous
+                }
+                return amount
+            }
+            for holder in 0..start {
+                if path[holder].limit != 0 || rows[holder].used[item] == 0 { continue }
+                let limit = std.num.min(path[row].limit, rows[holder].used[item])
+                path[holder] = Swap { previous: row, item, limit }
+                queue.push(holder)
+            }
+        }
+    }
+    0
+}
+
+priv fn select_inputs(pantry: Stock, stores: [KitchenStore], r: Recipe, batches: u32) -> Result<Vec<Supply>, str> {
+    let supply = Vec.new<Supply>()
+    let rows = Vec.new<Demand>()
+    let room = std.u32.MAX_U64
+    for row in r.inputs {
+        let qty = row.count.to_u64() * batches.to_u64()
+        if qty > room { return .Err("Batch input exceeds the quantity limit") }
+        room -= qty
+        let demand = Demand {}
+        demand.options.push(offer(mut supply, pantry, stores, row.item))
+        for other in row.substitutes {
+            demand.options.push(offer(mut supply, pantry, stores, other))
+        }
+        rows.push(move demand)
+    }
+    let missing = Vec.new<str>()
+    for i in 0..rows.len() {
+        rows[i].used = Vec.filled<u32>(supply.len(), 0)
+        let remaining = r.inputs[i].count * batches
+        while remaining > 0 {
+            let moved = allocate(mut supply, mut rows, i, remaining)
+            if moved == 0 {
+                let row: view Ingredient = r.inputs[i]
+                let more = if row.substitutes.is_empty() { "" } else { " or ${std.text.join(row.substitutes, ", ")}" }
+                missing.push("$remaining x ${row.item}$more")
+                break
+            }
+            remaining -= moved
+        }
+    }
+    if !missing.is_empty() {
+        return .Err("Missing ${std.text.join(missing, " and ")} in unlocked, unreserved stock")
+    }
+    .Ok(move supply)
+}
+
+priv fn draw_from(mut entries: Vec<Withdrawal>, source: str, stock: Stock, item: str, wanted: u32) -> u32 {
+    let count = std.num.min(wanted, stock_available(stock, item))
+    if count > 0 { entries.push(Withdrawal { source: source.clone(), item: item.clone(), count }) }
+    wanted - count
+}
+
+// Aggregate on the same capacity-checked path as a delivery. Multiplication
+// is widened before conversion, even for a request of 2^32-1 servings.
+priv fn batch_yield(mut goods: Stock, item: str, count: u32, batches: u32) -> Result<(), str> {
+    let qty = count.to_u64() * batches.to_u64()
+    if qty > std.u32.MAX_U64 || !stock_add(mut goods, item, qty.to_u32()) {
+        return .Err("Batch output exceeds the quantity limit for $item")
+    }
+    .Ok(())
+}
+
+priv fn batch_products(r: Recipe, batches: u32) -> Result<Vec<Product>, str> {
+    let goods = Stock { capacity: std.u32.MAX }
+    batch_yield(mut goods, r.output, r.count, batches)?
+    for p in r.byproducts { batch_yield(mut goods, p.item, p.count, batches)? }
+    let refill = r.count
+    for input in r.inputs {
+        if input.returns.is_empty() { continue }
+        let count = input.count
+        if input.returns == r.container {
+            let reused = std.num.min(refill, count)
+            refill -= reused
+            count -= reused
+        }
+        if count > 0 { batch_yield(mut goods, input.returns, count, batches)? }
+    }
+    .Ok([Product { item: row.item.clone(), count: row.count } for row in goods.items])
+}
+
+priv fn plan_formula(pantry: Stock, stores: [KitchenStore], r: Recipe, batches: u32) -> Result<BatchPlan, str> {
+    if batches == 0 { return .Err("Choose at least one batch") }
+    check_stores(stores)?
+    check_formula(r)?
+    if pantry.locked {
+        let reachable = false
+        for store in stores { if !store.stock.locked { reachable = true } }
+        if !reachable { return .Err("Unlock a pantry or linked store to supply ${r.name}") }
+    }
+    let supply = select_inputs(pantry, stores, r, batches)?
+    let entries = Vec.new<Withdrawal>()
+    for part in supply {
+        if part.initial == part.free { continue }
+        let remaining = draw_from(mut entries, "pantry", pantry, part.item, part.initial - part.free)
+        for store in stores {
+            if remaining == 0 { break }
+            remaining = draw_from(mut entries, store.id, store.stock, part.item, remaining)
+        }
+        if remaining > 0 { return .Err("Could not source ${part.item}") }
+    }
+    .Ok(BatchPlan { withdrawals: move entries, products: batch_products(r, batches)? })
+}
+
+/// Read available choices, sources and every output without making a reservation.
+pub fn plan_batch(pantry: Stock, stores: [KitchenStore], book: RecipeBook, station: str, recipe: str, batches: u32) -> Result<BatchPlan, str> {
+    let .Some(i) = recipe_index(book, recipe) else { return .Err("Missing recipe $recipe") }
+    let r: view Recipe = book.recipes[i]
+    if r.station != station { return .Err("${r.name} requires the ${r.station}") }
+    plan_formula(pantry, stores, r, batches)
+}

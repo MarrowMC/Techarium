@@ -1,0 +1,63 @@
+namespace techarium
+
+/// Validate a complete segment before adding any preferred lane cells.
+fn teach_lane(mut g: farm.Garden, land: farm.Layout, args: [str]) -> Result<str, str> {
+    if args.len() == 2 && args[1] == "clear" {
+        g.taught.clear()
+        return .Ok("Cleared all preferred lanes.")
+    }
+    if args.len() != 3 && args.len() != 5 { return .Err("Use /techarium teach <x> <z> [x2 z2] or teach clear.") }
+    let a = command_tile(args[1], args[2])?
+    let b = if args.len() == 5 { command_tile(args[3], args[4])? } else { a }
+    let run = match land.row(a, b) {
+        .Err(issue) => return .Err(issue.hint()),
+        .Ok(cells) => move cells,
+    }
+    let prior = a
+    for p in run {
+        let c = land.at(p)
+        if !(c.kind is .Lane || c.kind is .Door) || c.flooded || c.headroom < 2 || c.occupied
+            || (p != a && !land.can_move(prior, p)) {
+            return .Err("Clear the lane at (${p.x}, ${p.z}).")
+        }
+        prior = p
+    }
+    let marked = Set.new<farm.Tile>()
+    for p in g.taught { marked.insert(p) }
+    let old = g.taught.len()
+    for p in run { if marked.insert(p) { g.taught.push(p) } }
+    .Ok("Added ${g.taught.len() - old} preferred lane blocks. Equal-length routes favour them.")
+}
+
+fn flip_row(mut g: farm.Garden, args: [str]) -> Result<str, str> {
+    if args.len() != 2 { return .Err("Use /techarium row <id>.") }
+    let id = command_number(args[1], "row ID")?
+    for i in 0..g.rows.len() {
+        if g.rows[i].id != id { continue }
+        g.rows[i].hand_only = !g.rows[i].hand_only
+        if g.rows[i].hand_only { return .Ok("Row $id is now hand only.") }
+        return .Ok("Farmers can tend row $id again.")
+    }
+    .Err("No row with ID $id.")
+}
+
+fn worker_crate(field: farm.Field, number: str, reach: farm.Reach) -> Result<farm.Tile, str> {
+    let index = command_index(number, "crate", field.crates.len())?
+    let p = field.crates[index]
+    if !(field.land.at(p).kind is .Crate) || reach.approach(p) is .None {
+        return .Err("Clear a route from the dock to crate $number at (${p.x}, ${p.z}).")
+    }
+    .Ok(p)
+}
+
+fn list_crates(field: farm.Field, page: str) -> Result<str, str> {
+    let (first, end, display) = command_page(page, field.crates.len())?
+    if field.crates.is_empty() { return .Ok("Place a receiving crate inside the plot.") }
+    let lines = Vec.new<str>()
+    for i in first..end {
+        let p = field.crates[i]
+        lines.push("${i + 1} (${p.x}, ${p.z})")
+    }
+    let text = std.text.join(lines, ", ")
+    .Ok("Crates $display · $text")
+}

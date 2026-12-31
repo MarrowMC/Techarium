@@ -1,0 +1,181 @@
+namespace kit
+
+// File-backed partial ZIP reader via std.sys.Fs.read_at.
+// Scans only the tail + Central Directory (~300 KB) and reads only requested
+// entries instead of loading multi-megabyte archives such as the 41 MB vanilla
+// Minecraft client JAR into memory.
+
+priv struct FileCd {
+    fsize: u64
+    count: u64
+    cd_bytes: std.bytes.Bytes
+}
+
+priv fn read_exact_at(fd: std.os.Fd, at: u64, want: u64) -> std.bytes.Bytes needs { std.sys.Fs } fails { ToolError } {
+    let buf: std.bytes.Bytes = std.bytes.Bytes.with_capacity(want)
+    let got: u64 = 0u64
+    while got < want {
+        let n: u64 = try {
+            std.sys.Fs.read_at(fd, at + got, want - got, mut buf)?
+        } catch {
+            e => fail io_err("read_at", e)
+        }
+        if n == 0u64 {
+            fail tool_err("ZIP truncated")
+        }
+        got += n
+    }
+    buf
+}
+
+priv fn read_file_cd(fd: std.os.Fd) -> FileCd needs { std.sys.Fs } fails { ToolError } {
+    let fsize: u64 = try {
+        std.sys.Fs.size(fd)?
+    } catch {
+        e => fail io_err("size", e)
+    }
+    if fsize < EOCD_MIN_LEN {
+        fail tool_err("ZIP truncated")
+    }
+    let max_back: u64 = EOCD_MAX_COMMENT + EOCD_MIN_LEN
+    let tail_len: u64 = if fsize > max_back { max_back } else { fsize }
+    let tail_off: u64 = fsize - tail_len
+    let tail: std.bytes.Bytes = read_exact_at(fd, tail_off, tail_len)?
+    let tv: [u8] = tail.view_of()
+    let eocd: u64 = find_eocd(tv)?
+    let disk_num: u16 = std.bytes.load_u16_le(tv, eocd + 4u64)
+    let cd_disk: u16 = std.bytes.load_u16_le(tv, eocd + 6u64)
+    let disk_entries: u16 = std.bytes.load_u16_le(tv, eocd + 8u64)
+    let total_entries: u16 = std.bytes.load_u16_le(tv, eocd + 10u64)
+    let cd_size32: u32 = std.bytes.load_u32_le(tv, eocd + 12u64)
+    let cd_off32: u32 = std.bytes.load_u32_le(tv, eocd + 16u64)
+    if disk_num == ZIP64_SENTINEL_U16 || cd_disk == ZIP64_SENTINEL_U16 || disk_entries == ZIP64_SENTINEL_U16 || total_entries == ZIP64_SENTINEL_U16 || cd_size32 == ZIP64_SENTINEL_U32 || cd_off32 == ZIP64_SENTINEL_U32 {
+        fail tool_err("ZIP64 archives are not supported")
+    }
+    if disk_num != 0u16 || cd_disk != 0u16 || disk_entries != total_entries {
+        fail tool_err("multi-disk ZIP archives are not supported")
+    }
+    let cd_size: u64 = cd_size32.to_u64()
+    let cd_off: u64 = cd_off32.to_u64()
+    let eocd_abs: u64 = tail_off + eocd
+    if cd_off > eocd_abs || cd_size > eocd_abs - cd_off {
+        fail tool_err("ZIP Central Directory out of bounds")
+    }
+    let cd_bytes: std.bytes.Bytes = read_exact_at(fd, cd_off, cd_size)?
+    FileCd { fsize: fsize, count: total_entries.to_u64(), cd_bytes: move cd_bytes }
+}
+
+pub fn list_zip_names_file(path: str) -> Vec<str> needs { std.sys.Fs } fails { ToolError } {
+    let fd: std.os.Fd = try {
+        std.sys.Fs.open(path, std.sys.OpenHow.Read)?
+    } catch {
+        e => fail io_err("open", e)
+    }
+    defer std.sys.Fs.close_quiet(move fd)
+    let meta: FileCd = read_file_cd(fd)?
+    let cd: [u8] = meta.cd_bytes.view_of()
+    let cd_size: u64 = cd.len()
+    let out: Vec<str> = Vec.with_capacity<str>(meta.count)
+    let cur: u64 = 0u64
+    let seen: u64 = 0u64
+    while seen < meta.count {
+        if cd_size - cur < CD_HDR_LEN {
+            fail tool_err("ZIP truncated Central Directory")
+        }
+        if std.bytes.load_u32_le(cd, cur) != SIG_CD {
+            fail tool_err("ZIP bad Central Directory signature")
+        }
+        let name_len: u64 = std.bytes.load_u16_le(cd, cur + 28u64).to_u64()
+        let extra_len: u64 = std.bytes.load_u16_le(cd, cur + 30u64).to_u64()
+        let cmt_len: u64 = std.bytes.load_u16_le(cd, cur + 32u64).to_u64()
+        let rec_len: u64 = CD_HDR_LEN + name_len + extra_len + cmt_len
+        if rec_len > cd_size - cur {
+            fail tool_err("ZIP Central Directory record truncated")
+        }
+        let name_off: u64 = cur + CD_HDR_LEN
+        out.push(std.text.from_utf8_lossy(cd[name_off..name_off + name_len]))
+        cur += rec_len
+        seen += 1u64
+    }
+    out
+}
+
+// Read and verify only the requested named entries from a ZIP file on disk.
+// Missing entries are omitted from the returned map so callers can decide
+// which names are required vs optional.
+pub fn read_zip_entries_file(path: str, names: Vec<str>) -> Map<str, Vec<u8>> needs { std.sys.Fs } fails { ToolError } {
+    let want: Set<str> = Set.new<str>()
+    for n in names {
+        want.insert(n.clone())
+    }
+    let out: Map<str, Vec<u8>> = Map.new<str, Vec<u8>>()
+    if want.len() == 0u64 {
+        return out
+    }
+    let fd: std.os.Fd = try {
+        std.sys.Fs.open(path, std.sys.OpenHow.Read)?
+    } catch {
+        e => fail io_err("open", e)
+    }
+    defer std.sys.Fs.close_quiet(move fd)
+    let meta: FileCd = read_file_cd(fd)?
+    let cd: [u8] = meta.cd_bytes.view_of()
+    let cd_size: u64 = cd.len()
+    let cur: u64 = 0u64
+    let seen: u64 = 0u64
+    while seen < meta.count {
+        if cd_size - cur < CD_HDR_LEN {
+            fail tool_err("ZIP truncated Central Directory")
+        }
+        if std.bytes.load_u32_le(cd, cur) != SIG_CD {
+            fail tool_err("ZIP bad Central Directory signature")
+        }
+        let name_len: u64 = std.bytes.load_u16_le(cd, cur + 28u64).to_u64()
+        let extra_len: u64 = std.bytes.load_u16_le(cd, cur + 30u64).to_u64()
+        let cmt_len: u64 = std.bytes.load_u16_le(cd, cur + 32u64).to_u64()
+        let rec_len: u64 = CD_HDR_LEN + name_len + extra_len + cmt_len
+        if rec_len > cd_size - cur {
+            fail tool_err("ZIP Central Directory record truncated")
+        }
+        let name_off: u64 = cur + CD_HDR_LEN
+        let ename: str = std.text.from_utf8_lossy(cd[name_off..name_off + name_len])
+        if want.contains(ename.clone()) {
+            let flags: u16 = std.bytes.load_u16_le(cd, cur + 8u64)
+            let method: u16 = std.bytes.load_u16_le(cd, cur + 10u64)
+            let crc: u32 = std.bytes.load_u32_le(cd, cur + 16u64)
+            let comp: u64 = std.bytes.load_u32_le(cd, cur + 20u64).to_u64()
+            let uncomp: u64 = std.bytes.load_u32_le(cd, cur + 24u64).to_u64()
+            let loff: u64 = std.bytes.load_u32_le(cd, cur + 42u64).to_u64()
+            if (flags & FLAG_ENCRYPTED) != 0u16 {
+                fail tool_err("encrypted ZIP entries are unsupported")
+            }
+            if loff > meta.fsize || meta.fsize - loff < LOCAL_HDR_LEN {
+                fail tool_err("ZIP local header out of bounds")
+            }
+            let lhdr: std.bytes.Bytes = read_exact_at(fd, loff, LOCAL_HDR_LEN)?
+            let lv: [u8] = lhdr.view_of()
+            if std.bytes.load_u32_le(lv, 0u64) != SIG_LOCAL {
+                fail tool_err("ZIP bad local header signature")
+            }
+            let l_name_len: u64 = std.bytes.load_u16_le(lv, 26u64).to_u64()
+            let l_extra_len: u64 = std.bytes.load_u16_le(lv, 28u64).to_u64()
+            let hdr_var: u64 = l_name_len + l_extra_len
+            if hdr_var > meta.fsize - loff - LOCAL_HDR_LEN {
+                fail tool_err("ZIP local header truncated")
+            }
+            let data_off: u64 = loff + LOCAL_HDR_LEN + hdr_var
+            if comp > meta.fsize - data_off {
+                fail tool_err("ZIP entry data truncated")
+            }
+            let payload: std.bytes.Bytes = read_exact_at(fd, data_off, comp)?
+            let decoded: Vec<u8> = zip_decode_payload(payload.view_of(), method, comp, uncomp, crc)?
+            out.insert(move ename, move decoded)
+            if out.len() == want.len() {
+                break
+            }
+        }
+        cur += rec_len
+        seen += 1u64
+    }
+    out
+}

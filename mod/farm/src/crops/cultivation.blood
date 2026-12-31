@@ -1,0 +1,289 @@
+namespace farm
+
+/// A snapshot of a single bed. The caller splits elapsed time when its state changes.
+/// Optional readings distinguish a legitimate zero from a missing provider.
+@derive(Eq, std.Json)
+pub struct Bed {
+    pub watered: bool = false
+    pub sheltered: bool = false
+    pub composted: bool = false
+    pub pollinated: bool = false
+    pub supported: bool = false
+    pub flooded: bool = false
+    pub shaded: bool = false
+    pub ventilated: bool = false
+    pub soil: str = ""
+    pub humidity: Option<u32> = .None
+    pub nutrients: Option<u32> = .None
+    pub light: Option<u32> = .None
+    pub temperature: Option<i32> = .None
+    pub season: Option<str> = .None
+    pub weather: Option<str> = .None
+    pub strain: Strain = Strain {}
+    pub fertility: u8 = 100
+    pub weeds: u8 = 0
+    pub stress: u8 = 0
+    pub mulched: bool = false
+    pub botanical_pollination: bool = false
+    pub overripe_rot_ticks: u32 = 0
+}
+
+/// One collection point. Fruit on the same tree shares a footprint but each
+/// site has its own clock, care history, readiness and harvest revision.
+@derive(Eq, std.Json)
+@std.Json(deny_unknown_fields: true)
+pub struct Plant {
+    pub crop_id: str
+    pub revision: u64 = 0
+    pub progress: u32 = 0
+    pub ripe: bool = false
+    pub spent: bool = false
+    pub ripe_ticks: u32 = 0
+    priv fraction: u32 = 0
+    priv care: u64 = 0
+}
+
+@derive(Eq, std.Json)
+pub struct Harvest {
+    pub produce: str
+    pub count: u32
+    pub seeds: u32
+    pub quality: u32
+}
+
+pub fn sow(crop: Crop) -> Plant { Plant { crop_id: crop.id.clone() } }
+
+/// Reject impossible save records without requiring an installed definition.
+/// Orphaned sites must be recoverable if their publisher returns.
+fn validate_plant(plant: Plant) -> Result<(), str> {
+    if !crop_key(plant.crop_id) { return .Err("Invalid saved crop id") }
+    let progress = plant.progress.to_u64() * 4 + plant.fraction.to_u64()
+    if plant.fraction >= 4 || plant.care > progress * 4 { return .Err("Invalid saved growth or care") }
+    if plant.ripe && (plant.progress == 0 || plant.fraction != 0) { return .Err("Invalid maturity") }
+    if !plant.ripe && plant.ripe_ticks != 0 { return .Err("Unripe crop has aged") }
+    if plant.spent && (plant.ripe || progress > 0 || plant.revision == 0) { return .Err("Invalid spent bed") }
+    .Ok(())
+}
+
+/// Query the lifecycle phase without combining flags at call sites.
+/// Spent wins over ripe: a valid spent bed is never ripe. This enum is
+/// computed, never stored, so the saved Plant JSON wire format is unchanged.
+@derive(Copy, Eq)
+pub enum PlantPhase { Growing, Ripe, Spent }
+
+pub fn Plant.phase(p: Plant) -> PlantPhase {
+    if p.spent { .Spent } else if p.ripe { .Ripe } else { .Growing }
+}
+
+/// Drop the fruit flush of a living perennial, vine, bush, canopy or orchard
+/// tree while keeping the standing plant. Saturates at u64.MAX: the flush
+/// still drops but the revision cannot advance. Each mutation ends in a state
+/// that satisfies validate_plant by construction; the trailing check fails
+/// closed if a future edit ever breaks that shape.
+pub fn Plant.drop_flush(mut p: Plant) -> Result<(), str> {
+    if p.spent { return .Err("This bed needs replanting") }
+    p.progress = 0u32
+    p.fraction = 0u32
+    p.care = 0u64
+    p.ripe = false
+    p.ripe_ticks = 0u32
+    if p.revision < std.u64.MAX { p.revision += 1 }
+    validate_plant(p)
+}
+
+/// Wither an annual into a valid replantable spent bed. Refuses at u64.MAX so
+/// the caller leaves the stressed plant standing for manual clearing instead
+/// of reusing a harvest revision. The trailing check fails closed if a future
+/// edit ever breaks the valid spent shape.
+pub fn Plant.wither_to_spent(mut p: Plant) -> Result<(), str> {
+    if p.spent { return .Err("This bed needs replanting") }
+    if p.revision == std.u64.MAX { return .Err("Harvest revision limit reached") }
+    p.revision += 1
+    p.spent = true
+    p.ripe = false
+    p.progress = 0u32
+    p.fraction = 0u32
+    p.care = 0u64
+    p.ripe_ticks = 0u32
+    validate_plant(p)
+}
+
+/// Structural needs apply even on a casual farm. All other gates are opt-in.
+/// Use the same message during inspection and when deciding to pause growth.
+pub fn growth_issue(crop: Crop, bed: Bed) -> str {
+    if !crop.enabled { return "This crop is disabled in the active pack" }
+    if (crop.habit == "canopy" || crop.habit == "vine") && !bed.supported { return "Fit a trellis to this bed" }
+    if crop.habit == "wet" && !bed.flooded { return "Fill the shallow basin" }
+    if crop.habit != "wet" && bed.flooded { return "Drain the flooded bed" }
+    if crop.habit == "fungus" && !bed.shaded { return "Shade the substrate" }
+    if !crop.soil.is_empty() && crop.soil != bed.soil { return "Use ${crop.soil} soil" }
+    if crop.needs_water && !bed.watered && !bed.flooded { return "Supply water to this bed" }
+    if crop.needs_shelter && !bed.sheltered { return "Complete the greenhouse around this bed" }
+    if crop.needs_ventilation && !bed.ventilated { return "Ventilate this growing space" }
+    if crop.needs_pollination && !bed.pollinated { return "Provide pollination at this bed" }
+    if crop.min_nutrients is .Some(required) {
+        let .Some(n) = bed.nutrients else { return "Nutrient reading unavailable" }
+        if n > 100 { return "Nutrient reading outside 0 to 100" }
+        if n < required { return "Raise nutrients to at least $required%" }
+    }
+    if crop.min_light is .Some(required) {
+        let .Some(n) = bed.light else { return "Light reading unavailable" }
+        if n > 15 { return "Light reading outside 0 to 15" }
+        if n < required { return "Raise light to at least $required" }
+    }
+    if crop.min_temperature.is_some() || crop.max_temperature.is_some() {
+        let .Some(n) = bed.temperature else { return "Temperature reading unavailable" }
+        if crop.min_temperature is .Some(low) && n < low { return "Warm this bed to at least $low °C" }
+        if crop.max_temperature is .Some(high) && n > high { return "Cool this bed to $high °C or below" }
+    }
+    if crop.min_humidity.is_some() || crop.max_humidity.is_some() {
+        let .Some(n) = bed.humidity else { return "Humidity reading unavailable" }
+        if n > 100 { return "Humidity reading outside 0 to 100" }
+        if crop.min_humidity is .Some(low) && n < low { return "Raise humidity to at least $low%" }
+        if crop.max_humidity is .Some(high) && n > high { return "Lower humidity to $high% or below" }
+    }
+    if !crop.season.is_empty() && !(bed.sheltered && crop.shelter_bypasses_season) {
+        let .Some(season) = bed.season else { return "Season reading unavailable" }
+        if season != crop.season { return "Wait for ${crop.season}" }
+    }
+    if !crop.weather.is_empty() && !(bed.sheltered && crop.shelter_bypasses_weather) {
+        let .Some(weather) = bed.weather else { return "Weather reading unavailable" }
+        if weather != crop.weather { return "Wait for ${crop.weather} weather" }
+    }
+    ""
+}
+
+/// True when insect pollination improves yield and growth speed for this crop.
+/// Explicit insect_pollinated overrides the habit fallback for wind- or
+/// insect-pollinated species while preserving defaults for older packs.
+pub fn pollination_bonus_for(crop: Crop, botanical: bool) -> bool {
+    if crop.needs_pollination { return true }
+    if botanical {
+        if crop.insect_pollinated is .Some(flag) { return flag }
+    }
+    crop.habit == "canopy" || crop.habit == "tree"
+        || crop.habit == "vine" || crop.habit == "bush" || crop.habit == "specialty"
+}
+
+pub fn pollination_bonus(crop: Crop) -> bool {
+    pollination_bonus_for(crop, true)
+}
+
+// Each working improvement provides one extra quarter of a growth tick.
+// Repeating the same improvement never adds another bonus.
+priv fn care_level(crop: Crop, bed: Bed) -> u64 {
+    let level = 0u64
+    if bed.watered || bed.flooded { level += 1 }
+    if bed.sheltered { level += 1 }
+    if bed.composted { level += 1 }
+    if bed.pollinated && pollination_bonus_for(crop, bed.botanical_pollination) { level += 1 }
+    level
+}
+
+priv fn cycle_ticks(plant: Plant, crop: Crop) -> u64 {
+    if plant.revision == 0 { crop.growth_ticks.to_u64() } else { crop.regrow_ticks.to_u64() }
+}
+
+fn crop_stage(plant: Plant, crop: Crop) -> u32 {
+    if plant.crop_id != crop.id || plant.spent { return 0 }
+    if plant.ripe { return 3 }
+    let duration = cycle_ticks(plant, crop)
+    if duration == 0 { return 0 }
+    let quarters = plant.progress.to_u64() * 4 + plant.fraction.to_u64()
+    std.num.min(2u64, quarters * 3 / (duration * 4)).to_u32()
+}
+
+priv fn age_fruit(mut plant: Plant, crop: Crop, bed: Bed, ticks: u64) {
+    let cap = std.num.max(crop.peak_ticks, bed.overripe_rot_ticks)
+    if cap == 0 || plant.ripe_ticks >= cap { return }
+    let remaining = cap - plant.ripe_ticks
+    plant.ripe_ticks += std.num.min(ticks, remaining.to_u64()).to_u32()
+}
+
+/// Advance a constant environment in bounded work. Carry fractional progress so
+/// one long update produces the same fruit as a series of single-tick updates.
+/// Extra time after fruit sets can only age that fruit, never grow a second crop.
+pub fn grow(mut plant: Plant, crop: Crop, bed: Bed, ticks: u64, tier: u32 = 0) {
+    if ticks == 0 || plant.spent || !crop.enabled || plant.crop_id != crop.id { return }
+    if plant.ripe && crop.peak_ticks == 0 && bed.overripe_rot_ticks == 0 { return }
+    if !growth_issue(crop, bed).is_empty() { return }
+    if plant.ripe {
+        age_fruit(mut plant, crop, bed, ticks)
+        return
+    }
+
+    let target = cycle_ticks(plant, crop) * 4
+    if target == 0 { return }
+    if bed.stress >= 4 { return }
+    let done = plant.progress.to_u64() * 4 + plant.fraction.to_u64()
+    let remaining = target - std.num.min(done, target)
+    // Keep rewarding speed on fully tended beds. Accrued care still fits
+    // the saved four-step scale and the cultivar's existing yield ceiling.
+    let steps = care_level(crop, bed) + std.num.min(tier, 2u32).to_u64() + bed.strain.growth_bonus_steps()
+    let rate = 4 + steps
+    let drag = if bed.weeds == 0 && bed.stress == 0 && bed.fertility >= 50u8 {
+        0u64
+    } else {
+        let weed_drag = bed.weeds.to_u64()
+        let stress_drag = bed.stress.to_u64()
+        let low = if bed.fertility >= 50u8 { 0u64 } else { ((50u8 - bed.fertility) / 10u8).to_u64() }
+        weed_drag + stress_drag + low
+    }
+    let rate = if drag == 0 { rate } else { rate - std.num.min(rate - 1u64, drag) }
+    let care = std.num.min(4u64, steps)
+    // Cap before multiplying, even if the host supplies u64.MAX ticks.
+    let used = std.num.min(ticks, (remaining + rate - 1) / rate)
+    let gained = std.num.min(remaining, used * rate)
+    let total = target - (remaining - gained)
+    plant.progress = (total / 4).to_u32()
+    plant.fraction = (total % 4).to_u32()
+    plant.care = std.num.min(plant.care, (target - remaining) * 4) + gained * care
+    if total == target {
+        plant.ripe = true
+        age_fruit(mut plant, crop, bed, ticks - used)
+    }
+}
+
+/// Check capacity with this quote before committing. A successful pick still
+/// needs the original revision, so two workers cannot both take the same fruit.
+pub fn preview_pick(plant: Plant, crop: Crop, revision: u64, strain: Strain = Strain {}, weeds: u8 = 0, stress: u8 = 0, botanical: bool = false) -> Result<Harvest, str> {
+    if !crop.enabled || crop.id != plant.crop_id { return .Err("Crop definition unavailable") }
+    if revision != plant.revision { return .Err("This harvest target has changed") }
+    if plant.spent { return .Err("This bed needs replanting") }
+    if !plant.ripe { return .Err("Leave this crop to ripen") }
+    if revision == std.u64.MAX { return .Err("Harvest revision limit reached") }
+    let duration = cycle_ticks(plant, crop)
+    if duration == 0 { return .Err("This growth cycle is unavailable") }
+    let full = duration * 4 * (if pollination_bonus_for(crop, botanical) { 4u64 } else { 3u64 })
+    let past_peak = crop.peak_ticks > 0 && plant.ripe_ticks >= crop.peak_ticks
+    let care = if past_peak { 0u64 } else { std.num.min(plant.care, full) }
+    let boosted_max = std.num.min(64u32, crop.max_yield + strain.extra_max_yield())
+    let boosted_min = std.num.min(boosted_max, crop.min_yield + strain.extra_min_yield())
+    let spread = (boosted_max - boosted_min).to_u64()
+    let count = boosted_min + ((spread * care + full / 2) / full).to_u32()
+    let count = if weeds >= 2 || stress >= 2 {
+        std.num.max(1u32, (count + boosted_min) / 2u32)
+    } else {
+        count
+    }
+    .Ok(Harvest {
+        produce: crop.produce.clone(),
+        count,
+        seeds: crop.seed_return,
+        quality: 1 + ((3 * care + full / 2) / full).to_u32()
+    })
+}
+
+/// Harvest a single site. A lifted annual leaves a spent record until the
+/// host clears it. Every retained branch restarts on the shorter regrowth clock.
+pub fn pick(mut plant: Plant, crop: Crop, revision: u64, strain: Strain = Strain {}, weeds: u8 = 0, stress: u8 = 0, botanical: bool = false) -> Result<Harvest, str> {
+    let harvest = preview_pick(plant, crop, revision, strain, weeds, stress, botanical)?
+    plant.revision += 1
+    plant.progress = 0
+    plant.fraction = 0
+    plant.care = 0
+    plant.ripe_ticks = 0
+    plant.ripe = false
+    plant.spent = crop.regrow_ticks == 0
+    .Ok(move harvest)
+}

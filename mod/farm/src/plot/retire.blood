@@ -1,0 +1,109 @@
+namespace farm
+
+// A lifted annual leaves only a replanting target. A tree can still own a
+// trunk and crown even if its one fruit is spent. Check the saved frame and
+// fruit offset as well as the current definition in case the pack changed.
+priv fn empty_bed(site: Site, crops: CropCatalog) -> Result<(), str> {
+    let p = site.root
+    if site.orchard {
+        return .Err("Uproot the tree at (${p.x}, ${p.z}) with pruning shears. Picking fruit leaves the tree.")
+    }
+    let .Some(i) = crop_index(crops, site.plant.crop_id) else {
+        return .Err("Restore ${site.plant.crop_id} or use pruning shears to uproot it at (${p.x}, ${p.z}).")
+    }
+    let c: view Crop = crops.crops[i]
+    if c.id != site.plant.crop_id || c.habit == "tree" || c.regrow_ticks != 0 || c.sites != 1
+        || site.fruit.at != p {
+        return .Err("Uproot the planting at (${p.x}, ${p.z}) with pruning shears first.")
+    }
+    if !site.plant.spent || site.model(c) != "minecraft:air" {
+        return .Err("Harvest or uproot ${c.name} at (${p.x}, ${p.z}) first.")
+    }
+    validate_plant(site.plant)
+}
+
+// An empty job filter means every row. Never erase an explicit assignment,
+// even on a paused Farmer. An all-rows job may also hold a particular site.
+priv fn check_unmark(g: Garden, row: Row, crops: CropCatalog) -> Result<(), str> {
+    let keys = Set.new<u64>()
+    for site in g.sites {
+        if site.row == row.id {
+            empty_bed(site, crops)?
+            keys.insert(site.key)
+        } else if site.row == 0 && row.cells.contains(site.root) {
+            return .Err("Uproot the separate planting at (${site.root.x}, ${site.root.z}) first.")
+        }
+    }
+    for i in 0..g.fleet.workers.len() {
+        let w: view Worker = g.fleet.workers[i]
+        if w.job.rows.contains(row.id) {
+            return .Err("Reassign or recover worker ${i + 1} before unmarking row ${row.id}.")
+        }
+        if w.order is .Some(order) && (keys.contains(order.key) || (order.action.field() && row.cells.contains(order.at))) {
+            if order.serial != 0 { return .Err("Wait for worker ${i + 1} to finish its pending transfer.") }
+            return .Err("Worker ${i + 1} is tending row ${row.id}. Finish that work or pause the worker first.")
+        }
+        if w.replant is .Some(key) && keys.contains(key) {
+            return .Err("Pause worker ${i + 1} before it replants row ${row.id}.")
+        }
+    }
+    .Ok(())
+}
+
+/// Call on an authorized physical garden with no pending world edits.
+/// Remove only this row and its spent slots. Keep both allocation counters.
+pub fn Garden.unmark(mut g: Garden, id: u64, crops: CropCatalog) -> Result<str, str> {
+    for i in 0..g.rows.len() {
+        if id == 0 || g.rows[i].id != id { continue }
+        check_unmark(g, g.rows[i], crops)?
+        let .Ok(_) = try g.rows.remove(i) else { return .Err("Could not remove row $id.") }
+        g.sites.retain { site => site.row != id }
+        return .Ok("Unmarked row $id. The beds are still in place.")
+    }
+    .Err("No row with ID $id.")
+}
+
+priv fn Plot.can_retire(p: Plot, owner: str, crops: CropCatalog) -> Result<(), str> {
+    if owner.is_empty() || p.owner != owner { return .Err("Only the owner can retire this plot.") }
+    p.custody.validate(p.id, p.owner)?
+    if !p.custody.physical() { return .Err("Only a physical plot can be retired.") }
+    if p.hand.pending() { return .Err("Check the outstanding inventory receipt first.") }
+    if !p.pending.is_empty() { return .Err("Wait for all field edits to finish.") }
+    let g: view Garden = p.garden
+    if g.charges != 0 { return .Err("Use the remaining paid work units (${g.charges}) with a Farmer first.") }
+    if !g.fleet.workers.is_empty() { return .Err("Recover each Farmer with /techarium recover <worker>.") }
+    if g.estate.nursery.is_some() { return .Err("Plant the waiting graft or use /techarium reclaim.") }
+    if !g.kitchen.orders.is_empty() {
+        return .Err("Finish the kitchen orders or use /techarium cancel ${g.kitchen.orders[0].id}.")
+    }
+    for store in g.kitchen.stores {
+        if !store.stock.items.is_empty() { return .Err("Empty the linked kitchen store ${store.id} first.") }
+    }
+    if !g.pantry.items.is_empty() { return .Err("Empty the pantry with /techarium take <item> [count].") }
+    if !g.output.items.is_empty() { return .Err("Empty the kitchen output with /techarium collect <item> [count].") }
+    if !g.recovery.items.is_empty() { return .Err("Collect everything held at the gate before retiring this plot.") }
+    for site in g.sites { empty_bed(site, crops)? }
+    .Ok(())
+}
+
+/// Read-only. The host verifies the live parcel and shows the exact plot ID.
+pub fn Plot.preview_retire(p: Plot, owner: str, crops: CropCatalog) -> Result<str, str> {
+    p.can_retire(owner, crops)?
+    .Ok("Release ${p.name}? This clears the claim, ${p.garden.rows.len()} row marks, spent slots, taught routes and sharing. Blocks stay in place. Confirm here with /techarium retire ${p.id}")
+}
+
+/// Resolve the local index again at confirmation. Ordered removal keeps
+/// neighboring plots aligned with their host caches and never reuses an ID.
+pub fn Ledger.retire(mut db: Ledger, index: u64, owner: str, confirmed_id: str, crops: CropCatalog) -> Result<str, str> {
+    if db.schema != 1 || db.serial < db.plots.len() { return .Err("Unsupported or incomplete Techarium save.") }
+    if index >= db.plots.len() { return .Err("No such plot in this ledger.") }
+    if confirmed_id.is_empty() || db.plots[index].id != confirmed_id {
+        return .Err("The plot ID does not match. Preview this field with /techarium retire.")
+    }
+    db.plots[index].can_retire(owner, crops)?
+    for i in 0..db.plots.len() {
+        if i != index && db.plots[i].id == confirmed_id { return .Err("Ambiguous plot identity.") }
+    }
+    let .Ok(plot) = try db.plots.remove(index) else { return .Err("Could not retire this plot.") }
+    .Ok("Retired ${plot.name} (${plot.id}). All blocks remain in place.")
+}

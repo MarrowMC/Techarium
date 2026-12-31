@@ -1,0 +1,188 @@
+namespace items
+
+// External indexed-mask part stamps and composable multi-layer preset loader.
+// All pixel geometry lives in tools/items/art/parts/*.json and presets.json,
+// keeping zero ASCII sprite grids inside Blood source files.
+
+pub struct PartMask {
+    pub name: str
+    pub w: u32
+    pub h: u32
+    pub ax: i32
+    pub ay: i32
+    pub cells: Vec<u8>
+}
+
+pub struct PresetLayer {
+    pub part: str
+    pub role: str
+    pub role2: str
+    pub clip: str
+    pub dx: i32
+    pub dy: i32
+    pub ao: bool
+}
+
+pub struct PresetDef {
+    pub name: str
+    pub roles: Vec<str>
+    pub layers: Vec<PresetLayer>
+    pub outline: bool
+}
+
+pub struct PartLib {
+    pub parts: Map<str, PartMask>
+    pub presets: Map<str, PresetDef>
+}
+
+// Cell encoding:
+//   0      = transparent
+//   1..5   = primary material stops 0..4 ('1'..'5')
+//   6..10  = secondary material stops 0..4 ('a'..'e')
+//   11     = warm cream specular glint ('*')
+//   12     = deep espresso ink accent ('#')
+//   13     = cavity clip mask pixel ('X')
+priv fn part_decode_glyph(ch: u8, name: str) -> u8 fails { kit.ToolError } {
+    if ch == '.' || ch == ' ' {
+        0u8
+    } else if ch >= '1' && ch <= '5' {
+        ch - '1' + 1u8
+    } else if ch >= 'a' && ch <= 'e' {
+        ch - 'a' + 6u8
+    } else if ch == '*' {
+        11u8
+    } else if ch == '#' {
+        12u8
+    } else if ch == 'X' || ch == 'x' {
+        13u8
+    } else {
+        fail kit.tool_err("part $name: unsupported mask glyph")
+    }
+}
+
+priv fn part_parse_one(name: str, obj: std.json.Value) -> PartMask fails { kit.ToolError } {
+    let rows: Vec<std.json.Value> = kit.json_req_list(obj, "grid", "part $name")?
+    if rows.len() == 0u64 || rows.len() > 16u64 {
+        fail kit.tool_err("part $name: grid height must be 1..16")
+    }
+    let h: u32 = rows.len().to_u32()
+    let w: u32 = 0u32
+    let lines: Vec<str> = Vec.with_capacity<str>(rows.len())
+    let r: u64 = 0u64
+    while r < rows.len() {
+        let s: str = match kit.json_as_str(rows[r].clone()) {
+            .Some(t) => move t,
+            .None => fail kit.tool_err("part $name: grid row must be string")
+        }
+        let b: [u8] = std.bytes.of_str(s)
+        if b.len() == 0u64 || b.len() > 16u64 {
+            fail kit.tool_err("part $name: grid row width must be 1..16")
+        }
+        if r == 0u64 {
+            w = b.len().to_u32()
+        } else if b.len().to_u32() != w {
+            fail kit.tool_err("part $name: ragged grid width")
+        }
+        lines.push(move s)
+        r += 1u64
+    }
+    let default_ax: i32 = ((16u32 - w) / 2u32).to_i32()
+    let default_ay: i32 = ((16u32 - h) / 2u32).to_i32()
+    let ax: i32 = kit.json_opt_i64(obj, "ax", default_ax.to_i64()).to_i32()
+    let ay: i32 = kit.json_opt_i64(obj, "ay", default_ay.to_i64()).to_i32()
+    let cells: Vec<u8> = Vec.with_capacity<u8>(w.to_u64() * h.to_u64())
+    let ry: u64 = 0u64
+    while ry < lines.len() {
+        let line: [u8] = std.bytes.of_str(lines[ry])
+        let cx: u64 = 0u64
+        while cx < line.len() {
+            cells.push(part_decode_glyph(line[cx], name)?)
+            cx += 1u64
+        }
+        ry += 1u64
+    }
+    PartMask { name: name.clone(), w: w, h: h, ax: ax, ay: ay, cells: move cells }
+}
+
+priv fn part_load_file(mut lib: PartLib, path: str) needs { std.sys.Fs } fails { kit.ToolError } {
+    let doc: std.json.Value = kit.parse_json_file(path)?
+    match doc {
+        .Object { keys, values } => {
+            let i: u64 = 0u64
+            while i < std.buf.len(keys) {
+                let name: str = std.buf.get(keys, i).clone()
+                if lib.parts.contains(name.clone()) {
+                    fail kit.tool_err("duplicate part '$name' in $path")
+                }
+                let mask: PartMask = part_parse_one(name, std.buf.get(values, i).clone())?
+                lib.parts.insert(name, mask)
+                i += 1u64
+            }
+        },
+        _ => fail kit.tool_err("part library $path must be a JSON object")
+    }
+}
+
+priv fn preset_parse_one(name: str, obj: std.json.Value) -> PresetDef fails { kit.ToolError } {
+    let roles: Vec<str> = Vec.new<str>()
+    match kit.json_obj_get(obj, "roles") {
+        .Some(v) => match kit.json_as_list(v) {
+            .Some(xs) => {
+                for item in xs {
+                    match kit.json_as_str(item) {
+                        .Some(s) => roles.push(move s),
+                        .None => fail kit.tool_err("preset $name: role must be string")
+                    }
+                }
+            },
+            .None => fail kit.tool_err("preset $name: roles must be array")
+        },
+        .None => {}
+    }
+    let layer_vals: Vec<std.json.Value> = kit.json_req_list(obj, "layers", "preset $name")?
+    let layers: Vec<PresetLayer> = Vec.with_capacity<PresetLayer>(layer_vals.len())
+    for lv in layer_vals {
+        let part: str = kit.json_opt_str(lv, "part")
+        if part.len() == 0u64 {
+            fail kit.tool_err("preset $name: layer missing part")
+        }
+        layers.push(PresetLayer {
+            part: move part,
+            role: kit.json_opt_str(lv, "role"),
+            role2: kit.json_opt_str(lv, "role2"),
+            clip: kit.json_opt_str(lv, "clip"),
+            dx: kit.json_opt_i64(lv, "dx", 0i64).to_i32(),
+            dy: kit.json_opt_i64(lv, "dy", 0i64).to_i32(),
+            ao: kit.json_opt_bool(lv, "ao", false),
+        })
+    }
+    let outline: bool = kit.json_opt_bool(obj, "outline", true)
+    PresetDef { name: name.clone(), roles: move roles, layers: move layers, outline: outline }
+}
+
+pub fn part_load_dir(parts_dir: str, presets_path: str) -> PartLib needs { std.sys.Fs } fails { kit.ToolError } {
+    let lib: PartLib = PartLib {
+        parts: Map.new<str, PartMask>(),
+        presets: Map.new<str, PresetDef>(),
+    }
+    let files: Vec<str> = kit.walk_files_sorted(parts_dir)?
+    for f in files {
+        if std.text.ends_with(f, ".json") {
+            part_load_file(mut lib, f)?
+        }
+    }
+    let pdoc: std.json.Value = kit.parse_json_file(presets_path)?
+    match pdoc {
+        .Object { keys, values } => {
+            let i: u64 = 0u64
+            while i < std.buf.len(keys) {
+                let name: str = std.buf.get(keys, i).clone()
+                let def: PresetDef = preset_parse_one(name, std.buf.get(values, i).clone())?
+                lib.presets.insert(name, def)
+                i += 1u64
+            }
+        },
+        _ => fail kit.tool_err("presets file $presets_path must be a JSON object")
+    }
+    lib
+}

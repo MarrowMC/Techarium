@@ -1,0 +1,66 @@
+namespace ui_art
+
+// Hermetic gate for the canonical 256x256 GUI sprite atlas: exact size,
+// no pure black/white opaque pixels, all slice specs in bounds, and an
+// exact PNG encode/decode round-trip.
+
+test "ui atlas size and palette" {
+    let atlas: kit.Image = build_ui_atlas()
+    assert atlas.width == 256u32 && atlas.height == 256u32
+    assert atlas.pixels.len() == 262144u64
+    assert kit.count_pure_bw_opaque(atlas) == 0u64
+}
+
+test "ui atlas png round-trip" {
+    let atlas: kit.Image = build_ui_atlas()
+    let raw: Vec<u8> = kit.encode_png(atlas)
+    let back: kit.Image = match try kit.decode_png(raw.view_of()) {
+        .Ok { value } => move value,
+        .Err { .. } => {
+            assert false
+            kit.Image.new(1u32, 1u32)
+        }
+    }
+    assert back.width == 256u32 && back.height == 256u32
+    assert back.pixels == atlas.pixels
+}
+
+test "ui colors and slices" {
+    let cols: Map<str, kit.Rgba> = ui_colors()
+    assert cols.len() == 54u64
+    assert ui_color("ink") == kit.hex_rgba("#26231f")
+    assert ui_color("oak_body") == kit.hex_rgba("#936b3c")
+    assert ui_color("paper") == kit.hex_rgba("#f5f0e2")
+    assert ui_color("em_text") == kit.hex_rgba("#255939")
+    assert ui_color("#d4cbb8") == kit.hex_rgba("#d4cbb8")
+    let specs: Map<str, SliceSpec> = slice_specs()
+    assert specs.len() == 14u64
+    for key in specs.keys() {
+        match specs.lookup(key.clone()) {
+            .Some(spec) => {
+                assert spec.x + spec.w <= 256u32
+                assert spec.y + spec.h <= 256u32
+                assert spec.left + spec.right <= spec.w
+                assert spec.top + spec.bottom <= spec.h
+            },
+            .None => assert false
+        }
+    }
+    let .Some(desk) = specs.lookup("oak_desk") else {
+        assert false
+        return
+    }
+    assert desk.x == 0u32 && desk.y == 0u32 && desk.w == 48u32 && desk.h == 48u32
+    assert desk.left == 10u32 && desk.right == 10u32 && desk.top == 10u32 && desk.bottom == 10u32
+    let .Some(tab) = specs.lookup("tab_oak_inactive") else {
+        assert false
+        return
+    }
+    assert tab.x == 32u32 && tab.y == 80u32 && tab.w == 28u32 && tab.h == 19u32
+    assert tab.left == 6u32 && tab.right == 6u32 && tab.top == 6u32 && tab.bottom == 4u32
+    let .Some(toast) = specs.lookup("hud_toast") else {
+        assert false
+        return
+    }
+    assert toast.x == 52u32 && toast.w == 48u32 && toast.h == 32u32
+}

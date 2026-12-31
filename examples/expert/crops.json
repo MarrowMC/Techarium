@@ -1,0 +1,22 @@
+{
+  "overrides": [
+    {
+      "id": "techarium:kiwi",
+      "needs_shelter": true,
+      "needs_water": true,
+      "needs_pollination": true,
+      "min_humidity": 60,
+      "max_humidity": 80,
+      "min_temperature": 18,
+      "max_temperature": 26
+    },
+    {
+      "id": "techarium:copper_fern",
+      "enabled": true,
+      "soil": "techarium:soil_bed",
+      "needs_water": true,
+      "min_nutrients": 70,
+      "simulation": false
+    }
+  ]
+}

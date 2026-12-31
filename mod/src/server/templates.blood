@@ -1,0 +1,205 @@
+namespace techarium
+
+// The work list for one column, from the floor (-1) to the roof (+3).
+// An empty layer has no parts to buy. Clearance is checked separately.
+priv struct PlanColumn {
+    layers: [str; 5] = ["", "", "", "", ""]
+    lane: bool = false
+    fruit: bool = false
+}
+
+priv fn plan_column(kind: str, x: i32, z: i32) -> PlanColumn {
+    let col = PlanColumn {}
+    if kind == "field" {
+        if (x == 0 && z == 0) || (x == 6 && z == 6) { col.layers[1] = "survey_stake" }
+        else if x == 3 && z == 0 { col.layers[1] = "gate" }
+        else if x == 0 || z == 0 || x == 6 || z == 6 { col.layers[1] = "hedge" }
+        else if x == 2 && z >= 2 && z <= 4 { col.layers[0] = "soil_bed" }
+        else if x == 3 { col.lane = true }
+    } else if kind == "arbor" {
+        // On a north-south row the second canopy cluster hangs to the east.
+        col.lane = x == 1
+        col.fruit = x <= 1 && z >= 1 && z <= 3
+        if x != 1 && (z == 0 || z == 4) {
+            for i in 1u64..=3 { col.layers[i] = "trellis" }
+        } else if x == 0 { col.layers[0] = "soil_bed" }
+        col.layers[4] = "trellis_beam"
+    } else {
+        // The gate is an interior door. Its upper opening stays clear below
+        // a glass lintel. The roof covers the aisle as well as both benches.
+        if x == 2 && z == 0 {
+            col.layers[1] = "gate"
+            col.layers[3] = "greenhouse_glass"
+        } else if x == 0 || z == 0 || x == 4 || z == 4 {
+            for i in 1u64..=3 { col.layers[i] = "greenhouse_glass" }
+        } else if x == 2 { col.lane = true }
+        else {
+            col.layers[0] = "soil_bed"
+            if x == 1 && z == 2 { col.layers[3] = "grow_light" }
+        }
+        col.layers[4] = "greenhouse_glass"
+    }
+    move col
+}
+
+priv struct PlanSupply {
+    part: str
+    remaining: u64
+}
+
+priv fn tally_part(mut bill: Vec<PlanSupply>, part: str, present: bool) {
+    let need = if present { 0u64 } else { 1u64 }
+    for i in 0..bill.len() {
+        if bill[i].part == part {
+            bill[i].remaining += need
+            return
+        }
+    }
+    bill.push(PlanSupply { part: part.clone(), remaining: need })
+}
+
+priv fn plan_area(who: Player, args: [str]) -> Result<farm.Bounds, str> {
+    let usage = "Use /techarium plan field|arbor|glass [x z]."
+    if args.len() != 2 && args.len() != 4 { return .Err(usage) }
+    let width = match args[1] {
+        "field" => 7i32, "arbor" => 3i32, "glass" => 5i32, _ => return .Err(usage),
+    }
+    let length = if args[1] == "field" { 7i32 } else { 5i32 }
+    let x = who.at.x.to_i64() - (width / 2).to_i64()
+    let z = who.at.z.to_i64() + 1
+    if args.len() == 4 {
+        let tile = command_tile(args[2], args[3])?
+        x = tile.x.to_i64()
+        z = tile.z.to_i64()
+    }
+    let east = x + width.to_i64() - 1
+    let south = z + length.to_i64() - 1
+    if x < std.i32.MIN.to_i64() || z < std.i32.MIN.to_i64()
+        || east > std.i32.MAX.to_i64() || south > std.i32.MAX.to_i64() {
+        return .Err("Choose a location inside the world.")
+    }
+    .Ok(farm.Bounds { min_x: x.to_i32(), min_z: z.to_i32(), max_x: east.to_i32(), max_z: south.to_i32() })
+}
+
+priv fn plan_access(s: Server, who: Player, area: farm.Bounds, kind: str) -> Result<(), str> needs { marrow.WorldRead } {
+    let near = farm.Tile {
+        x: std.num.max(area.min_x, std.num.min(area.max_x, who.at.x)),
+        z: std.num.max(area.min_z, std.num.min(area.max_z, who.at.z))
+    }
+    if !can_touch(who, near, who.y, true) { return .Err("Stand beside the plan with a clear view of its nearest edge.") }
+    if s.book.rules.max_span < 7 { return .Err("These plans need a plot at least seven blocks long.") }
+    for plot in s.db.plots {
+        if plot.dim != who.dim || plot.custody.stored() || !area.overlaps(plot.area) { continue }
+        if !plot.permits(who.uid) { return .Err("Choose open land or a plot shared with you.") }
+        if !plot.custody.physical() || !plot.pending.is_empty() { return .Err("Wait for the field work to finish.") }
+        if who.y != plot.y { return .Err("Stand at the height of the plot gate.") }
+        if kind == "field" {
+            if area != plot.area { return .Err("Match the existing 7 × 7 boundary or choose open land.") }
+        } else if area.min_x <= plot.area.min_x || area.max_x >= plot.area.max_x
+            || area.min_z <= plot.area.min_z || area.max_z >= plot.area.max_z {
+            return .Err("Keep the whole structure inside one plot, clear of its fence.")
+        }
+    }
+    clear_title(who.pid, who.dim, who.y, area)
+}
+
+priv fn plan_matches(part: str, actual: str) -> bool {
+    if part == "gate" { return gate_block(actual) }
+    if part == "greenhouse_glass" { return glass(actual) }
+    actual == "techarium:$part"
+}
+
+// Count every missing block, but show only the lowest unfinished layer per
+// column. A red obstruction always wins over construction or lane marks.
+priv fn inspect_plan(v: Volume, who: Player, kind: str, mut marks: Vec<Trace>) -> Result<str, str> needs { marrow.WorldRead } {
+    let size = v.area.count()
+    let floor = v.states.view_of()[size * 2..size * 3]
+    let facts = Vec.filled<marrow.BlockFacts>(size, marrow.block_facts_empty())
+    if marrow.WorldRead.block_facts(floor, mut facts.view_of_mut()).to_u64() != size {
+        return .Err("Wait for all the ground blocks to load.")
+    }
+    let bill = Vec.new<PlanSupply>()
+    let lanes = 0u64
+    let aisle = Vec.new<farm.Tile>()
+    let blocked = 0u64
+    let first = ""
+    for i in 0..size {
+        let .Some(p) = v.area.tile(i) else { return .Err("Invalid plan footprint.") }
+        let col = plan_column(kind, p.x - v.area.min_x, p.z - v.area.min_z)
+        let bed = !col.layers[0].is_empty()
+        let ground = v.layer(i, -1)
+        let surface = v.layer(i, 0)
+        if soil(surface) || surface == "minecraft:dirt_path"
+            || (!bed && (facts[i].flags & marrow.BLOCK_STURDY_UP) == 0) {
+            marks.clear()
+            let level = if empty_block(surface) { v.y } else { v.y + 1 }
+            marks.push(line(p, p, level, "issue"))
+            return .Err("Level the ground at (${p.x}, ${p.z}). Plans require a flat site.")
+        }
+        let task: Option<Trace> = .None
+        let issue: Option<i32> = .None
+        if col.lane && soil(ground) { issue = .Some(v.y) }
+        for j in 0u64..5 {
+            let part = col.layers[j]
+            let h = j.to_i32() - 1
+            let y = v.y + h
+            let actual = v.layer(i, h)
+            if !part.is_empty() {
+                if h != 0 && !may_build(who.pid, v.dim, y, p) { return .Err("Choose accessible ground and headroom.") }
+                let installed = plan_matches(part, actual)
+                tally_part(mut bill, part, installed)
+                if installed || part == "grow_light" { continue }
+                if task.is_none() {
+                    let style = if h == -1 { "row" } else if part == "gate" { "ready" } else { "survey" }
+                    task = .Some(line(p, p, std.num.max(y, v.y), style))
+                }
+                // Beds replace the top course of soil. Fixtures need air.
+                if h >= 0 && !empty_block(actual) && issue.is_none() { issue = .Some(y + 1) }
+            } else if h >= 0 && !empty_block(actual) && issue.is_none() {
+                // A later glasshouse can put its door in the original aisle.
+                let doorway = col.lane && ((h == 0 && gate_block(actual)) || actual.ends_with("_door"))
+                let walk = (col.lane || col.layers[1] == "gate") && h < 2 && !doorway
+                let plant = (bed && h < 2) || (col.fruit && h == 2)
+                let existing = actual.starts_with("techarium:crop_") && (!col.fruit || h == 2)
+                if walk || (plant && !existing) { issue = .Some(y + 1) }
+            }
+        }
+        if col.lane {
+            lanes += 1
+            if issue.is_none() { aisle.push(p) }
+        }
+        if issue is .Some(y) {
+            blocked += 1
+            if first.is_empty() { first = " at (${p.x}, ${p.z})" }
+            marks.push(line(p, p, y, "issue"))
+        } else if task is .Some(t) { marks.push(move t) }
+        else if bed { marks.push(line(p, p, v.y, "row")) }
+    }
+    // At most one task per column plus five clear lane points (49 + 5).
+    let clear = aisle.len()
+    if clear > 0 && clear == lanes { marks.push(line(aisle[0], aisle[clear - 1], v.y, "lane")) }
+    else { for p in aisle { marks.push(line(p, p, v.y, "lane")) } }
+    let parts = Vec.new<str>()
+    for item in bill {
+        let label = match item.part {
+            "grow_light" => "optional grow light", "trellis" => "trellis post",
+            "hedge" => "living hedge", "gate" => "farm gate",
+            _ => item.part.replace("_", " "),
+        }
+        parts.push("${item.remaining} × $label")
+    }
+    let list = std.text.join(parts, ", ")
+    let warning = if blocked == 0 { "" } else { " · $blocked blocked$first" }
+    .Ok("$kind NW (${v.area.min_x}, ${v.area.min_z}) · Need $list · Lane $clear/$lanes clear$warning")
+}
+
+fn building_plan(mut s: Server, who: Player, player: u64, args: [str]) -> Result<str, str> needs { marrow.WorldRead } {
+    s.visitors[player].traces.clear()
+    let area = plan_area(who, args)?
+    plan_access(s, who, area, args[1])?
+    let v = observe(area, who.y, who.dim)?
+    let marks = Vec.new<Trace>()
+    let report = inspect_plan(v, who, args[1], mut marks)
+    s.visitors[player].traces = move marks
+    move report
+}

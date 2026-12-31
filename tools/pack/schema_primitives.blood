@@ -1,0 +1,301 @@
+namespace pack
+
+// Shared validation primitives: JSON object helpers, identifier and
+// number checks, and kitchen entry-part validation used by every catalog
+// document check. All documents stay as std.json.Value so key order,
+// number text and unknown-field checks stay exact.
+
+priv const PACK_LIMIT: u64 = 4_194_304u64
+priv const PACK_UINT: u64 = 4_294_967_295u64
+priv const PACK_I32_MIN: i64 = -2_147_483_648i64
+priv const PACK_I32_MAX: i64 = 2_147_483_647i64
+
+priv fn pack_is_obj(v: std.json.Value) -> bool {
+    std.json.Value.is_object(v)
+}
+
+priv fn pack_is_list(v: std.json.Value) -> bool {
+    std.json.Value.is_array(v)
+}
+
+priv fn pack_is_null(v: std.json.Value) -> bool {
+    std.json.Value.is_null(v)
+}
+
+priv fn pack_req(v: std.json.Value, key: str) -> std.json.Value fails { kit.ToolError } {
+    match kit.json_obj_get(v, key) {
+        .Some(field) => move field,
+        .None => fail kit.tool_err("missing $key")
+    }
+}
+
+priv fn pack_obj_set(move v: std.json.Value, key: str, move val: std.json.Value) -> std.json.Value {
+    match move v {
+        .Object { keys, values } => {
+            let i: u64 = 0u64
+            while i < std.buf.len(keys) {
+                if std.buf.get(keys, i) == key {
+                    std.buf.set(mut values, i, val.clone())
+                    break
+                }
+                i += 1u64
+            }
+            if i >= std.buf.len(keys) {
+                std.buf.push(mut keys, key.clone())
+                std.buf.push(mut values, val.clone())
+            }
+            .Object { keys: move keys, values: move values }
+        },
+        other => other
+    }
+}
+
+priv fn pack_arr_len(v: std.json.Value) -> u64 {
+    match v {
+        .List { items, .. } => std.buf.len(items),
+        _ => 0u64
+    }
+}
+
+priv fn pack_arr_at(v: std.json.Value, i: u64) -> std.json.Value {
+    match v {
+        .List { items, .. } => std.buf.get(items, i).clone(),
+        _ => std.json.Value.Null
+    }
+}
+
+priv fn pack_list_of(move items: Vec<std.json.Value>) -> std.json.Value {
+    let buf: buf<std.json.Value> = std.buf.new<std.json.Value>()
+    let i: u64 = 0u64
+    while i < items.len() {
+        std.buf.push(mut buf, items[i].clone())
+        i += 1u64
+    }
+    .List { items: move buf }
+}
+
+priv fn pack_obj_of(move keys: Vec<str>, move vals: Vec<std.json.Value>) -> std.json.Value {
+    let kb: buf<str> = std.buf.new<str>()
+    let vb: buf<std.json.Value> = std.buf.new<std.json.Value>()
+    let i: u64 = 0u64
+    while i < keys.len() {
+        std.buf.push(mut kb, keys[i].clone())
+        std.buf.push(mut vb, vals[i].clone())
+        i += 1u64
+    }
+    .Object { keys: move kb, values: move vb }
+}
+
+priv fn pack_str_of(s: str) -> std.json.Value {
+    std.json.Value.Str { value: s.clone() }
+}
+
+priv fn pack_is_id_first(b: u8) -> bool {
+    (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') || b == '_' || b == '-'
+}
+
+priv fn pack_is_id_rest(b: u8) -> bool {
+    pack_is_id_first(b) || b == '.'
+}
+
+priv fn pack_is_token_byte(b: u8) -> bool {
+    pack_is_id_first(b) || pack_is_id_rest(b) || (b >= 'A' && b <= 'Z') || b == '/' || b == ':' || b == '@'
+}
+
+priv fn pack_sorted(move v: Vec<str>) -> Vec<str> {
+    v.sort_by(|a: str, b: str| -> Ordering { std.text.cmp(a, b) })
+    v
+}
+
+priv fn pack_quote_list(v: Vec<str>) -> str {
+    let out: str = "["
+    let i: u64 = 0u64
+    while i < v.len() {
+        if i > 0u64 {
+            out.push(", ")
+        }
+        out.push("'")
+        out.push(v[i].clone())
+        out.push("'")
+        i += 1u64
+    }
+    out.push("]")
+    out
+}
+
+priv fn pack_fields(v: std.json.Value, where: str, required: Vec<str>, optional: Vec<str>) fails { kit.ToolError } {
+    if !pack_is_obj(v) {
+        fail kit.tool_err("$where must be an object")
+    }
+    let missing: Vec<str> = Vec.new<str>()
+    let i: u64 = 0u64
+    while i < required.len() {
+        if !kit.json_obj_has(v, required[i].clone()) {
+            missing.push(required[i].clone())
+        }
+        i += 1u64
+    }
+    if missing.len() > 0u64 {
+        let miss: str = pack_quote_list(pack_sorted(move missing))
+        fail kit.tool_err("$where requires $miss")
+    }
+    let unknown: Vec<str> = Vec.new<str>()
+    let keys: Vec<str> = kit.json_obj_keys(v)
+    let j: u64 = 0u64
+    while j < keys.len() {
+        let k: str = keys[j].clone()
+        if !required.contains(k.clone()) && !optional.contains(k.clone()) {
+            unknown.push(k)
+        }
+        j += 1u64
+    }
+    if unknown.len() > 0u64 {
+        let unk: str = pack_quote_list(pack_sorted(move unknown))
+        fail kit.tool_err("$where contains unknown fields $unk")
+    }
+}
+
+priv fn pack_array_len(v: std.json.Value, where: str, lo: u64, hi: u64) -> u64 fails { kit.ToolError } {
+    if !pack_is_list(v) {
+        fail kit.tool_err("$where requires an array of $lo to $hi entries")
+    }
+    let n: u64 = pack_arr_len(v)
+    if n < lo || n > hi {
+        fail kit.tool_err("$where requires an array of $lo to $hi entries")
+    }
+    n
+}
+
+priv fn pack_id_part_ok(raw: [u8], from: u64, to: u64) -> bool {
+    if from >= to || to > raw.len() {
+        return false
+    }
+    if !pack_is_id_first(raw[from]) {
+        return false
+    }
+    let i: u64 = from + 1u64
+    while i < to {
+        if !pack_is_id_rest(raw[i]) {
+            return false
+        }
+        i += 1u64
+    }
+    true
+}
+
+priv fn pack_identifier_ok(s: str) -> bool {
+    let raw: [u8] = std.bytes.of_str(s)
+    let n: u64 = raw.len()
+    if n == 0u64 || n > 192u64 {
+        return false
+    }
+    let colon: u64 = n
+    let i: u64 = 0u64
+    while i < n {
+        if raw[i] == ':' {
+            if colon != n {
+                return false
+            }
+            colon = i
+        }
+        i += 1u64
+    }
+    if colon == n || colon == 0u64 || colon > 64u64 {
+        return false
+    }
+    if !pack_id_part_ok(raw, 0u64, colon) {
+        return false
+    }
+    let start: u64 = colon + 1u64
+    if start >= n {
+        return false
+    }
+    let seg: u64 = start
+    let j: u64 = start
+    while j <= n {
+        if j == n || raw[j] == '/' {
+            if !pack_id_part_ok(raw, seg, j) {
+                return false
+            }
+            seg = j + 1u64
+        }
+        j += 1u64
+    }
+    true
+}
+
+priv fn pack_flags(v: std.json.Value, names: Vec<str>, where: str) fails { kit.ToolError } {
+    let i: u64 = 0u64
+    while i < names.len() {
+        let nm: str = names[i].clone()
+        match kit.json_obj_get(v, nm) {
+            .Some(field) => match field {
+                .Bool { .. } => {},
+                _ => fail kit.tool_err("$where.$nm expects true or false")
+            },
+            .None => {}
+        }
+        i += 1u64
+    }
+}
+
+priv fn pack_recipe_part(part: std.json.Value, here: str, is_input: bool, output: str) fails { kit.ToolError } {
+    let required: Vec<str> = ["item", "count"]
+    let optional: Vec<str> = if is_input { ["substitutes", "returns"] } else { Vec.new<str>() }
+    pack_fields(part, here, required, optional)?
+    let itemv: std.json.Value = pack_req(part, "item")?
+    let iw: str = here.clone()
+    iw.push(".item")
+    let item: str = pack_identifier(itemv, iw)?
+    let countv: std.json.Value = pack_req(part, "count")?
+    let cw: str = here.clone()
+    cw.push(".count")
+    let _ = pack_integer_u(countv, cw, 1u64, PACK_UINT)?
+    let returns: str = kit.json_opt_str(part, "returns")
+    if kit.json_obj_has(part, "returns") && returns == "" {
+        match kit.json_obj_get(part, "returns") {
+            .Some(rv) => match rv.clone() {
+                .Str { .. } => {},
+                other => {
+                    let rw: str = here.clone()
+                    rw.push(".returns")
+                    let _ = pack_identifier(other, rw)?
+                }
+            },
+            .None => {}
+        }
+    }
+    if returns != "" {
+        let rw: str = here.clone()
+        rw.push(".returns")
+        let rv: std.json.Value = pack_req(part, "returns")?
+        let _ = pack_identifier(rv, rw)?
+    }
+    let seen: Set<str> = Set.new<str>()
+    let _ = seen.insert(item.clone())
+    match kit.json_obj_get(part, "substitutes") {
+        .Some(sv) => {
+            let sw: str = here.clone()
+            sw.push(".substitutes")
+            let n: u64 = pack_array_len(sv, sw, 0u64, 16u64)?
+            let i: u64 = 0u64
+            while i < n {
+                let ev: std.json.Value = pack_arr_at(sv, i)
+                let ew: str = sw.clone()
+                ew.push("[")
+                ew.push_u64(i)
+                ew.push("]")
+                let sub: str = pack_identifier(ev, ew)?
+                if seen.contains(sub.clone()) {
+                    fail kit.tool_err("$here repeats $sub")
+                }
+                let _ = seen.insert(sub)
+                i += 1u64
+            }
+        },
+        .None => {}
+    }
+    if is_input && (seen.contains(output.clone()) || (returns != "" && seen.contains(returns.clone()))) {
+        fail kit.tool_err("$here cannot consume its own output or returned item")
+    }
+}

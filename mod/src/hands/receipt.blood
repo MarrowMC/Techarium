@@ -1,0 +1,119 @@
+namespace techarium
+
+// Entity IDs can change or be reused. A different grower, even the owner
+// standing in for a member, cannot supply evidence about this inventory.
+priv fn receipt_player(actor: str) -> Option<u32> needs { marrow.WorldRead } {
+    let ids = [0u32; 1024]
+    let count = std.num.min(marrow.WorldRead.player_list(mut ids), 1024u32).to_u64()
+    for i in 0..count {
+        if player_key(ids[i]) is .Some(key) && key == actor { return .Some(ids[i]) }
+    }
+    .None
+}
+
+priv enum HandObservation { Unavailable, Mismatch(str), Exact }
+
+priv fn observe_hand(hand: farm.HandJournal, pid: u32) -> HandObservation needs { marrow.WorldRead } {
+    let .Some(who) = player_info(pid) else { return .Unavailable }
+    if who.uid != hand.actor { return .Unavailable }
+    let .Some(slots) = inventory_menu(pid) else { return .Unavailable }
+    for w in hand.writes {
+        if w.slot >= 36 { return .Unavailable }
+        let slot = slots[w.slot.to_u64()]
+        if slot.count != 0 && slot.item_hash != std.hash.xxh64(w.item, 0u64) {
+            return .Mismatch("A different item is in ${receipt_slot(w.slot)}.")
+        }
+        if slot.count != w.after {
+            return .Mismatch("Check ${receipt_slot(w.slot)}. The server sees ${slot.count}, expected ${w.after}.")
+        }
+        // A stale or absent mirror cannot contradict a matching server count.
+        // Wait until it can supply the component ID for that exact stack.
+        let stack = marrow.WorldRead.player_slot_get(pid, w.slot)
+        if slot.item_hash != stack.key.bits || slot.count.to_i64() != stack.amount { return .Unavailable }
+        if stack.aux_val != 0 {
+            return .Mismatch("Check ${receipt_slot(w.slot)}. This transfer needs a plain item.")
+        }
+    }
+    .Exact
+}
+
+/// Called once per server tick. Wait through an entire tick of disagreement
+/// before requiring review. Missing data never authorizes a retry of a write.
+/// Return true only when the saved journal changed.
+fn settle_hand(mut plot: farm.Plot) -> bool needs { marrow.WorldRead } {
+    if !plot.hand.pending() || plot.hand.review || !plot.custody.physical() || !plot.permits(plot.hand.actor) {
+        return false
+    }
+    let .Some(pid) = receipt_player(plot.hand.actor) else { return false }
+    match observe_hand(plot.hand, pid) {
+        .Unavailable => return false,
+        .Exact => { plot.hand = farm.HandJournal {} },
+        .Mismatch(_) => {
+            if plot.hand.retry {
+                plot.hand.retry = false
+                plot.hand.review = true
+            } else { plot.hand.retry = true }
+        },
+    }
+    true
+}
+
+priv fn receipt_slot(slot: u16) -> str {
+    if slot < 9 { return "hotbar ${slot + 1}" }
+    "inventory row ${slot / 9}, column ${slot % 9 + 1}"
+}
+
+/// A confirmation only releases the existing plot change. Never pay again,
+/// take the cost again, or infer a rollback from a moved or missing stack.
+fn hand_receipt(mut plot: farm.Plot, who: Player, args: [str]) -> Result<str, str> needs { marrow.WorldRead } {
+    if !plot.custody.physical() || !plot.permits(who.uid) { return .Err("This plot is unavailable.") }
+    if args.len() > 2 { return .Err("Use /techarium receipt [page|confirm].") }
+    if !plot.hand.pending() { return .Ok("No inventory transfer is pending here.") }
+    farm.validate_hand(plot.hand)?
+    let actor = plot.hand.actor == who.uid
+    if args.len() == 2 && args[1] == "confirm" {
+        if !actor { return .Err("Only the grower who made this transfer can confirm it.") }
+        if !plot.hand.review { return .Err("Waiting for the server inventory. Check /techarium receipt.") }
+        match observe_hand(plot.hand, who.pid) {
+            .Unavailable => return .Err("Inventory unavailable. Try again after reconnecting."),
+            .Mismatch(issue) => return .Err(move issue),
+            .Exact => {
+                plot.hand = farm.HandJournal {}
+                return .Ok("Inventory confirmed. The plot can resume work.")
+            },
+        }
+    }
+    let grower = if actor { "you" } else if receipt_player(plot.hand.actor) is .Some(pid) {
+        marrow.WorldRead.player_name(pid)
+    } else { "an offline grower" }
+    if !actor && who.uid != plot.owner { return .Ok("Waiting for $grower to check /techarium receipt.") }
+    // Three full 1,024-byte registry IDs plus the instructions fit in chat.
+    let page = if args.len() == 2 { args[1].clone() } else { "1" }
+    let pages = (plot.hand.writes.len() + 2) / 3
+    let index = command_index(page, "page", pages)?
+    let first = index * 3
+    let end = std.num.min(first + 3, plot.hand.writes.len())
+    let lines = Vec.new<str>()
+    for i in first..end {
+        let w: view farm.HandWrite = plot.hand.writes[i]
+        lines.push("${receipt_slot(w.slot)} · ${w.item} ${w.before} → ${w.after}")
+    }
+    let summary = std.text.join(lines, " · ")
+    let message = "Inventory for $grower · ${index + 1}/$pages · $summary."
+    if end < plot.hand.writes.len() { message.push(" Next /techarium receipt ${index + 2}.") }
+    if actor {
+        match observe_hand(plot.hand, who.pid) {
+            .Unavailable => { message.push(" Waiting for inventory data. If this persists, reconnect.") },
+            .Mismatch(issue) => {
+                if plot.hand.review { message.push(" $issue") }
+                else { message.push(" Waiting for server verification.") }
+            },
+            .Exact => {
+                if plot.hand.review { message.push(" All slots match. Use /techarium receipt confirm.") }
+                else { message.push(" All slots match. Waiting for the next tick.") }
+            },
+        }
+    } else if plot.hand.review { message.push(" Ask the grower to reconcile these slots.") }
+    else { message.push(" Waiting for server verification.") }
+    .Ok(move message)
+}

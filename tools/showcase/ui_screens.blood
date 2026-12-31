@@ -1,0 +1,446 @@
+namespace showcase
+
+// Showcase desk screens in pure Blood: Desk Map/Market/Orders, the Almanac
+// book, the HUD toast, and the widget sheet. Tile and chrome painting come
+// from ui_map and ui_chrome; text uses the vanilla bitmap font.
+
+priv fn ui_draw_farmer_pin(mut ui: Ui, px: i32, py: i32, u: i32) {
+    ui_fill_key(mut ui, px + 1i32, py + 1i32, u - 2i32, u - 2i32, "oak_ink")
+    ui_fill(mut ui, px + 2i32, py + 2i32, u - 4i32, u - 6i32, ui_mink("hat"))
+    ui_fill(mut ui, px + 2i32, py + u - 5i32, u - 4i32, 1i32, ui_mink("market_em"))
+    ui_fill(mut ui, px + 2i32, py + u - 4i32, u - 4i32, 2i32, ui_mink("visor"))
+}
+
+priv fn ui_draw_player_pin(mut ui: Ui, px: i32, py: i32, u: i32) {
+    let s: i32 = if u >= 9i32 { 6i32 } else { 5i32 }
+    let ox: i32 = (u - s) / 2i32
+    ui_fill_key(mut ui, px + ox, py + ox, s, s, "oak_ink")
+    ui_fill_key(mut ui, px + ox + 1i32, py + ox + 1i32, s - 2i32, s - 2i32, "paper_hi")
+    ui_fill(mut ui, px + ox + 2i32, py + ox + 2i32, s - 4i32, s - 4i32, ui_mink("player_dot"))
+}
+
+@derive(Copy)
+priv struct LegendTile {
+    pub ch: u8
+    pub flags: u64
+    pub layer: u64
+}
+
+priv fn ui_legend_tiles() -> Map<str, LegendTile> {
+    let m: Map<str, LegendTile> = Map.new<str, LegendTile>()
+    m.insert("ripe", LegendTile { ch: 'C', flags: 16u64, layer: 0u64 })
+    m.insert("growing", LegendTile { ch: 'C', flags: 0u64, layer: 0u64 })
+    m.insert("water", LegendTile { ch: 'P', flags: 1u64, layer: 0u64 })
+    m.insert("market", LegendTile { ch: 'V', flags: 0u64, layer: 0u64 })
+    m.insert("glass", LegendTile { ch: 'H', flags: 0u64, layer: 0u64 })
+    m.insert("bench", LegendTile { ch: 'S', flags: 0u64, layer: 0u64 })
+    m.insert("wet", LegendTile { ch: 'C', flags: 1u64, layer: 1u64 })
+    m.insert("dry", LegendTile { ch: 'C', flags: 0u64, layer: 1u64 })
+    m.insert("source", LegendTile { ch: 'U', flags: 1u64, layer: 1u64 })
+    m.insert("sprinkler", LegendTile { ch: 'P', flags: 1u64, layer: 1u64 })
+    m.insert("sheltered", LegendTile { ch: 'C', flags: 2u64, layer: 2u64 })
+    m.insert("leak", LegendTile { ch: 'C', flags: 8u64, layer: 2u64 })
+    m.insert("outdoor", LegendTile { ch: 'C', flags: 0u64, layer: 2u64 })
+    m.insert("bees", LegendTile { ch: 'C', flags: 4u64, layer: 3u64 })
+    m.insert("hive", LegendTile { ch: 'A', flags: 4u64, layer: 3u64 })
+    m.insert("flower", LegendTile { ch: 'F', flags: 4u64, layer: 3u64 })
+    m.insert("nobee", LegendTile { ch: 'C', flags: 0u64, layer: 3u64 })
+    m
+}
+
+priv fn ui_draw_legend_glyph(mut ui: Ui, x: i32, y: i32, kind: str) {
+    if kind == "you" {
+        ui_draw_player_pin(mut ui, x, y, 8i32)
+        return
+    }
+    if kind == "farmer" {
+        ui_draw_farmer_pin(mut ui, x, y, 8i32)
+        return
+    }
+    match ui_legend_tiles().lookup(kind) {
+        .Some(t) => ui_tile(mut ui, x, y, 8i32, t.ch, t.flags, t.layer),
+        .None => {},
+    }
+}
+
+priv fn ui_legend_item(mut ui: Ui, font: Font, idx: u64, label: str, kind: str, rx: i32) {
+    let col: i32 = (idx - (idx / 2u64) * 2u64).to_i32()
+    let row: i32 = (idx / 2u64).to_i32()
+    let lx: i32 = rx + col * 96i32
+    let ly: i32 = UI_BODY_Y + 88i32 + row * 16i32
+    ui_draw_legend_glyph(mut ui, lx, ly, kind)
+    ui_text(mut ui, font, label, lx + 11i32, ly + 1i32, "ink")
+}
+
+priv fn ui_legend(mut ui: Ui, font: Font, layer: u64, rx: i32) {
+    if layer == 1u64 {
+        ui_legend_item(mut ui, font, 0u64, "You", "you", rx)
+        ui_legend_item(mut ui, font, 1u64, "Farmer", "farmer", rx)
+        ui_legend_item(mut ui, font, 2u64, "Watered", "wet", rx)
+        ui_legend_item(mut ui, font, 3u64, "Dry bed", "dry", rx)
+        ui_legend_item(mut ui, font, 4u64, "Sprinkler", "sprinkler", rx)
+        ui_legend_item(mut ui, font, 5u64, "Channel", "source", rx)
+    } else if layer == 2u64 {
+        ui_legend_item(mut ui, font, 0u64, "You", "you", rx)
+        ui_legend_item(mut ui, font, 1u64, "Farmer", "farmer", rx)
+        ui_legend_item(mut ui, font, 2u64, "Sheltered", "sheltered", rx)
+        ui_legend_item(mut ui, font, 3u64, "Glass wall", "glass", rx)
+        ui_legend_item(mut ui, font, 4u64, "Roof leak", "leak", rx)
+        ui_legend_item(mut ui, font, 5u64, "Outside", "outdoor", rx)
+    } else if layer == 3u64 {
+        ui_legend_item(mut ui, font, 0u64, "You", "you", rx)
+        ui_legend_item(mut ui, font, 1u64, "Farmer", "farmer", rx)
+        ui_legend_item(mut ui, font, 2u64, "Bee range", "bees", rx)
+        ui_legend_item(mut ui, font, 3u64, "Apiary", "hive", rx)
+        ui_legend_item(mut ui, font, 4u64, "Flowers", "flower", rx)
+        ui_legend_item(mut ui, font, 5u64, "No bees", "nobee", rx)
+    } else {
+        ui_legend_item(mut ui, font, 0u64, "You", "you", rx)
+        ui_legend_item(mut ui, font, 1u64, "Farmer", "farmer", rx)
+        ui_legend_item(mut ui, font, 2u64, "Ripe crop", "ripe", rx)
+        ui_legend_item(mut ui, font, 3u64, "Growing", "growing", rx)
+        ui_legend_item(mut ui, font, 4u64, "Water", "water", rx)
+        ui_legend_item(mut ui, font, 5u64, "Market", "market", rx)
+        ui_legend_item(mut ui, font, 6u64, "Glass", "glass", rx)
+        ui_legend_item(mut ui, font, 7u64, "Stations", "bench", rx)
+    }
+}
+
+priv fn ui_render_desk_map(font: Font, sprites: Map<str, kit.Image>, layer: u64) -> Ui {
+    let ui: Ui = ui_new(468u32, 284u32)
+    ui_draw_desk_shell(mut ui, font, "Sunfield", 0i32)
+    ui_nine_slice(mut ui, "cedar_tray", 14i32, 56i32, 238i32, 192i32)
+    let sheet_x: i32 = 20i32
+    let sheet_y: i32 = 62i32
+    ui_blend_key(mut ui, sheet_x + 2i32, sheet_y + 2i32, 224i32, 178i32, "tray_ink", 160u8)
+    ui_fill_hex(mut ui, sheet_x, sheet_y, 226i32, 180i32, "#e2cea2")
+    ui_sprite(mut ui, "tack", sheet_x + 4i32, sheet_y + 4i32)
+    ui_sprite(mut ui, "tack", sheet_x + 217i32, sheet_y + 4i32)
+    ui_sprite(mut ui, "tack", sheet_x + 4i32, sheet_y + 171i32)
+    ui_sprite(mut ui, "tack", sheet_x + 217i32, sheet_y + 171i32)
+    let grid: UiGrid = ui_build_grid()
+    let gx0: i32 = 38i32
+    let gy0: i32 = 75i32
+    ui_fill_hex(mut ui, gx0 - 1i32, gy0 - 1i32, 191i32, 155i32, "#8f754f")
+    let z: u64 = 0u64
+    while z < 17u64 {
+        let x: u64 = 0u64
+        while x < 21u64 {
+            let idx: u64 = ui_grid_idx(x, z)
+            ui_tile(mut ui, gx0 + x.to_i32() * 9i32, gy0 + z.to_i32() * 9i32, 9i32, grid.cells[idx], grid.care[idx], layer)
+            x += 1u64
+        }
+        z += 1u64
+    }
+    ui_draw_farmer_pin(mut ui, gx0 + grid.wx.to_i32() * 9i32, gy0 + grid.wz.to_i32() * 9i32, 9i32)
+    ui_draw_player_pin(mut ui, gx0 + 8i32 * 9i32, gy0 + 1i32 * 9i32, 9i32)
+    let hx: i32 = gx0 + 4i32 * 9i32
+    let hy: i32 = gy0 + 8i32 * 9i32
+    ui_fill_key(mut ui, hx - 1i32, hy - 1i32, 11i32, 1i32, "oak_ink")
+    ui_fill_key(mut ui, hx - 1i32, hy + 9i32, 11i32, 1i32, "oak_ink")
+    ui_fill_key(mut ui, hx - 1i32, hy - 1i32, 1i32, 11i32, "oak_ink")
+    ui_fill_key(mut ui, hx + 9i32, hy - 1i32, 1i32, 11i32, "oak_ink")
+    ui_fill_key(mut ui, hx, hy, 9i32, 1i32, "paper_hi")
+    ui_fill_key(mut ui, hx, hy + 8i32, 9i32, 1i32, "paper_hi")
+    ui_fill_key(mut ui, hx, hy, 1i32, 9i32, "paper_hi")
+    ui_fill_key(mut ui, hx + 8i32, hy, 1i32, 9i32, "paper_hi")
+    let rx: i32 = 266i32
+    let rw: i32 = 188i32
+    ui_guide_x(mut ui, "right_col", rx, 0u64)
+    ui_guide_x(mut ui, "legend_col2", rx + 96i32, 0u64)
+    ui_sprite(mut ui, "compass", rx, 57i32)
+    ui_text(mut ui, font, "N", rx + 15i32, 59i32, "rib_body")
+    ui_text(mut ui, font, "21 x 17 blocks", rx + 25i32, 59i32, "ink")
+    ui_text(mut ui, font, "Thriving farm (+50%)", rx, 73i32, "em_text")
+    ui_text(mut ui, font, ui_map_caption(layer), rx, 86i32, "ink_muted")
+    ui_fill_key(mut ui, rx, 100i32, rw, 1i32, "stone_rule")
+    ui_legend(mut ui, font, layer, rx)
+    ui_fill_key(mut ui, rx, 196i32, rw, 1i32, "stone_rule")
+    ui_text(mut ui, font, "Crop bed", rx, 203i32, "ink")
+    let coord: str = "X 4, Z 8"
+    ui_text(mut ui, font, coord, rx + rw - font_measure(font, coord).to_i32(), 203i32, "ink_faint")
+    ui_text(mut ui, font, "Ripe, watered, bees", rx, 216i32, "em_text")
+    ui_fill_key(mut ui, rx, 230i32, rw, 1i32, "stone_rule")
+    ui_text(mut ui, font, "Map view", rx, 237i32, "ink_faint")
+    let views: Vec<str> = ["Field", "Water", "Glass", "Pollen"]
+    let vw: Vec<i32> = ui_distribute(rw, 4i32, 4i32)
+    let vx: i32 = rx
+    let vi: u64 = 0u64
+    while vi < 4u64 {
+        let lname: str = views[vi].clone()
+        let bw: i32 = vw[vi]
+        if vi == layer {
+            ui_button(mut ui, font, lname, vx, 250i32, bw, 17i32, "sunken")
+        } else {
+            ui_button(mut ui, font, lname, vx, 250i32, bw, 17i32, "normal")
+        }
+        vx += bw + 4i32
+        vi += 1u64
+    }
+    ui_check_edge(mut ui, "map_views_right", vx - 4i32, UI_RIGHT_RAIL, 0i32)
+    ui_text(mut ui, font, "9 crops in 14 rows", UI_LEFT_RAIL, 260i32, "ink_muted")
+    ui
+}
+
+priv fn ui_market_catalog() -> Vec<str> {
+    [
+        "techarium:tomato", "techarium:barley_seeds", "techarium:kiwi", "minecraft:oak_sapling", "minecraft:cherry_sapling",
+        "minecraft:beetroot_seeds", "minecraft:potato", "minecraft:carrot", "minecraft:wheat_seeds", "minecraft:sweet_berries",
+        "minecraft:glow_berries", "minecraft:pumpkin_seeds", "minecraft:melon_seeds", "minecraft:sugar_cane", "minecraft:bamboo",
+        "minecraft:kelp", "minecraft:brown_mushroom", "minecraft:red_mushroom", "minecraft:birch_sapling", "minecraft:spruce_sapling",
+    ]
+}
+
+priv fn ui_render_desk_market(font: Font, sprites: Map<str, kit.Image>) -> Ui {
+    let ui: Ui = ui_new(468u32, 284u32)
+    ui_draw_desk_shell(mut ui, font, "Seed Market", 6i32)
+    let bin_x: i32 = 14i32
+    let well_y: i32 = 71i32
+    let bin_w: i32 = 178i32
+    let bin_h: i32 = 146i32
+    ui_text(mut ui, font, "Seeds (40)", bin_x, 58i32, "ink_muted")
+    ui_nine_slice(mut ui, "bin_well", bin_x, well_y, bin_w, bin_h)
+    let catalog: Vec<str> = ui_market_catalog()
+    let r: u64 = 0u64
+    while r < 4u64 {
+        let c: u64 = 0u64
+        while c < 5u64 {
+            let idx: u64 = r * 5u64 + c
+            let sx: i32 = bin_x + 16i32 + c.to_i32() * 32i32
+            let sy: i32 = well_y + 16i32 + r.to_i32() * 32i32
+            ui_slot(mut ui, sprites, font, catalog[idx].clone(), true, sx, sy, idx == 0u64, 0u64, false)
+            c += 1u64
+        }
+        r += 1u64
+    }
+    let py: i32 = well_y + bin_h + 8i32
+    ui_button(mut ui, font, "<", bin_x, py, 17i32, 17i32, "disabled")
+    ui_centered(mut ui, font, "shelf_pager", "Shelf 1 / 2", bin_x + 17i32, py + 1i32, bin_w - 34i32, 15i32, "ink_muted", "", false)
+    ui_button(mut ui, font, ">", bin_x + bin_w - 17i32, py, 17i32, 17i32, "normal")
+    let rx: i32 = 216i32
+    let rw: i32 = 238i32
+    ui_guide_x(mut ui, "trade_col", rx, 0u64)
+    ui_guide_x(mut ui, "trade_val", rx + 72i32, 0u64)
+    ui_slot(mut ui, sprites, font, "techarium:tomato", true, rx, well_y, true, 0u64, false)
+    ui_text(mut ui, font, "Tomato", rx + 26i32, well_y + 2i32, "ink")
+    ui_text(mut ui, font, "Climbing vine", rx + 26i32, well_y + 13i32, "em_text")
+    ui_fill_key(mut ui, rx, well_y + 28i32, rw, 1i32, "stone_rule")
+    ui_text(mut ui, font, "Per trade", rx, well_y + 38i32, "ink_muted")
+    ui_text(mut ui, font, "2 tomato seeds", rx + 72i32, well_y + 38i32, "ink")
+    ui_text(mut ui, font, "Grows in", rx, well_y + 51i32, "ink_muted")
+    ui_text(mut ui, font, "90 s (regrows 45 s)", rx + 72i32, well_y + 51i32, "ink")
+    ui_text(mut ui, font, "Harvest", rx, well_y + 64i32, "ink_muted")
+    ui_text(mut ui, font, "2-4 tomatoes", rx + 72i32, well_y + 64i32, "ink")
+    ui_fill_key(mut ui, rx, well_y + 82i32, rw, 1i32, "stone_rule")
+    let tr_y: i32 = well_y + 92i32
+    ui_text(mut ui, font, "Price", rx, tr_y + 6i32, "ink_muted")
+    ui_slot(mut ui, sprites, font, "minecraft:wheat", true, rx + 46i32, tr_y, false, 4u64, true)
+    ui_sprite(mut ui, "trade_arrow", rx + 72i32, tr_y + 5i32)
+    ui_slot(mut ui, sprites, font, "techarium:tomato", true, rx + 96i32, tr_y, false, 2u64, true)
+    ui_text(mut ui, font, "or 1 emerald", rx + 122i32, tr_y + 6i32, "ink_faint")
+    ui_button(mut ui, font, "Buy 2", rx, tr_y + 28i32, rw, 19i32, "primary")
+    ui_check_edge(mut ui, "market_buy_right", rx + rw, UI_RIGHT_RAIL, 0i32)
+    let hand_y: i32 = 256i32
+    match sprites.lookup("minecraft:wheat") {
+        .Some(sp) => ui.img.composite(sp, rx, hand_y - 3i32),
+        .None => ui.audit.push("MISSING_SPRITE minecraft:wheat"),
+    }
+    ui_text(mut ui, font, "16 wheat in hand", rx + 20i32, hand_y + 1i32, "ink_muted")
+    ui_text(mut ui, font, "Enter to buy", UI_LEFT_RAIL, hand_y + 1i32, "ink_faint")
+    ui
+}
+
+priv struct OrderRow {
+    pub key: str
+    pub name: str
+    pub detail: str
+    pub status: str
+}
+
+priv fn ui_order_row(mut ui: Ui, font: Font, sprites: Map<str, kit.Image>, row: OrderRow, y: i32, rx: i32, rw: i32) {
+    ui_slot(mut ui, sprites, font, row.key, true, rx, y, false, 0u64, false)
+    ui_text(mut ui, font, row.name, rx + 26i32, y + 2i32, "ink")
+    ui_text(mut ui, font, row.detail, rx + 26i32, y + 13i32, "em_text")
+    let sw: u64 = font_measure(font, row.status)
+    ui_text(mut ui, font, row.status, rx + rw - sw.to_i32(), y + 6i32, "ink_muted")
+    ui_fill_key(mut ui, rx, y + 24i32, rw, 1i32, "stone_rule")
+}
+
+priv fn ui_render_desk_orders(font: Font, sprites: Map<str, kit.Image>) -> Ui {
+    let ui: Ui = ui_new(468u32, 284u32)
+    ui_draw_desk_shell(mut ui, font, "Orders", 5i32)
+    let rx: i32 = 14i32
+    let rw: i32 = 440i32
+    ui_guide_x(mut ui, "orders_col", rx, 0u64)
+    ui_guide_x(mut ui, "orders_val", rx + 320i32, 0u64)
+    ui_text(mut ui, font, "Open orders (4)", rx, 58i32, "ink_muted")
+    ui_order_row(mut ui, font, sprites, OrderRow { key: "techarium:tomato", name: "Tomato crate", detail: "12 of 20 packed", status: "Ready" }, 72i32, rx, rw)
+    ui_order_row(mut ui, font, sprites, OrderRow { key: "techarium:kiwi", name: "Kiwi basket", detail: "5 of 10 picked", status: "Growing" }, 102i32, rx, rw)
+    ui_order_row(mut ui, font, sprites, OrderRow { key: "minecraft:wheat", name: "Wheat sheaf", detail: "16 of 16 bundled", status: "Ready" }, 132i32, rx, rw)
+    ui_order_row(mut ui, font, sprites, OrderRow { key: "techarium:apple_pie", name: "Apple pie", detail: "1 of 4 cooled", status: "Baking" }, 162i32, rx, rw)
+    ui_text(mut ui, font, "2 ready to collect", rx, 200i32, "em_text")
+    ui_button(mut ui, font, "Collect", rx, 214i32, 120i32, 19i32, "primary")
+    ui_button(mut ui, font, "Later", rx + 128i32, 214i32, 120i32, 19i32, "normal")
+    ui_check_edge(mut ui, "orders_right", rx + rw, UI_RIGHT_RAIL, 0i32)
+    ui_text(mut ui, font, "Enter to collect", UI_LEFT_RAIL, 260i32, "ink_faint")
+    ui
+}
+
+priv fn ui_guide_tabs() -> Vec<str> {
+    ["Field", "Crops", "Recipes", "Farmer", "Repairs", "Craft"]
+}
+
+priv fn ui_almanac_shell(mut ui: Ui, font: Font) {
+    let spine_x: i32 = 178i32
+    let lx: i32 = 20i32
+    let rx: i32 = 196i32
+    let book_right: i32 = 430i32
+    ui_guide_x(mut ui, "left_page", lx, 0u64)
+    ui_guide_x(mut ui, "right_page", rx, 0u64)
+    ui_guide_x(mut ui, "book_right", book_right, 1u64)
+    let tabs: Vec<str> = ui_guide_tabs()
+    let widths: Vec<i32> = ui_distribute(414i32, 6i32, 3i32)
+    let last_x: i32 = 0i32
+    let last_w: i32 = 0i32
+    let cx: i32 = 18i32
+    let i: i32 = 0i32
+    while i < 6i32 {
+        let tw: i32 = widths[i.to_u64()]
+        let name: str = tabs[i.to_u64()].clone()
+        last_x = cx
+        last_w = tw
+        if i != 1i32 {
+            ui_nine_slice(mut ui, "tab_book_inactive", cx, 3i32, tw, 19i32)
+            ui_centered(mut ui, font, "btab:$name", name, cx + 2i32, 5i32, tw - 4i32, 15i32, "ink_muted", "", false)
+        }
+        cx += tw + 3i32
+        i += 1i32
+    }
+    ui_check_edge(mut ui, "book_tabs_right", last_x + last_w, 432i32, 0i32)
+    ui_fill_key(mut ui, 0i32, 20i32, 450i32, 264i32, "cloth_ink")
+    ui_px(mut ui, 0i32, 20i32, kit.TRANSPARENT)
+    ui_px(mut ui, 449i32, 20i32, kit.TRANSPARENT)
+    ui_px(mut ui, 0i32, 283i32, kit.TRANSPARENT)
+    ui_px(mut ui, 449i32, 283i32, kit.TRANSPARENT)
+    ui_fill_key(mut ui, 2i32, 22i32, 446i32, 260i32, "cloth_mid")
+    ui_fill_key(mut ui, 3i32, 23i32, 444i32, 1i32, "cloth_hi")
+    ui_fill_key(mut ui, 3i32, 281i32, 444i32, 1i32, "cloth_dark")
+    ui_fill_key(mut ui, 7i32, 26i32, 436i32, 252i32, "paper_spine")
+    ui_fill_key(mut ui, 8i32, 27i32, 434i32, 250i32, "paper")
+    ui_fill_key(mut ui, 8i32, 27i32, 434i32, 1i32, "paper_hi")
+    ui_fill(mut ui, spine_x - 6i32, 26i32, 6i32, 252i32, ui_art.ui_color("paper_edge"))
+    ui_fill(mut ui, spine_x + 1i32, 26i32, 5i32, 252i32, ui_art.ui_color("paper_edge"))
+    ui_fill_key(mut ui, spine_x, 26i32, 1i32, 252i32, "paper_crease")
+    let atx: i32 = 18i32 + widths[0u64] + 3i32
+    let atw: i32 = widths[1u64]
+    ui_nine_slice(mut ui, "tab_book_active", atx, 0i32, atw, 28i32)
+    ui_fill_key(mut ui, atx + 3i32, 23i32, atw - 6i32, 4i32, "paper")
+    ui_fill_key(mut ui, atx + 3i32, 27i32, atw - 6i32, 5i32, "paper_edge")
+    ui_centered(mut ui, font, "btab_active:Crops", "Crops", atx + 3i32, 4i32, atw - 6i32, 17i32, "ink", "", false)
+}
+
+priv fn ui_almanac_index(mut ui: Ui, font: Font) {
+    let lx: i32 = 20i32
+    let lw: i32 = 144i32
+    ui_text(mut ui, font, "Crops", lx, 36i32, "ink")
+    let count_txt: str = "43 crops"
+    ui_text(mut ui, font, count_txt, lx + lw - font_measure(font, count_txt).to_i32(), 36i32, "ink_faint")
+    ui_sprite(mut ui, "ico_search", lx, 52i32)
+    ui_text(mut ui, font, "Search", lx + 13i32, 53i32, "ink_faint")
+    ui_fill_key(mut ui, lx, 64i32, lw, 1i32, "paper_spine")
+    let entries: Vec<str> = ["Apple", "Bamboo", "Barley", "Blueberry", "Climbing Bean", "Kiwi", "Potato", "Strawberry", "Tomato", "Wheat"]
+    let ei: u64 = 0u64
+    while ei < 10u64 {
+        let ename: str = entries[ei].clone()
+        let ey: i32 = 74i32 + ei.to_i32() * 16i32
+        if ei == 5u64 {
+            ui_text(mut ui, font, ">", lx, ey, "em_text")
+            ui_text(mut ui, font, ename, lx + 9i32, ey, "ink")
+            ui_fill_key(mut ui, lx + 9i32, ey + 9i32, font_measure(font, ename).to_i32(), 1i32, "paper_spine")
+        } else {
+            ui_text(mut ui, font, ename, lx + 9i32, ey, "ink_muted")
+        }
+        ei += 1u64
+    }
+    ui_sprite(mut ui, "page_prev", lx, 257i32)
+    let pg: str = "6 / 43"
+    ui_text(mut ui, font, pg, lx + lw - font_measure(font, pg).to_i32(), 258i32, "ink_faint")
+}
+
+priv fn ui_almanac_detail(mut ui: Ui, font: Font, sprites: Map<str, kit.Image>) {
+    let rx: i32 = 196i32
+    let book_right: i32 = 430i32
+    let rw: i32 = 234i32
+    ui_text(mut ui, font, "Notes", book_right - 66i32, 36i32, "ink_muted")
+    ui_text(mut ui, font, "HUD", book_right - 32i32, 36i32, "em_text")
+    ui_sprite(mut ui, "ico_close", book_right - 9i32, 35i32)
+    let ix: i32 = rx
+    let iy: i32 = 34i32
+    ui_fill_key(mut ui, ix, iy, 22i32, 22i32, "paper_spine")
+    ui_fill_key(mut ui, ix + 1i32, iy + 1i32, 20i32, 20i32, "paper_hi")
+    match sprites.lookup("techarium:kiwi") {
+        .Some(sp) => ui.img.composite(sp, ix + 3i32, iy + 3i32),
+        .None => ui.audit.push("MISSING_SPRITE techarium:kiwi"),
+    }
+    ui_text(mut ui, font, "Kiwi", ix + 30i32, 36i32, "ink")
+    ui_text(mut ui, font, "Overhead trellis vine", ix + 30i32, 47i32, "em_text")
+    ui_fill_key(mut ui, rx, 64i32, rw, 1i32, "paper_spine")
+    ui_text(mut ui, font, "Harvest", rx, 74i32, "ink_muted")
+    ui_text(mut ui, font, "2-3 kiwi", rx + 52i32, 74i32, "ink")
+    ui_text(mut ui, font, "Grows in", rx + 118i32, 74i32, "ink_muted")
+    ui_text(mut ui, font, "90 s", rx + 170i32, 74i32, "ink")
+    ui_text(mut ui, font, "Regrows", rx, 88i32, "ink_muted")
+    ui_text(mut ui, font, "45 s", rx + 52i32, 88i32, "ink")
+    ui_text(mut ui, font, "Market", rx + 118i32, 88i32, "ink_muted")
+    ui_text(mut ui, font, "Shelf 1", rx + 170i32, 88i32, "ink")
+    ui_fill_key(mut ui, rx, 106i32, rw, 1i32, "paper_spine")
+    ui_text_max(mut ui, font, "Plant under a trellis beam and leave a", rx, 116i32, "ink", rw.to_u64())
+    ui_text_max(mut ui, font, "clear lane underneath. Right-click ripe", rx, 128i32, "ink", rw.to_u64())
+    ui_text_max(mut ui, font, "fruit to pick it. The vine stays put and", rx, 140i32, "ink", rw.to_u64())
+    ui_text_max(mut ui, font, "grows another crop.", rx, 152i32, "ink", rw.to_u64())
+    ui_text_max(mut ui, font, "Cutting: any vine + kiwi", rx, 176i32, "ink_muted", rw.to_u64())
+    ui_text_max(mut ui, font, "Needs 3 blocks of headroom", rx, 188i32, "ink_muted", rw.to_u64())
+    ui_fill_key(mut ui, rx, 249i32, rw, 1i32, "paper_spine")
+    ui_text(mut ui, font, "Kiwi Tart", rx, 258i32, "em_text")
+    ui_sprite(mut ui, "page_next", book_right - 18i32, 257i32)
+}
+
+priv fn ui_render_almanac(font: Font, sprites: Map<str, kit.Image>) -> Ui {
+    let ui: Ui = ui_new(450u32, 284u32)
+    ui_almanac_shell(mut ui, font)
+    ui_almanac_index(mut ui, font)
+    ui_almanac_detail(mut ui, font, sprites)
+    ui
+}
+
+priv fn ui_render_hud(font: Font, sprites: Map<str, kit.Image>) -> Ui {
+    let ui: Ui = ui_new(176u32, 32u32)
+    ui_nine_slice(mut ui, "hud_toast", 0i32, 0i32, 176i32, 32i32)
+    match sprites.lookup("techarium:tomato") {
+        .Some(sp) => ui.img.composite(sp, 8i32, 8i32),
+        .None => ui.audit.push("MISSING_SPRITE techarium:tomato"),
+    }
+    ui_text(mut ui, font, "Picked 3 tomatoes", 30i32, 7i32, "ink")
+    ui_text(mut ui, font, "G", 164i32, 7i32, "ink_faint")
+    ui_text(mut ui, font, "Farmer replanted row 2", 30i32, 18i32, "ink_muted")
+    ui
+}
+
+priv fn ui_render_widgets(font: Font, sprites: Map<str, kit.Image>) -> Ui {
+    let ui: Ui = ui_new(126u32, 64u32)
+    ui_fill_key(mut ui, 0i32, 0i32, 126i32, 64i32, "stone")
+    ui_button(mut ui, font, "Normal", 4i32, 4i32, 57i32, 17i32, "normal")
+    ui_button(mut ui, font, "Active", 65i32, 4i32, 57i32, 17i32, "sunken")
+    ui_button(mut ui, font, "Buy 2", 4i32, 25i32, 57i32, 19i32, "primary")
+    ui_slot(mut ui, sprites, font, "techarium:pruning_shears", true, 65i32, 25i32, false, 0u64, false)
+    ui_slot(mut ui, sprites, font, "techarium:surveyor", true, 87i32, 25i32, true, 0u64, false)
+    ui_sprite(mut ui, "farmer_mini", 110i32, 28i32)
+    ui_sprite(mut ui, "page_prev", 6i32, 50i32)
+    ui_sprite(mut ui, "page_next", 30i32, 50i32)
+    ui_sprite(mut ui, "trade_arrow", 56i32, 50i32)
+    ui_sprite(mut ui, "compass", 80i32, 49i32)
+    ui_sprite(mut ui, "sprout", 98i32, 48i32)
+    ui_sprite(mut ui, "tack", 116i32, 52i32)
+    ui
+}
+

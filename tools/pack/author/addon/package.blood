@@ -1,0 +1,7 @@
+Package {
+    name: "addon"
+    caps: []
+    deps: [
+        Dep { name: "farm", caps: [] }
+    ]
+}

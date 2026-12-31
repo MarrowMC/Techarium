@@ -1,0 +1,11 @@
+{
+  "id": "techarium:expert",
+  "require_harvest_tool": true,
+  "workers_per_plot": 4,
+  "charge_item": "minecraft:redstone",
+  "work_per_charge": 16,
+  "estate": {
+    "allow_plain_feed": false,
+    "graft_needs_bees": true
+  }
+}

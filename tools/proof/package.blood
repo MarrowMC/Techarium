@@ -1,0 +1,5 @@
+Package {
+    name: "proof"
+    caps: [.Fs, .Env, .Process, .Clock, .Stdio]
+    deps: [Dep { name: "kit", caps: [.Fs, .Env, .Process, .Clock, .Stdio] }]
+}

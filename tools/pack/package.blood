@@ -1,0 +1,8 @@
+Package {
+    name: "pack"
+    caps: [.Fs, .Env, .Process, .Stdio, .Clock]
+    deps: [
+        Dep { name: "kit", caps: [.Fs, .Env, .Process, .Stdio, .Clock] }
+        Dep { name: "catalog", caps: [.Fs, .Env, .Process, .Stdio, .Clock] }
+    ]
+}

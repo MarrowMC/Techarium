@@ -1,0 +1,110 @@
+namespace ui_art
+
+// Canonical UI ink table plus the 9-slice atlas layout shared with the
+// showcase plates. Every color resolves through ui_color so painters and
+// plates name inks instead of repeating hex literals.
+
+@derive(Copy, Eq)
+pub struct SliceSpec {
+    pub x: u32
+    pub y: u32
+    pub w: u32
+    pub h: u32
+    pub left: u32
+    pub right: u32
+    pub top: u32
+    pub bottom: u32
+}
+
+priv fn ui_palette() -> Map<str, kit.Rgba> {
+    let m: Map<str, kit.Rgba> = Map.new<str, kit.Rgba>()
+    m.insert("ink", kit.hex_rgba("#26231f"))
+    m.insert("ink_muted", kit.hex_rgba("#59534b"))
+    m.insert("ink_faint", kit.hex_rgba("#7c766d"))
+    m.insert("light_text", kit.hex_rgba("#f8f5ee"))
+    m.insert("light_shadow", kit.hex_rgba("#1a2f22"))
+    m.insert("dark_shadow", kit.hex_rgba("#2d2a26"))
+    m.insert("stone_hi", kit.hex_rgba("#eeece5"))
+    m.insert("stone", kit.hex_rgba("#dbd8d0"))
+    m.insert("stone_mid", kit.hex_rgba("#c9c6bd"))
+    m.insert("stone_hover", kit.hex_rgba("#d5d2c9"))
+    m.insert("stone_well", kit.hex_rgba("#bab6ac"))
+    m.insert("stone_rule", kit.hex_rgba("#a9a49a"))
+    m.insert("stone_shade", kit.hex_rgba("#79746c"))
+    m.insert("stone_dark", kit.hex_rgba("#59554e"))
+    m.insert("stone_deep", kit.hex_rgba("#383530"))
+    m.insert("slot_fill", kit.hex_rgba("#9a968e"))
+    m.insert("slot_shadow", kit.hex_rgba("#56534d"))
+    m.insert("slot_inner", kit.hex_rgba("#78746d"))
+    m.insert("slot_hi", kit.hex_rgba("#f4f2ec"))
+    m.insert("slot_sel_bg", kit.hex_rgba("#e7dec4"))
+    m.insert("slot_sel_rim", kit.hex_rgba("#a86135"))
+    m.insert("oak_ink", kit.hex_rgba("#26180f"))
+    m.insert("oak_dark", kit.hex_rgba("#50331d"))
+    m.insert("oak_mid", kit.hex_rgba("#75502c"))
+    m.insert("oak_body", kit.hex_rgba("#936b3c"))
+    m.insert("oak_hi", kit.hex_rgba("#b89056"))
+    m.insert("oak_glint", kit.hex_rgba("#cfa96e"))
+    m.insert("tray_ink", kit.hex_rgba("#2f1e13"))
+    m.insert("tray_dark", kit.hex_rgba("#47301d"))
+    m.insert("tray_mid", kit.hex_rgba("#5c4029"))
+    m.insert("cloth_ink", kit.hex_rgba("#13261c"))
+    m.insert("cloth_dark", kit.hex_rgba("#1d3b2b"))
+    m.insert("cloth_mid", kit.hex_rgba("#2a523c"))
+    m.insert("cloth_body", kit.hex_rgba("#36664b"))
+    m.insert("cloth_hi", kit.hex_rgba("#4d8263"))
+    m.insert("paper_hi", kit.hex_rgba("#fdfbf5"))
+    m.insert("paper", kit.hex_rgba("#f5f0e2"))
+    m.insert("paper_edge", kit.hex_rgba("#e7dec9"))
+    m.insert("paper_fold", kit.hex_rgba("#d5c8ad"))
+    m.insert("paper_spine", kit.hex_rgba("#b5a486"))
+    m.insert("paper_crease", kit.hex_rgba("#89785c"))
+    m.insert("cop_dark", kit.hex_rgba("#52281e"))
+    m.insert("cop_mid", kit.hex_rgba("#8c472d"))
+    m.insert("cop_body", kit.hex_rgba("#b5623d"))
+    m.insert("brass", kit.hex_rgba("#e8c376"))
+    m.insert("em_ink", kit.hex_rgba("#162d20"))
+    m.insert("em_dark", kit.hex_rgba("#204731"))
+    m.insert("em_body", kit.hex_rgba("#2f6343"))
+    m.insert("em_hover", kit.hex_rgba("#3b7550"))
+    m.insert("em_hi", kit.hex_rgba("#59936a"))
+    m.insert("em_text", kit.hex_rgba("#255939"))
+    m.insert("rib_dark", kit.hex_rgba("#5d1a21"))
+    m.insert("rib_body", kit.hex_rgba("#9a2c31"))
+    m.insert("rib_hi", kit.hex_rgba("#c44c49"))
+    m
+}
+
+pub fn ui_color(key: str) -> kit.Rgba {
+    match ui_palette().lookup(key) {
+        .Some(c) => c,
+        .None => kit.hex_rgba(key),
+    }
+}
+
+priv fn ui_colors() -> Map<str, kit.Rgba> {
+    let m: Map<str, kit.Rgba> = Map.new<str, kit.Rgba>()
+    for key in ui_palette().keys() {
+        m.insert(key.clone(), ui_color(key))
+    }
+    m
+}
+
+pub fn slice_specs() -> Map<str, SliceSpec> {
+    let m: Map<str, SliceSpec> = Map.new<str, SliceSpec>()
+    m.insert("oak_desk", SliceSpec { x: 0u32, y: 0u32, w: 48u32, h: 48u32, left: 10u32, right: 10u32, top: 10u32, bottom: 10u32 })
+    m.insert("hud_toast", SliceSpec { x: 52u32, y: 0u32, w: 48u32, h: 32u32, left: 6u32, right: 6u32, top: 6u32, bottom: 6u32 })
+    m.insert("cedar_tray", SliceSpec { x: 104u32, y: 0u32, w: 24u32, h: 24u32, left: 4u32, right: 4u32, top: 4u32, bottom: 4u32 })
+    m.insert("bin_well", SliceSpec { x: 132u32, y: 0u32, w: 24u32, h: 24u32, left: 4u32, right: 4u32, top: 4u32, bottom: 4u32 })
+    m.insert("btn_normal", SliceSpec { x: 0u32, y: 54u32, w: 24u32, h: 18u32, left: 3u32, right: 3u32, top: 3u32, bottom: 3u32 })
+    m.insert("btn_hover", SliceSpec { x: 28u32, y: 54u32, w: 24u32, h: 18u32, left: 3u32, right: 3u32, top: 3u32, bottom: 3u32 })
+    m.insert("btn_sunken", SliceSpec { x: 56u32, y: 54u32, w: 24u32, h: 18u32, left: 3u32, right: 3u32, top: 3u32, bottom: 3u32 })
+    m.insert("btn_disabled", SliceSpec { x: 84u32, y: 54u32, w: 24u32, h: 18u32, left: 3u32, right: 3u32, top: 3u32, bottom: 3u32 })
+    m.insert("btn_primary", SliceSpec { x: 112u32, y: 54u32, w: 24u32, h: 18u32, left: 3u32, right: 3u32, top: 3u32, bottom: 3u32 })
+    m.insert("btn_primary_hover", SliceSpec { x: 140u32, y: 54u32, w: 24u32, h: 18u32, left: 3u32, right: 3u32, top: 3u32, bottom: 3u32 })
+    m.insert("tab_oak_active", SliceSpec { x: 0u32, y: 78u32, w: 28u32, h: 22u32, left: 6u32, right: 6u32, top: 6u32, bottom: 4u32 })
+    m.insert("tab_oak_inactive", SliceSpec { x: 32u32, y: 80u32, w: 28u32, h: 19u32, left: 6u32, right: 6u32, top: 6u32, bottom: 4u32 })
+    m.insert("tab_book_active", SliceSpec { x: 64u32, y: 78u32, w: 28u32, h: 22u32, left: 6u32, right: 6u32, top: 6u32, bottom: 4u32 })
+    m.insert("tab_book_inactive", SliceSpec { x: 96u32, y: 80u32, w: 28u32, h: 19u32, left: 6u32, right: 6u32, top: 6u32, bottom: 4u32 })
+    m
+}

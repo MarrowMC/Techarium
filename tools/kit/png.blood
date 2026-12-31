@@ -1,0 +1,413 @@
+namespace kit
+
+// Pure-Blood PNG binary encoder and decoder (all PNG color types/bit depths,
+// PLTE+tRNS, non-interlaced + Adam7, all 5 scanline filters, CRC-32 + Adler-32),
+// and DEFLATE-compressed RGBA8 PNG encoder. Zero external dependencies.
+// Image buffer ops live in image.blood.
+
+priv const MAX_DIM: u32 = 8192u32
+priv const MAX_PIXELS: u64 = 16_000_000u64
+priv const MAX_CHUNK_LEN: u64 = 0x7fff_ffffu64
+priv const MAX_DEFLATE_BLOCKS: u64 = 1_000_000u64
+// Zip-bomb guard for IDAT inflate: the compressed payload must carry at least
+// one byte per 1032 claimed output bytes, else the stream is rejected before
+// allocation (see inflate_zlib_checked).
+priv const MAX_DEFLATE_RATIO: u64 = 1032u64
+priv const MAX_STORED_BLOCK: u64 = 65535u64
+priv const IDAT_OVERHEAD_CAP: u64 = 1_048_576u64
+@derive(Copy, Eq)
+priv struct PngSpec {
+    bit_depth: u8
+    color_type: u8
+    has_trns_gray: bool
+    trns_gray: u16
+    has_trns_rgb: bool
+    trns_r: u16
+    trns_g: u16
+    trns_b: u16
+}
+@derive(Copy, Eq)
+priv struct PassGeom {
+    pw: u64
+    ph: u64
+    x0: u64
+    dx: u64
+    y0: u64
+    dy: u64
+    row_bytes: u64
+    bpp: u64
+}
+priv fn is_kind(kind: [u8], tag: [u8]) -> bool { kind[0] == tag[0] && kind[1] == tag[1] && kind[2] == tag[2] && kind[3] == tag[3] }
+priv fn is_ascii_alpha(b: u8) -> bool { (b >= 0x41u8 && b <= 0x5au8) || (b >= 0x61u8 && b <= 0x7au8) }
+priv fn is_valid_chunk_type(kind: [u8]) -> bool { is_ascii_alpha(kind[0]) && is_ascii_alpha(kind[1]) && is_ascii_alpha(kind[2]) && is_ascii_alpha(kind[3]) }
+priv fn iabs(v: i32) -> i32 { if v < 0i32 { 0i32 - v } else { v } }
+priv fn paeth(a: u32, b: u32, c: u32) -> u32 {
+    let p: i32 = a.to_i32() + b.to_i32() - c.to_i32()
+    let pa: i32 = iabs(p - a.to_i32())
+    let pb: i32 = iabs(p - b.to_i32())
+    let pc: i32 = iabs(p - c.to_i32())
+    if pa <= pb && pa <= pc { a } else if pb <= pc { b } else { c }
+}
+priv fn color_type_channels(color_type: u8) -> u64 {
+    match color_type {
+        0 => 1u64,
+        3 => 1u64,
+        2 => 3u64,
+        4 => 2u64,
+        6 => 4u64,
+        _ => 0u64
+    }
+}
+priv fn is_valid_bit_depth(bit_depth: u8) -> bool { bit_depth == 1u8 || bit_depth == 2u8 || bit_depth == 4u8 || bit_depth == 8u8 || bit_depth == 16u8 }
+priv fn is_valid_bit_depth_for_color(bit_depth: u8, color_type: u8) -> bool {
+    match color_type {
+        0 => is_valid_bit_depth(bit_depth),
+        3 => bit_depth == 1u8 || bit_depth == 2u8 || bit_depth == 4u8 || bit_depth == 8u8,
+        2 => bit_depth == 8u8 || bit_depth == 16u8,
+        4 => bit_depth == 8u8 || bit_depth == 16u8,
+        6 => bit_depth == 8u8 || bit_depth == 16u8,
+        _ => false
+    }
+}
+priv fn filter_bpp(channels: u64, bit_depth: u8) -> u64 { (channels * bit_depth.to_u64() + 7u64) / 8u64 }
+priv fn packed_row_bytes(width: u64, channels: u64, bit_depth: u8) -> u64 { (width * channels * bit_depth.to_u64() + 7u64) / 8u64 }
+priv fn adam7_pass(wu: u64, hu: u64, pass: u64, channels: u64, bit_depth: u8) -> PassGeom {
+    let x0_tbl: [u64; 7] = [0u64, 4u64, 0u64, 2u64, 0u64, 1u64, 0u64]
+    let dx_tbl: [u64; 7] = [8u64, 8u64, 4u64, 4u64, 2u64, 2u64, 1u64]
+    let y0_tbl: [u64; 7] = [0u64, 0u64, 4u64, 0u64, 2u64, 0u64, 1u64]
+    let dy_tbl: [u64; 7] = [8u64, 8u64, 8u64, 4u64, 4u64, 2u64, 2u64]
+    let x0: u64 = x0_tbl[pass]
+    let dx: u64 = dx_tbl[pass]
+    let y0: u64 = y0_tbl[pass]
+    let dy: u64 = dy_tbl[pass]
+    let pw: u64 = if wu > x0 { (wu - x0 + dx - 1u64) / dx } else { 0u64 }
+    let ph: u64 = if hu > y0 { (hu - y0 + dy - 1u64) / dy } else { 0u64 }
+    PassGeom { pw: pw, ph: ph, x0: x0, dx: dx, y0: y0, dy: dy, row_bytes: if pw > 0u64 { packed_row_bytes(pw, channels, bit_depth) } else { 0u64 }, bpp: filter_bpp(channels, bit_depth) }
+}
+priv fn compute_expected_raw(wu: u64, hu: u64, channels: u64, bit_depth: u8, interlace: u8) -> u64 {
+    if interlace == 0u8 { return hu * (packed_row_bytes(wu, channels, bit_depth) + 1u64) }
+    let total: u64 = 0u64
+    for p in 0..7u64 {
+        let g: PassGeom = adam7_pass(wu, hu, p, channels, bit_depth)
+        if g.pw > 0u64 && g.ph > 0u64 { total += g.ph * (g.row_bytes + 1u64) }
+    }
+    total
+}
+priv fn push_png_chunk(mut o: std.bytes.Bytes, kind: [u8], data: [u8]) {
+    o.push_u32_be(data.len().to_u32())
+    o.push_bytes(kind)
+    o.push_bytes(data)
+    o.push_u32_be(std.hash.crc32_from(std.hash.crc32_from(0u32, kind), data))
+}
+priv fn zlib_stored(src: [u8]) -> Vec<u8> {
+    let n: u64 = src.len()
+    let o: std.bytes.Bytes = std.bytes.Bytes.with_capacity(n + (n / MAX_STORED_BLOCK + 1u64) * 5u64 + 16u64)
+    o.push_byte(0x78u8)
+    o.push_byte(0x01u8)
+    let i: u64 = 0u64
+    loop {
+        let take: u64 = if n - i > MAX_STORED_BLOCK { MAX_STORED_BLOCK } else { n - i }
+        let last: bool = i + take >= n
+        o.push_byte(if last { 1u8 } else { 0u8 })
+        o.push_u16_le(take.to_u16())
+        o.push_u16_le(~take.to_u16())
+        if take > 0u64 { o.push_bytes(src[i..i + take]) }
+        i += take
+        if last { break }
+    }
+    o.push_u32_be(std.compress.deflate.adler32(src))
+    o.into_vec()
+}
+priv fn zlib_deflate(src: [u8]) -> Vec<u8> {
+    let n: u64 = src.len()
+    if n == 0u64 { return zlib_stored(src) }
+    let deflated: Vec<u8> = std.compress.deflate.deflate(src)
+    if deflated.len() >= n + (n / MAX_STORED_BLOCK + 1u64) * 5u64 { return zlib_stored(src) }
+    let o: std.bytes.Bytes = std.bytes.Bytes.with_capacity(deflated.len() + 6u64)
+    o.push_byte(0x78u8)
+    o.push_byte(0x9cu8)
+    o.push_bytes(deflated.view_of())
+    o.push_u32_be(std.compress.deflate.adler32(src))
+    o.into_vec()
+}
+pub fn encode_png(img: Image) -> Vec<u8> {
+    let wu: u64 = img.width.to_u64()
+    let hu: u64 = img.height.to_u64()
+    let row_bytes: u64 = wu * 4u64
+    let raw: std.bytes.Bytes = std.bytes.Bytes.with_capacity(hu * (row_bytes + 1u64))
+    let pix: [u8] = img.pixels.view_of()
+    for y in 0..hu {
+        raw.push_byte(0u8)
+        if row_bytes > 0u64 { raw.push_bytes(pix[y * row_bytes..y * row_bytes + row_bytes]) }
+    }
+    let z: Vec<u8> = zlib_deflate(raw.into_vec().view_of())
+    let hdr: std.bytes.Bytes = std.bytes.Bytes.with_capacity(13u64)
+    hdr.push_u32_be(img.width)
+    hdr.push_u32_be(img.height)
+    hdr.push_bytes(b"\x08\x06\x00\x00\x00")
+    let o: std.bytes.Bytes = std.bytes.Bytes.with_capacity(z.len() + 64u64)
+    o.push_bytes([0x89u8, 0x50u8, 0x4eu8, 0x47u8, 0x0du8, 0x0au8, 0x1au8, 0x0au8])
+    push_png_chunk(mut o, b"IHDR", hdr.view_of())
+    push_png_chunk(mut o, b"IDAT", z.view_of())
+    push_png_chunk(mut o, b"IEND", [])
+    o.into_vec()
+}
+priv fn unfilter_row(filter: u8, src: [u8], prev: [u8], bpp: u64, mut cur: Vec<u8>) fails { ToolError } {
+    if filter > 4u8 { fail tool_err("PNG bad scanline filter") }
+    for x in 0..src.len() {
+        let a: u32 = if filter == 1u8 || filter == 3u8 || filter == 4u8 { if x >= bpp { cur[x - bpp].to_u32() } else { 0u32 } } else { 0u32 }
+        let b: u32 = if filter == 2u8 || filter == 3u8 || filter == 4u8 { prev[x].to_u32() } else { 0u32 }
+        let c: u32 = if filter == 4u8 { if x >= bpp { prev[x - bpp].to_u32() } else { 0u32 } } else { 0u32 }
+        let pred: u32 = match filter {
+            0 => 0u32,
+            1 => a,
+            2 => b,
+            3 => (a + b) >> 1u32,
+            _ => paeth(a, b, c)
+        }
+        cur[x] = ((src[x].to_u32() + pred) & 0xffu32).to_u8()
+    }
+}
+priv fn inflate_zlib_checked(z: [u8], expected_raw: u64) -> Vec<u8> fails { ToolError } {
+    if z.len() < 6u64 { fail tool_err("PNG bad zlib header") }
+    let cmf: u32 = z[0].to_u32()
+    let flg: u32 = z[1].to_u32()
+    if (cmf & 0x0fu32) != 8u32 || (cmf >> 4u32) > 7u32 || (cmf * 256u32 + flg) % 31u32 != 0u32 || (flg & 0x20u32) != 0u32 { fail tool_err("PNG invalid zlib header") }
+    let payload_len: u64 = z.len() - 6u64
+    if expected_raw / MAX_DEFLATE_RATIO > payload_len { fail tool_err("PNG inflate size exceeds ratio limit") }
+    let window: u64 = 1u64 << ((cmf >> 4u32).to_u64() + 8u64)
+    let body: [u8] = z[2u64..z.len()]
+    let scaled: u64 = if body.len() > 8_388_608u64 { 67_108_864u64 } else { body.len() * 8u64 }
+    let hint: u64 = if expected_raw < (if scaled < 256u64 { 256u64 } else { scaled }) { expected_raw } else { if scaled < 256u64 { 256u64 } else { scaled } }
+    let opts: std.compress.deflate.Options = std.compress.deflate.Options { max_out: expected_raw, max_blocks: MAX_DEFLATE_BLOCKS, size_hint: hint }
+    let inf: std.compress.deflate.Inflated = try { std.compress.deflate.inflate_consumed(body, opts, window)? } catch { _ => fail tool_err("PNG deflate inflate failed") }
+    if inf.consumed > body.len() || z.len() - (2u64 + inf.consumed) < 4u64 { fail tool_err("PNG truncated zlib stream") }
+    if inf.bytes.len() != expected_raw { fail tool_err("PNG unexpected raw scanline byte count") }
+    if std.compress.deflate.adler32(inf.bytes.view_of()) != std.bytes.load_u32_be(z, 2u64 + inf.consumed) { fail tool_err("PNG adler32 checksum mismatch") }
+    move inf.bytes
+}
+priv fn unpack_sub8(cur: [u8], x: u64, bit_depth: u8) -> u8 {
+    if bit_depth == 8u8 { return cur[x] }
+    let bd: u64 = bit_depth.to_u64()
+    (cur[x / (8u64 / bd)] >> (8u64 - bd - (x % (8u64 / bd)) * bd).to_u8()) & ((1u32 << bit_depth.to_u32()) - 1u32).to_u8()
+}
+priv fn scale_gray_sub8(sample: u8, bit_depth: u8) -> u8 {
+    match bit_depth {
+        8 => sample,
+        4 => sample * 17u8,
+        2 => sample * 85u8,
+        _ => sample * 255u8
+    }
+}
+priv fn write_px(mut out: Vec<u8>, d: u64, r: u8, g: u8, b: u8, a: u8) {
+    out[d] = r
+    out[d + 1u64] = g
+    out[d + 2u64] = b
+    out[d + 3u64] = a
+}
+priv fn expand_rgba(spec: PngSpec, pw: u64, cur: [u8], dst_base: u64, dst_step: u64, mut out: Vec<u8>) {
+    let step: u64 = if spec.bit_depth == 8u8 { 4u64 } else { 8u64 }
+    let goff: u64 = if spec.bit_depth == 8u8 { 1u64 } else { 2u64 }
+    for x in 0..pw {
+        let i: u64 = x * step
+        write_px(mut out, dst_base + x * dst_step, cur[i], cur[i + goff], cur[i + goff * 2u64], cur[i + goff * 3u64])
+    }
+}
+priv fn expand_rgb(spec: PngSpec, pw: u64, cur: [u8], dst_base: u64, dst_step: u64, mut out: Vec<u8>) {
+    let step: u64 = if spec.bit_depth == 8u8 { 3u64 } else { 6u64 }
+    let goff: u64 = if spec.bit_depth == 8u8 { 1u64 } else { 2u64 }
+    for x in 0..pw {
+        let i: u64 = x * step
+        let hit: bool = if spec.bit_depth == 8u8 { spec.has_trns_rgb && cur[i].to_u16() == spec.trns_r && cur[i + 1u64].to_u16() == spec.trns_g && cur[i + 2u64].to_u16() == spec.trns_b } else { spec.has_trns_rgb && std.bytes.load_u16_be(cur, i) == spec.trns_r && std.bytes.load_u16_be(cur, i + 2u64) == spec.trns_g && std.bytes.load_u16_be(cur, i + 4u64) == spec.trns_b }
+        write_px(mut out, dst_base + x * dst_step, cur[i], cur[i + goff], cur[i + goff * 2u64], if hit { 0u8 } else { 255u8 })
+    }
+}
+priv fn expand_gray(spec: PngSpec, pw: u64, cur: [u8], dst_base: u64, dst_step: u64, mut out: Vec<u8>) {
+    if spec.bit_depth == 16u8 {
+        for x in 0..pw {
+            let i: u64 = x * 2u64
+            let g: u8 = cur[i]
+            write_px(mut out, dst_base + x * dst_step, g, g, g, if spec.has_trns_gray && std.bytes.load_u16_be(cur, i) == spec.trns_gray { 0u8 } else { 255u8 })
+        }
+    } else {
+        for x in 0..pw {
+            let raw_g: u8 = unpack_sub8(cur, x, spec.bit_depth)
+            let g: u8 = scale_gray_sub8(raw_g, spec.bit_depth)
+            write_px(mut out, dst_base + x * dst_step, g, g, g, if spec.has_trns_gray && raw_g.to_u16() == spec.trns_gray { 0u8 } else { 255u8 })
+        }
+    }
+}
+priv fn expand_gray_alpha(bit_depth: u8, pw: u64, cur: [u8], dst_base: u64, dst_step: u64, mut out: Vec<u8>) {
+    let step: u64 = if bit_depth == 8u8 { 2u64 } else { 4u64 }
+    let aoff: u64 = if bit_depth == 8u8 { 1u64 } else { 2u64 }
+    for x in 0..pw {
+        let i: u64 = x * step
+        write_px(mut out, dst_base + x * dst_step, cur[i], cur[i], cur[i], cur[i + aoff])
+    }
+}
+priv fn expand_indexed(spec: PngSpec, pw: u64, cur: [u8], pal: [u8], trns: [u8], dst_base: u64, dst_step: u64, mut out: Vec<u8>) fails { ToolError } {
+    let pal_count: u64 = pal.len() / 3u64
+    for x in 0..pw {
+        let idx: u64 = unpack_sub8(cur, x, spec.bit_depth).to_u64()
+        if idx >= pal_count { fail tool_err("PNG palette index out of range") }
+        write_px(mut out, dst_base + x * dst_step, pal[idx * 3u64], pal[idx * 3u64 + 1u64], pal[idx * 3u64 + 2u64], if idx < trns.len() { trns[idx] } else { 255u8 })
+    }
+}
+priv fn expand_row_into(spec: PngSpec, pw: u64, cur: [u8], pal: [u8], trns: [u8], dst_base: u64, dst_step: u64, mut out: Vec<u8>) fails { ToolError } {
+    match spec.color_type {
+        6 => expand_rgba(spec, pw, cur, dst_base, dst_step, mut out),
+        2 => expand_rgb(spec, pw, cur, dst_base, dst_step, mut out),
+        0 => expand_gray(spec, pw, cur, dst_base, dst_step, mut out),
+        4 => expand_gray_alpha(spec.bit_depth, pw, cur, dst_base, dst_step, mut out),
+        _ => expand_indexed(spec, pw, cur, pal, trns, dst_base, dst_step, mut out)?
+    }
+}
+priv fn decode_pass(spec: PngSpec, geom: PassGeom, wu: u64, raw_view: [u8], raw_start: u64, pal_view: [u8], trns_view: [u8], mut out: Vec<u8>) -> u64 fails { ToolError } {
+    if geom.pw == 0u64 || geom.ph == 0u64 { return raw_start }
+    let stride: u64 = geom.row_bytes + 1u64
+    let prev: Vec<u8> = Vec.filled<u8>(geom.row_bytes, 0u8)
+    let cur: Vec<u8> = Vec.filled<u8>(geom.row_bytes, 0u8)
+    for py in 0..geom.ph {
+        let row_off: u64 = raw_start + py * stride
+        unfilter_row(raw_view[row_off], raw_view[row_off + 1u64..row_off + stride], prev.view_of(), geom.bpp, mut cur)?
+        expand_row_into(spec, geom.pw, cur.view_of(), pal_view, trns_view, (geom.y0 + py * geom.dy) * wu * 4u64 + geom.x0 * 4u64, geom.dx * 4u64, mut out)?
+        let tmp: Vec<u8> = prev
+        prev = cur
+        cur = tmp
+    }
+    raw_start + geom.ph * stride
+}
+@derive(Copy, Eq)
+priv struct PngHeader {
+    width: u32
+    height: u32
+    bit_depth: u8
+    color_type: u8
+    interlace: u8
+    channels: u64
+    expected_raw: u64
+    max_idat: u64
+}
+@derive(Copy, Eq)
+priv struct PngFlags {
+    seen_ihdr: bool
+    seen_plte: bool
+    seen_trns: bool
+    seen_idat: bool
+    idat_ended: bool
+    seen_iend: bool
+}
+@derive(Copy, Eq)
+priv struct PngTrns {
+    has_gray: bool
+    gray: u16
+    has_rgb: bool
+    r: u16
+    g: u16
+    b: u16
+}
+priv fn parse_ihdr(data: [u8]) -> PngHeader fails { ToolError } {
+    if data.len() != 13u64 { fail tool_err("PNG bad IHDR") }
+    let w: u32 = std.bytes.load_u32_be(data, 0u64)
+    let h: u32 = std.bytes.load_u32_be(data, 4u64)
+    let bd: u8 = data[8]
+    let ct: u8 = data[9]
+    if w == 0u32 || h == 0u32 || w > MAX_DIM || h > MAX_DIM || w.to_u64() * h.to_u64() > MAX_PIXELS { fail tool_err("PNG invalid dimensions") }
+    let ch: u64 = color_type_channels(ct)
+    if ch == 0u64 || !is_valid_bit_depth(bd) || !is_valid_bit_depth_for_color(bd, ct) || data[10] != 0u8 || data[11] != 0u8 || (data[12] != 0u8 && data[12] != 1u8) { fail tool_err("PNG unsupported format") }
+    let expected: u64 = compute_expected_raw(w.to_u64(), h.to_u64(), ch, bd, data[12])
+    PngHeader { width: w, height: h, bit_depth: bd, color_type: ct, interlace: data[12], channels: ch, expected_raw: expected, max_idat: expected + (expected / MAX_STORED_BLOCK + 2u64) * 16u64 + IDAT_OVERHEAD_CAP }
+}
+priv fn parse_plte(data: [u8], hdr: PngHeader, flags: PngFlags, mut palette: std.bytes.Bytes) fails { ToolError } {
+    if flags.seen_plte || flags.seen_idat || flags.seen_trns || hdr.color_type == 0u8 || hdr.color_type == 4u8 || data.len() < 3u64 || data.len() > 768u64 || data.len() % 3u64 != 0u64 { fail tool_err("PNG bad PLTE") }
+    if hdr.color_type == 3u8 {
+        if data.len() / 3u64 > (1u64 << hdr.bit_depth.to_u64()) { fail tool_err("PNG PLTE too large") }
+        palette.push_bytes(data)
+    }
+}
+priv fn parse_trns(data: [u8], hdr: PngHeader, flags: PngFlags, pal_len: u64, mut trns: std.bytes.Bytes, mut state: PngTrns) fails { ToolError } {
+    if flags.seen_trns || flags.seen_idat || hdr.color_type == 4u8 || hdr.color_type == 6u8 { fail tool_err("PNG bad tRNS") }
+    if hdr.color_type == 3u8 {
+        if !flags.seen_plte || data.len() > pal_len / 3u64 { fail tool_err("PNG bad indexed tRNS") }
+        if data.len() > 0u64 { trns.push_bytes(data) }
+    } else if hdr.color_type == 0u8 {
+        if data.len() != 2u64 { fail tool_err("PNG bad gray tRNS") }
+        state.gray = std.bytes.load_u16_be(data, 0u64)
+        state.has_gray = true
+    } else {
+        if data.len() != 6u64 { fail tool_err("PNG bad rgb tRNS") }
+        state.r = std.bytes.load_u16_be(data, 0u64)
+        state.g = std.bytes.load_u16_be(data, 2u64)
+        state.b = std.bytes.load_u16_be(data, 4u64)
+        state.has_rgb = true
+    }
+}
+priv fn decode_chunk(kind: [u8], data: [u8], is_last: bool, mut hdr: PngHeader, mut flags: PngFlags, mut state: PngTrns, mut palette: std.bytes.Bytes, mut trns: std.bytes.Bytes, mut idat: std.bytes.Bytes) fails { ToolError } {
+    if is_kind(kind, b"IHDR") {
+        if flags.seen_ihdr { fail tool_err("PNG bad IHDR") }
+        hdr = parse_ihdr(data)?
+        flags.seen_ihdr = true
+    } else if !flags.seen_ihdr { fail tool_err("PNG missing IHDR first")
+    } else if is_kind(kind, b"PLTE") {
+        parse_plte(data, hdr, flags, mut palette)?
+        flags.seen_plte = true
+    } else if is_kind(kind, b"tRNS") {
+        parse_trns(data, hdr, flags, palette.len(), mut trns, mut state)?
+        flags.seen_trns = true
+    } else if is_kind(kind, b"IDAT") {
+        if flags.idat_ended { fail tool_err("PNG non-consecutive IDAT") }
+        flags.seen_idat = true
+        if data.len() > hdr.max_idat || idat.len() > hdr.max_idat - data.len() { fail tool_err("PNG IDAT too large") }
+        if data.len() > 0u64 { idat.push_bytes(data) }
+    } else if is_kind(kind, b"IEND") {
+        if data.len() != 0u64 || !is_last { fail tool_err("PNG bad IEND") }
+        flags.seen_iend = true
+    } else {
+        if !is_valid_chunk_type(kind) { fail tool_err("PNG bad chunk type") }
+        if flags.seen_idat { flags.idat_ended = true }
+        if (kind[0] & 0x20u8) == 0u8 { fail tool_err("PNG unknown critical chunk") }
+    }
+}
+priv fn decode_pixels(raw: [u8], hdr: PngHeader, state: PngTrns, pal: [u8], trns: [u8]) -> Image fails { ToolError } {
+    let spec: PngSpec = PngSpec { bit_depth: hdr.bit_depth, color_type: hdr.color_type, has_trns_gray: state.has_gray, trns_gray: state.gray, has_trns_rgb: state.has_rgb, trns_r: state.r, trns_g: state.g, trns_b: state.b }
+    let out: Vec<u8> = Vec.filled<u8>(hdr.width.to_u64() * hdr.height.to_u64() * 4u64, 0u8)
+    if hdr.interlace == 0u8 {
+        decode_pass(spec, PassGeom { pw: hdr.width.to_u64(), ph: hdr.height.to_u64(), x0: 0u64, dx: 1u64, y0: 0u64, dy: 1u64, row_bytes: packed_row_bytes(hdr.width.to_u64(), hdr.channels, hdr.bit_depth), bpp: filter_bpp(hdr.channels, hdr.bit_depth) }, hdr.width.to_u64(), raw, 0u64, pal, trns, mut out)?
+    } else {
+        let raw_off: u64 = 0u64
+        for p in 0..7u64 { raw_off = decode_pass(spec, adam7_pass(hdr.width.to_u64(), hdr.height.to_u64(), p, hdr.channels, hdr.bit_depth), hdr.width.to_u64(), raw, raw_off, pal, trns, mut out)? }
+    }
+    Image { width: hdr.width, height: hdr.height, pixels: move out }
+}
+pub fn decode_png(png: [u8]) -> Image fails { ToolError } {
+    let sig: [u8; 8] = [0x89u8, 0x50u8, 0x4eu8, 0x47u8, 0x0du8, 0x0au8, 0x1au8, 0x0au8]
+    if png.len() < 8u64 { fail tool_err("PNG truncated") }
+    for i in 0..8u64 { if png[i] != sig[i] { fail tool_err("PNG bad signature") } }
+    let total: u64 = png.len()
+    let hdr: PngHeader = PngHeader { width: 0u32, height: 0u32, bit_depth: 0u8, color_type: 0u8, interlace: 0u8, channels: 0u64, expected_raw: 0u64, max_idat: 0u64 }
+    let flags: PngFlags = PngFlags { seen_ihdr: false, seen_plte: false, seen_trns: false, seen_idat: false, idat_ended: false, seen_iend: false }
+    let state: PngTrns = PngTrns { has_gray: false, gray: 0u16, has_rgb: false, r: 0u16, g: 0u16, b: 0u16 }
+    let palette: std.bytes.Bytes = std.bytes.Bytes.new()
+    let trns: std.bytes.Bytes = std.bytes.Bytes.new()
+    let idat: std.bytes.Bytes = std.bytes.Bytes.new()
+    let pos: u64 = 8u64
+    while pos < total {
+        if total - pos < 12u64 { fail tool_err("PNG truncated chunk") }
+        let clen: u64 = std.bytes.load_u32_be(png, pos).to_u64()
+        if clen > MAX_CHUNK_LEN || total - pos - 12u64 < clen { fail tool_err("PNG bad chunk length") }
+        let kind: [u8] = png[pos + 4u64..pos + 8u64]
+        let data: [u8] = png[pos + 8u64..pos + 8u64 + clen]
+        if std.bytes.load_u32_be(png, pos + 8u64 + clen) != std.hash.crc32_from(std.hash.crc32_from(0u32, kind), data) { fail tool_err("PNG chunk CRC mismatch") }
+        decode_chunk(kind, data, pos + 12u64 + clen == total, mut hdr, mut flags, mut state, mut palette, mut trns, mut idat)?
+        if is_kind(kind, b"IEND") { break }
+        pos = pos + 12u64 + clen
+    }
+    if !flags.seen_ihdr || !flags.seen_idat || !flags.seen_iend || (hdr.color_type == 3u8 && !flags.seen_plte) { fail tool_err("PNG incomplete image") }
+    decode_pixels(inflate_zlib_checked(idat.view_of(), hdr.expected_raw)?.view_of(), hdr, state, palette.view_of(), trns.view_of())?
+}
+pub fn read_png(path: str) -> Image needs { std.sys.Fs } fails { ToolError } {
+    decode_png(read_bytes(path)?.view_of())?
+}
+pub fn write_png(path: str, img: Image) needs { std.sys.Fs } fails { ToolError } {
+    write_bytes(path, encode_png(img).view_of())?
+}

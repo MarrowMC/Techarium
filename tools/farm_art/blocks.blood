@@ -1,0 +1,262 @@
+namespace farm_art
+
+// Declarative voxel block model interpreter.
+// Compiles architectural & kitchen blocks from tools/farm_art/art/blocks.json
+// and optional modpack art.json.blocks into canonical Minecraft Model structs.
+
+priv fn blk_num(v: std.json.Value, ctx: str) -> N fails { kit.ToolError } {
+    match kit.json_as_i64(v) {
+        .Some(i) => num_i(i),
+        .None => match kit.json_as_f64(v) {
+            .Some(f) => if f == std.f64.trunc(f) && f > -1000000.0 && f < 1000000.0 { num_i(f.to_i64()) } else { num_f(f) },
+            .None => fail kit.tool_err("$ctx: expected number")
+        }
+    }
+}
+
+priv fn blk_vec3(obj: std.json.Value, key: str, ctx: str) -> (N, N, N) fails { kit.ToolError } {
+    let xs: Vec<std.json.Value> = kit.json_req_list(obj, key, ctx)?
+    if xs.len() != 3u64 {
+        fail kit.tool_err("$ctx.$key requires 3 coordinates")
+    }
+    (blk_num(xs[0].clone(), ctx)?, blk_num(xs[1].clone(), ctx)?, blk_num(xs[2].clone(), ctx)?)
+}
+
+priv fn blk_swatch(v: std.json.Value, ctx: str) -> Swatch fails { kit.ToolError } {
+    match kit.json_as_str(v) {
+        .Some(name) => return sw_full(name),
+        .None => {}
+    }
+    let xs: Vec<std.json.Value> = match kit.json_as_list(v) {
+        .Some(l) => move l,
+        .None => fail kit.tool_err("$ctx: expected texture string or [tex, u0, v0, u1, v1]")
+    }
+    if xs.len() != 5u64 {
+        fail kit.tool_err("$ctx: swatch requires [tex, u0, v0, u1, v1]")
+    }
+    let tname: str = match kit.json_as_str(xs[0].clone()) { .Some(s) => move s, .None => fail kit.tool_err("$ctx: bad swatch texture") }
+    let s: Swatch = sw(tname, blk_num(xs[1].clone(), ctx)?, blk_num(xs[2].clone(), ctx)?, blk_num(xs[3].clone(), ctx)?, blk_num(xs[4].clone(), ctx)?)
+    if !sw_in_range(s) {
+        fail kit.tool_err("$ctx: swatch UV coordinates must be in 0..=16")
+    }
+    s
+}
+
+priv fn blk_check_unit(f: (N, N, N), t: (N, N, N), ctx: str) fails { kit.ToolError } {
+    let ax: f64 = nval(f.0)
+    let ay: f64 = nval(f.1)
+    let az: f64 = nval(f.2)
+    let bx: f64 = nval(t.0)
+    let by: f64 = nval(t.1)
+    let bz: f64 = nval(t.2)
+    if !(ax >= 0.0 && ax < bx && bx <= 16.0 && ay >= 0.0 && ay < by && by <= 16.0 && az >= 0.0 && az < bz && bz <= 16.0) {
+        fail kit.tool_err("$ctx: box requires 0 <= from < to <= 16")
+    }
+}
+
+priv fn blk_check_panel(f: (N, N, N), t: (N, N, N), tall: bool, ctx: str) fails { kit.ToolError } {
+    let lo: f64 = if tall { -16.0 } else { 0.0 }
+    let hi: f64 = if tall { 32.0 } else { 16.0 }
+    let ax: f64 = nval(f.0)
+    let ay: f64 = nval(f.1)
+    let az: f64 = nval(f.2)
+    let bx: f64 = nval(t.0)
+    let by: f64 = nval(t.1)
+    let bz: f64 = nval(t.2)
+    if !(ax >= lo && ax <= bx && bx <= hi && ay >= lo && ay <= by && by <= hi && az >= lo && az <= bz && bz <= hi) {
+        fail kit.tool_err("$ctx: panel bounds out of range")
+    }
+    let flat: u64 = (if ax == bx { 1u64 } else { 0u64 }) + (if ay == by { 1u64 } else { 0u64 }) + (if az == bz { 1u64 } else { 0u64 })
+    if flat != 1u64 {
+        fail kit.tool_err("$ctx: panel must be flat along exactly one axis")
+    }
+}
+
+priv fn blk_face_opt(obj: std.json.Value, side: str, ctx: str) -> FaceOpt fails { kit.ToolError } {
+    match kit.json_obj_get(obj, side) {
+        .None => face_inherit(),
+        .Some(v) => match kit.json_as_str(v) {
+            .Some(s) => if s == "hide" { face_hide() } else { face_mat(s) },
+            .None => face_swatch(blk_swatch(v, "$ctx.$side")?)
+        }
+    }
+}
+
+priv fn blk_rot_opt(obj: std.json.Value, ctx: str) -> RotOpt fails { kit.ToolError } {
+    match kit.json_obj_get(obj, "rot") {
+        .None => no_rot(),
+        .Some(v) => {
+            let xs: Vec<std.json.Value> = match kit.json_as_list(v) { .Some(l) => move l, .None => fail kit.tool_err("$ctx.rot must be array") }
+            if xs.len() != 5u64 {
+                fail kit.tool_err("$ctx.rot requires [axis, angle, ox, oy, oz]")
+            }
+            let axis: str = match kit.json_as_str(xs[0].clone()) { .Some(s) => move s, .None => fail kit.tool_err("$ctx.rot bad axis") }
+            rot(axis, blk_num(xs[1].clone(), ctx)?, blk_num(xs[2].clone(), ctx)?, blk_num(xs[3].clone(), ctx)?, blk_num(xs[4].clone(), ctx)?)
+        }
+    }
+}
+
+priv fn blk_apply_op(mut m: Model, part: std.json.Value, ctx: str) fails { kit.ToolError } {
+    let op: str = kit.json_req_str(part, "op", ctx)?
+    if op == "box" {
+        let f: (N, N, N) = blk_vec3(part, "from", ctx)?
+        let t: (N, N, N) = blk_vec3(part, "to", ctx)?
+        let tall: bool = kit.json_opt_bool(part, "tall", false)
+        let r: RotOpt = blk_rot_opt(part, ctx)?
+        let fmat: FaceMat = match kit.json_obj_get(part, "swatch") {
+            .Some(sv) => fm_sw(blk_swatch(sv, "$ctx.swatch")?),
+            .None => fm_mat(kit.json_req_str(part, "mat", ctx)?)
+        }
+        let ow: FaceOpt = blk_face_opt(part, "west", ctx)?
+        let oe: FaceOpt = blk_face_opt(part, "east", ctx)?
+        let od: FaceOpt = blk_face_opt(part, "down", ctx)?
+        let ou: FaceOpt = blk_face_opt(part, "up", ctx)?
+        let ono: FaceOpt = blk_face_opt(part, "north", ctx)?
+        let os: FaceOpt = blk_face_opt(part, "south", ctx)?
+        let lo: f64 = if tall { -16.0 } else { 0.0 }
+        let hi: f64 = if tall { 32.0 } else { 16.0 }
+        let ax: f64 = nval(f.0)
+        let ay: f64 = nval(f.1)
+        let az: f64 = nval(f.2)
+        let bx: f64 = nval(t.0)
+        let by: f64 = nval(t.1)
+        let bz: f64 = nval(t.2)
+        if !(ax >= 0.0 && ax < bx && bx <= 16.0 && az >= 0.0 && az < bz && bz <= 16.0 && ay >= lo && ay < by && by <= hi) {
+            fail kit.tool_err("$ctx: box bounds out of range")
+        }
+        if box6_is_outside(ax, ay, az, bx, by, bz) && !(fmat.is_sw || box6_opts_sw(ow, oe, od, ou, ono, os)) {
+            fail kit.tool_err("$ctx: tall box extending outside 0..=16 requires a swatch")
+        }
+        let _ = model_box6(mut m, fmat, f.0, f.1, f.2, t.0, t.1, t.2, tall, r, ow, oe, od, ou, ono, os)
+    } else if op == "rim" {
+        let mat: str = kit.json_req_str(part, "mat", ctx)?
+        let f: (N, N, N) = blk_vec3(part, "from", ctx)?
+        let t: (N, N, N) = blk_vec3(part, "to", ctx)?
+        blk_check_unit(f, t, ctx)?
+        let wall: N = match kit.json_obj_get(part, "wall") { .Some(v) => blk_num(v, "$ctx.wall")?, .None => fail kit.tool_err("$ctx missing wall") }
+        let wv: f64 = nval(wall)
+        if wv <= 0.0 || wv > (nval(t.0) - nval(f.0)) || wv * 2.0 >= (nval(t.2) - nval(f.2)) {
+            fail kit.tool_err("$ctx: rim wall exceeds box interior span")
+        }
+        rim(mut m, mat, f.0, f.1, f.2, t.0, t.1, t.2, wall)
+    } else if op == "feet" {
+        let mat: str = kit.json_req_str(part, "mat", ctx)?
+        let f: (N, N, N) = blk_vec3(part, "from", ctx)?
+        let t: (N, N, N) = blk_vec3(part, "to", ctx)?
+        blk_check_unit(f, t, ctx)?
+        let sz: N = match kit.json_obj_get(part, "size") { .Some(v) => blk_num(v, "$ctx.size")?, .None => fail kit.tool_err("$ctx missing size") }
+        let sv: f64 = nval(sz)
+        if sv <= 0.0 || sv > (nval(t.0) - nval(f.0)) || sv > (nval(t.2) - nval(f.2)) {
+            fail kit.tool_err("$ctx: feet size exceeds footprint")
+        }
+        feet(mut m, mat, f.0, f.1, f.2, t.0, t.1, t.2, sz)
+    } else if op == "faceplate" {
+        let mat: str = kit.json_req_str(part, "mat", ctx)?
+        let f: (N, N, N) = blk_vec3(part, "from", ctx)?
+        let t: (N, N, N) = blk_vec3(part, "to", ctx)?
+        blk_check_unit(f, t, ctx)?
+        let both: bool = kit.json_opt_bool(part, "both", false)
+        faceplate(mut m, mat, f.0, f.1, f.2, t.0, t.1, t.2, both)
+    } else if op == "spout" {
+        let p: (N, N, N) = blk_vec3(part, "pos", ctx)?
+        let px: f64 = nval(p.0)
+        let py: f64 = nval(p.1)
+        let pz: f64 = nval(p.2)
+        if px < 1.5 || px > 14.5 || py < 1.25 || py > 14.0 || pz < 3.0 || pz > 16.0 {
+            fail kit.tool_err("$ctx: spout pos outside safe unit-cube margins")
+        }
+        spout(mut m, p.0, p.1, p.2)
+    } else if op == "panel" {
+        let tex: Swatch = match kit.json_obj_get(part, "tex") { .Some(v) => blk_swatch(v, "$ctx.tex")?, .None => fail kit.tool_err("$ctx missing tex") }
+        let f: (N, N, N) = blk_vec3(part, "from", ctx)?
+        let t: (N, N, N) = blk_vec3(part, "to", ctx)?
+        let tall: bool = kit.json_opt_bool(part, "tall", false)
+        blk_check_panel(f, t, tall, ctx)?
+        match kit.json_obj_get(part, "turn") {
+            .Some(tv) => {
+                let xs: Vec<std.json.Value> = match kit.json_as_list(tv) { .Some(l) => move l, .None => fail kit.tool_err("$ctx.turn must be [axis, angle]") }
+                if xs.len() != 2u64 {
+                    fail kit.tool_err("$ctx.turn requires [axis, angle]")
+                }
+                let axis: str = match kit.json_as_str(xs[0].clone()) { .Some(s) => move s, .None => fail kit.tool_err("$ctx.turn bad axis") }
+                let _ = model_panel_turn(mut m, tex, f.0, f.1, f.2, t.0, t.1, t.2, tall, axis, blk_num(xs[1].clone(), ctx)?)
+            },
+            .None => {
+                let _ = model_panel(mut m, tex, f.0, f.1, f.2, t.0, t.1, t.2, tall)
+            }
+        }
+    } else if op == "cross" {
+        let tex: Swatch = match kit.json_obj_get(part, "tex") { .Some(v) => blk_swatch(v, "$ctx.tex")?, .None => fail kit.tool_err("$ctx missing tex") }
+        let p: (N, N, N) = blk_vec3(part, "pos", ctx)?
+        let w: N = match kit.json_obj_get(part, "w") { .Some(v) => blk_num(v, "$ctx.w")?, .None => fail kit.tool_err("$ctx missing w") }
+        let h: N = match kit.json_obj_get(part, "h") { .Some(v) => blk_num(v, "$ctx.h")?, .None => fail kit.tool_err("$ctx missing h") }
+        let tall: bool = kit.json_opt_bool(part, "tall", false)
+        let lo: f64 = if tall { -16.0 } else { 0.0 }
+        let hi: f64 = if tall { 32.0 } else { 16.0 }
+        let px: f64 = nval(p.0)
+        let py: f64 = nval(p.1)
+        let pz: f64 = nval(p.2)
+        let wv: f64 = nval(w)
+        let hv: f64 = nval(h)
+        if wv <= 0.0 || hv <= 0.0 || px - wv / 2.0 < lo || px + wv / 2.0 > hi || py < lo || py + hv > hi || pz < lo || pz > hi {
+            fail kit.tool_err("$ctx: cross bounds out of range")
+        }
+        let _ = model_cross(mut m, tex, p.0, p.1, p.2, w, h, tall)
+    } else {
+        fail kit.tool_err("$ctx: unknown voxel op '$op'")
+    }
+}
+
+priv fn build_block_model(name: str, spec: std.json.Value, lib: ArtLib) -> Model needs { std.sys.Fs } fails { kit.ToolError } {
+    let ctx: str = "block $name"
+    let tile_name: str = kit.json_req_str(spec, "tile", ctx)?
+    let foliage: bool = kit.json_opt_bool(spec, "foliage", false)
+    let m: Model = model_new(name, art_tex_req(lib, tile_name)?, foliage)
+    let part_tex: str = kit.json_opt_str(spec, "particle")
+    if part_tex.len() > 0u64 {
+        m.particle = move part_tex
+    }
+    match kit.json_obj_get(spec, "tiles") {
+        .Some(tv) => match kit.json_as_list(tv) {
+            .Some(xs) => {
+                for item in xs {
+                    let tn: str = match kit.json_as_str(item) { .Some(s) => move s, .None => fail kit.tool_err("$ctx.tiles entry must be string") }
+                    m.tiles.insert(tn.clone(), art_tex_req(lib, tn)?)
+                }
+            },
+            .None => fail kit.tool_err("$ctx.tiles must be array")
+        },
+        .None => {}
+    }
+    match kit.json_obj_get(spec, "details") {
+        .Some(dv) => match dv {
+            .Object { keys, values } => {
+                let i: u64 = 0u64
+                while i < std.buf.len(keys) {
+                    let tag: str = std.buf.get(keys, i).clone()
+                    let src: str = match kit.json_as_str(std.buf.get(values, i).clone()) { .Some(s) => move s, .None => fail kit.tool_err("$ctx.details.$tag must be string") }
+                    let _ = model_detail(mut m, tag, art_tex_req(lib, src)?)
+                    i += 1u64
+                }
+            },
+            _ => fail kit.tool_err("$ctx.details must be object")
+        },
+        .None => {}
+    }
+    let parts: Vec<std.json.Value> = kit.json_req_list(spec, "parts", ctx)?
+    let idx: u64 = 0u64
+    while idx < parts.len() {
+        blk_apply_op(mut m, parts[idx].clone(), "$ctx.parts[$idx]")?
+        idx += 1u64
+    }
+    m
+}
+
+priv fn push_all_blocks(mut out: Vec<Model>, lib: ArtLib) needs { std.sys.Fs } fails { kit.ToolError } {
+    for name in lib.block_order {
+        match lib.blocks.lookup(name.clone()) {
+            .Some(spec) => out.push(build_block_model(name, spec, lib)?),
+            .None => {}
+        }
+    }
+}

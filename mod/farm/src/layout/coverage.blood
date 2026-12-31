@@ -1,0 +1,135 @@
+namespace farm
+
+/// An improvement counts once, even where several devices overlap.
+@derive(Copy, Eq)
+pub struct FieldBenefits {
+    pub sheltered: bool = false
+    pub irrigated: bool = false
+    pub pollinated: bool = false
+    pub support: bool = false
+    pub flooded: bool = false
+}
+
+/// Compute once for each structural edit. Worker movement and changing
+/// ripeness leave this map valid.
+pub struct Coverage {
+    priv area: Bounds
+    priv benefits: Vec<FieldBenefits>
+    priv openings: Vec<u32>
+}
+
+/// An unobserved site has no benefits.
+pub fn Coverage.at(c: Coverage, p: Tile) -> FieldBenefits {
+    let .Some(i) = c.area.index_at(p) else { return FieldBenefits {} }
+    c.benefits[i]
+}
+
+/// Nearest missing pane or exposed edge in the same room, if any.
+pub fn Coverage.opening(c: Coverage, p: Tile) -> Option<Tile> {
+    let i = c.area.index_at(p)?
+    if c.openings[i] == UNREACHED { return .None }
+    .Some(c.area.tile_at(c.openings[i].to_u64()))
+}
+
+priv fn partition(kind: LandKind) -> bool { kind is .Wall || kind is .Door }
+
+// Flood inward from all leaks at once. Each sheltered column loses its bonus
+// at most once, retaining the position of the nearest break for repairs.
+priv fn Layout.enclosure(land: Layout, mut queue: Vec<u32>) -> Coverage {
+    let benefits = Vec.with_capacity<FieldBenefits>(land.cells.len())
+    let openings = Vec.filled<u32>(land.cells.len(), UNREACHED)
+    for i in 0..land.cells.len() {
+        let cell = land.cells[i]
+        if partition(cell.kind) {
+            benefits.push(FieldBenefits {})
+            continue
+        }
+        let known = !(cell.kind is .Unknown || cell.kind is .Protected)
+        let sealed = known && cell.roof && land.area.inside(land.area.tile_at(i))
+        benefits.push(FieldBenefits {
+            sheltered: sealed, support: known && cell.supported(), flooded: known && cell.under_water()
+        })
+        if !sealed {
+            openings[i] = i.to_u32()
+            queue.push(i.to_u32())
+        }
+    }
+    let cursor = 0u64
+    while cursor < queue.len() {
+        let i = queue[cursor].to_u64()
+        cursor += 1
+        for side in [0u8, 1u8, 2u8, 3u8] {
+            let .Some(j) = land.area.neighbor(i, side) else { continue }
+            if !benefits[j].sheltered { continue }
+            benefits[j].sheltered = false
+            openings[j] = openings[i]
+            queue.push(j.to_u32())
+        }
+    }
+    Coverage { area: land.area, benefits: move benefits, openings: move openings }
+}
+
+@derive(Copy)
+priv enum Flow { Supply, Spray, Nectar, Bees }
+
+priv fn Flow.source(flow: Flow, kind: LandKind, supplied: bool) -> bool {
+    match flow {
+        .Supply => kind is .Water,
+        .Spray => supplied && kind is .Sprinkler,
+        .Nectar => kind is .Flowers,
+        .Bees => supplied && kind is .Hive,
+    }
+}
+
+priv fn Flow.passes(flow: Flow, kind: LandKind) -> bool {
+    if flow is .Supply { return kind is .Channel || kind is .Sprinkler }
+    !(partition(kind) || kind is .Unknown || kind is .Protected || kind is .Blocked
+        || kind is .Boundary || kind is .Gate)
+}
+
+// Two passes per resource. First find connected devices, then spread the
+// benefit only from those devices. Reuse one queue and distance array.
+priv fn Layout.spread(land: Layout, flow: Flow, mut distances: Vec<u32>, mut queue: Vec<u32>) {
+    let range = match flow {
+        .Supply => std.u32.MAX,
+        .Spray => 4u32,
+        .Nectar => 4u32,
+        .Bees => 6u32,
+    }
+    queue.clear()
+    for i in 0..land.cells.len() {
+        if flow.source(land.cells[i].kind, distances[i] != UNREACHED) {
+            distances[i] = 0
+            queue.push(i.to_u32())
+        } else {
+            distances[i] = UNREACHED
+        }
+    }
+    let cursor = 0u64
+    while cursor < queue.len() {
+        let i = queue[cursor].to_u64()
+        cursor += 1
+        if distances[i] >= range { continue }
+        for side in [0u8, 1u8, 2u8, 3u8] {
+            let .Some(j) = land.area.neighbor(i, side) else { continue }
+            if distances[j] != UNREACHED || !flow.passes(land.cells[j].kind) { continue }
+            distances[j] = distances[i] + 1
+            queue.push(j.to_u32())
+        }
+    }
+}
+
+/// A water source feeds connected channels and sprinkler heads. Nearby
+/// flowers enable hives. Neither spray nor bees can cross room partitions.
+fn Layout.conditions(land: Layout) -> Coverage {
+    let queue = Vec.with_capacity<u32>(land.cells.len())
+    let map = land.enclosure(mut queue)
+    let distances = Vec.filled<u32>(land.cells.len(), UNREACHED)
+    land.spread(.Supply, mut distances, mut queue)
+    land.spread(.Spray, mut distances, mut queue)
+    for i in 0..land.cells.len() { map.benefits[i].irrigated = distances[i] != UNREACHED }
+    land.spread(.Nectar, mut distances, mut queue)
+    land.spread(.Bees, mut distances, mut queue)
+    for i in 0..land.cells.len() { map.benefits[i].pollinated = distances[i] != UNREACHED }
+    move map
+}

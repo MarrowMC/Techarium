@@ -1,0 +1,173 @@
+namespace farm
+
+/// A render cell is a projection, never a second source of harvestable items.
+@derive(Eq, std.Json)
+pub struct Piece {
+    pub spot: Spot
+    pub block: str
+}
+
+fn crop_block(c: Crop, stage: u32) -> str {
+    "techarium:crop_${short_name(c.id)}_$stage"
+}
+
+pub fn Site.model(site: Site, c: Crop) -> str {
+    if site.plant.spent { return "minecraft:air" }
+    crop_block(c, crop_stage(site.plant, c))
+}
+
+fn Tile.offset(p: Tile, dx: i32, dz: i32) -> Tile {
+    Tile { x: p.x + dx, z: p.z + dz }
+}
+
+pub fn tree_frame(p: Tile) -> Vec<Piece> {
+    let frame = Vec.new<Piece>()
+    for height in 0i32..3 {
+        frame.push(Piece { spot: Spot { at: p, height }, block: "techarium:orchard_trunk" })
+    }
+    // Rounded 3-tier crown (heights 3..5) over the 4 lower fruiting boughs at height 2:
+    // h=3 is a rounded 5x5 skirt (corners clipped), h=4 is a 3x3 dome, h=5 is a '+' top cap.
+    for height in 3i32..=5 {
+        let radius = if height == 3 { 2i32 } else { 1i32 }
+        for x in -radius..=radius {
+            for z in -radius..=radius {
+                if height == 3 && x * x + z * z > 5 { continue }
+                if height == 5 && x * x + z * z > 1 { continue }
+                frame.push(Piece { spot: Spot { at: p.offset(x, z), height }, block: "techarium:orchard_bough" })
+            }
+        }
+    }
+    move frame
+}
+
+priv fn cluster(root: Tile, c: Crop, i: i32, along_x: bool) -> Spot {
+    if c.habit == "tree" {
+        // Start with the four cardinal branches, then fill the outer crown.
+        let dx: [i32; 16] = [1, 0, -1, 0, 1, -1, -1, 1, 2, 0, -2, 0, 2, -2, -2, 2]
+        let dz: [i32; 16] = [0, 1, 0, -1, 1, 1, -1, -1, 0, 2, 0, -2, 1, 1, -1, -1]
+        return Spot { at: root.offset(dx[i.to_u64()], dz[i.to_u64()]), height: 2 }
+    }
+    let raised = c.habit == "canopy"
+    let levels = if raised { 1 } else { c.headroom.to_i32() }
+    let across = i / levels
+    let p = if along_x { root.offset(0, across) } else { root.offset(across, 0) }
+    Spot { at: p, height: if raised { 2 } else { i % levels } }
+}
+
+/// Preflight all sites and the one planting cost before the inventory adapter
+/// is allowed to debit a seed. The host also checks every affected world cell.
+pub struct Planting {
+    pub sites: Vec<Site>
+    pub pieces: Vec<Piece>
+    pub grafted: bool
+    pub strain_boost: Option<Strain> = .None
+}
+
+pub fn plan_planting(g: Garden, field: Field, rules: Rules, root: Tile, c: Crop, use_graft: bool) -> Result<Planting, str> {
+    if !c.enabled { return .Err("This variety is disabled.") }
+    if c.sites == 0 || c.sites > 16 || c.headroom == 0 {
+        return .Err("This variety needs between 1 and 16 fruit sites and nonzero headroom.")
+    }
+    if g.next_key > std.u64.MAX - c.sites.to_u64() { return .Err("Site identifiers are exhausted.") }
+    let row = 0u64
+    let along_x = false
+    if g.row_at(root) is .Some(i) {
+        row = g.rows[i].id
+        let run = g.rows[i].cells
+        along_x = run.len() > 1 && run[0].x != run[1].x
+    } else if rules.require_rows { return .Err("Use a row marker on both ends of this bed.") }
+    let need = plant_space(c.habit, c.spacing, c.headroom, c.root_depth)
+    if field.land.planting(root, need) is .Some(problem) { return .Err(problem.hint()) }
+    let sites = Vec.new<Site>()
+    let pieces = if c.habit == "tree" { tree_frame(root) } else { Vec.new<Piece>() }
+    let elevation = field.land.at(root).elevation
+    for i in 0..pieces.len() { pieces[i].spot.height += elevation }
+    let planted = sow(c)
+    for n in 0..c.sites {
+        let fruit = cluster(root, c, n.to_i32(), along_x)
+        fruit.height += elevation
+        if !field.terrain.area.inside(fruit.at) { return .Err("Keep all the fruit inside the boundary.") }
+        if g.site_at(fruit) is .Some(j) && !g.sites[j].plant.spent { return .Err("This branch would overlap another plant.") }
+        // The nursery seedling pays for the whole plant exactly once. Graft the
+        // single plant before any site is built, then clone it into every site
+        // so each fruit site on this one plant starts alike.
+        if n == 0 && use_graft {
+            if !rules.allow_estate { return .Err("The nursery is disabled.") }
+            let probe = Site { key: g.next_key + n.to_u64(), row, root, fruit, orchard: c.habit == "tree", plant: planted.clone() }
+            let nursery = g.estate.clone()
+            planted = sow_graft(mut nursery, c, field.bed_in(probe, g))?
+        }
+        let site = Site { key: g.next_key + n.to_u64(), row, root, fruit, orchard: c.habit == "tree", plant: planted.clone() }
+        pieces.push(Piece { spot: fruit, block: site.model(c) })
+        sites.push(move site)
+    }
+    let boost: Option<Strain> = if use_graft {
+        match g.estate.nursery {
+            .Some(held) => {
+                let root_strain = g.strain_of(c.id)
+                let donor_strain = g.strain_of(held.donor)
+                let promoted = graft_promoted_strain(root_strain, donor_strain, rules.agronomy)
+                if promoted.grade > root_strain.grade { .Some(promoted) } else { .None }
+            },
+            .None => .None,
+        }
+    } else {
+        .None
+    }
+    .Ok(Planting { sites: move sites, pieces: move pieces, grafted: use_graft, strain_boost: move boost })
+}
+
+pub fn commit_planting(mut g: Garden, plan: Planting) {
+    if plan.sites.is_empty() { return }
+    let p = plan.sites[0].root
+    let crop_id = plan.sites[0].plant.crop_id.clone()
+    g.sites.retain { s => !(s.root == p && s.plant.spent) }
+    if plan.grafted {
+        g.estate.nursery = .None
+        if plan.strain_boost is .Some(boost) {
+            g.strains.insert(crop_id, boost)
+        }
+    }
+    for s in plan.sites { g.sites.push(s.clone()) }
+    g.next_key += plan.sites.len()
+}
+
+/// Clear every transient bed flag after a wither or before a fresh sow so a
+/// seedling never inherits weeds, stress, mulch, tendings or a stale clock.
+/// A harvest keeps weeds, mulch and stress: picking fruit never weeds the bed.
+pub fn Site.clear_transient(mut s: Site) {
+    s.ready_since = 0u64
+    s.watered = false
+    s.composted = false
+    s.brushed = false
+    s.weeds = 0u8
+    s.weed_clock = 0u32
+    s.mulched = false
+    s.stress = 0u8
+    s.stress_clock = 0u32
+}
+
+pub fn Site.harvest(mut site: Site, field: Field, c: Crop, revision: u64, strain: Strain = Strain {}, botanical: bool = false) -> Result<Harvest, str> {
+    let reason = field.condition(site, c)
+    if !reason.is_empty() { return .Err(move reason) }
+    let yield_items = pick(mut site.plant, c, revision, strain, site.weeds, site.stress, botanical)?
+    site.ready_since = 0
+    site.watered = false
+    site.composted = false
+    site.brushed = false
+    .Ok(move yield_items)
+}
+
+pub fn harvest_site(mut g: Garden, index: u64, field: Field, crop: Crop, revision: u64) -> Result<Harvest, str> {
+    if index >= g.sites.len() { return .Err("Another grower removed this planting.") }
+    let reason = field.condition_in(g.sites[index], crop, g)
+    if !reason.is_empty() { return .Err(move reason) }
+    let root = g.sites[index].root
+    let strain = g.strain_of(crop.id)
+    let botanical = field.agronomy.botanical_pollination
+    let site = g.sites[index].clone()
+    let harvest = site.harvest(field, crop, revision, strain, botanical)?
+    g.sites[index] = move site
+    on_harvest_ecology(mut g, root, crop, strain, field.agronomy)
+    .Ok(move harvest)
+}

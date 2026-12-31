@@ -1,0 +1,190 @@
+namespace cli
+
+// Prism 26.4.1 classpath: resolving the Minecraft library jars for the
+// headless proof visit.
+
+priv fn resolve_prism_lib(prism_dir: str, coord: str) -> Option<str> needs { std.sys.Fs } {
+    let parts: Vec<str> = kit.str_split_byte(coord, ':')
+    if parts.len() < 3u64 {
+        return .None
+    }
+    let group_path: str = std.text.replace(parts[0].clone(), ".", "/")
+    let name: str = parts[1].clone()
+    let version: str = parts[2].clone()
+    let filename: str = name.clone()
+    filename.push("-")
+    filename.push(version)
+    let i: u64 = 3u64
+    while i < parts.len() {
+        filename.push("-")
+        filename.push(parts[i].clone())
+        i += 1u64
+    }
+    filename.push(".jar")
+    let p: str = kit.path_join(prism_dir, "libraries")
+    p = kit.path_join(p, group_path)
+    p = kit.path_join(p, name)
+    p = kit.path_join(p, version)
+    p = kit.path_join(p, filename)
+    if kit.is_file(p) {
+        .Some(p)
+    } else {
+        .None
+    }
+}
+
+priv fn cmd_mc_classpath(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { kit.ToolError } {
+    let prism_dir: str = if args.len() >= 2u64 {
+        args[1].clone()
+    } else {
+        match std.sys.Env.var("MARROW_PRISM_DIR") {
+            .Some(v) => move v,
+            .None => fail kit.tool_err("mc-classpath requires <prism_dir> or MARROW_PRISM_DIR")
+        }
+    }
+    let parts: Vec<str> = ["net.minecraft/26.4.1", "org.lwjgl3/3.4.3-mojang"]
+    let jars: Vec<str> = Vec.new<str>()
+    let pi: u64 = 0u64
+    while pi < parts.len() {
+        let meta_rel: str = "meta/"
+        meta_rel.push(parts[pi].clone())
+        meta_rel.push(".json")
+        let meta: std.json.Value = kit.parse_json_file(kit.path_join(prism_dir, meta_rel))?
+        match kit.json_obj_get(meta, "libraries") {
+            .Some(.List { items }) => {
+                let li: u64 = 0u64
+                while li < std.buf.len(items) {
+                    let lib: std.json.Value = std.buf.get(items, li).clone()
+                    match kit.json_obj_get(lib, "name") {
+                        .Some(nv) => match kit.json_as_str(nv) {
+                            .Some(coord) => match resolve_prism_lib(prism_dir, coord) {
+                                .Some(jar) => jars.push(jar),
+                                .None => {}
+                            },
+                            .None => {}
+                        },
+                        .None => {}
+                    }
+                    li += 1u64
+                }
+            },
+            _ => {}
+        }
+        match kit.json_obj_get(meta, "mainJar") {
+            .Some(mj) => match kit.json_obj_get(mj, "name") {
+                .Some(nv) => match kit.json_as_str(nv) {
+                    .Some(coord) => match resolve_prism_lib(prism_dir, coord) {
+                        .Some(jar) => jars.push(jar),
+                        .None => {}
+                    },
+                    .None => {}
+                },
+                .None => {}
+            },
+            .None => {}
+        }
+        pi += 1u64
+    }
+    if jars.len() == 0u64 {
+        fail kit.tool_err("Minecraft 26.4.1 libraries required in $prism_dir")
+    }
+    let out: str = ""
+    let ji: u64 = 0u64
+    while ji < jars.len() {
+        if ji > 0u64 {
+            out.push(":")
+        }
+        out.push(jars[ji].clone())
+        ji += 1u64
+    }
+    kit.print_line(out)
+    0u8
+}
+
+priv fn cmd_proof_run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { kit.ToolError } {
+    let root_dir: str = default_root()
+    let out_dir: str = ""
+    let sdk_dir: Option<str> = .None
+    let clot_path: Option<str> = .None
+    let keep_raw: bool = false
+    let i: u64 = 1u64
+    while i < args.len() {
+        let a: str = args[i].clone()
+        if a == "--root" {
+            root_dir = next_arg(args, i, a)?
+            i += 2u64
+        } else if a == "--out" {
+            out_dir = next_arg(args, i, a)?
+            i += 2u64
+        } else if a == "--sdk" {
+            sdk_dir = .Some(next_arg(args, i, a)?)
+            i += 2u64
+        } else if a == "--clot" {
+            clot_path = .Some(next_arg(args, i, a)?)
+            i += 2u64
+        } else if a == "--keep-raw" {
+            keep_raw = true
+            i += 1u64
+        } else {
+            fail kit.tool_err("unknown proof-run argument: $a")
+        }
+    }
+    if out_dir.len() == 0u64 {
+        out_dir = kit.path_join(root_dir, "proof")
+    }
+    proof.run_visit(root_dir, out_dir, sdk_dir, clot_path, keep_raw)?
+}
+
+priv fn cmd_proof_album(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { kit.ToolError } {
+    let root_dir: str = default_root()
+    let proof_dir: str = ""
+    let quiet: bool = false
+    let i: u64 = 1u64
+    while i < args.len() {
+        let a: str = args[i].clone()
+        if a == "--root" {
+            root_dir = next_arg(args, i, a)?
+            i += 2u64
+        } else if a == "--quiet" || a == "-q" {
+            quiet = true
+            i += 1u64
+        } else if proof_dir.len() == 0u64 {
+            proof_dir = a
+            i += 1u64
+        } else {
+            fail kit.tool_err("unknown proof-album argument: $a")
+        }
+    }
+    if proof_dir.len() == 0u64 {
+        proof_dir = kit.path_join(root_dir, "proof")
+    }
+    proof.build_album(root_dir, proof_dir, quiet)?
+    0u8
+}
+
+priv fn cmd_showcase(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { kit.ToolError } {
+    let root_dir: str = default_root()
+    let out_dir: str = ""
+    let quiet: bool = false
+    let i: u64 = 1u64
+    while i < args.len() {
+        let a: str = args[i].clone()
+        if a == "--root" {
+            root_dir = next_arg(args, i, a)?
+            i += 2u64
+        } else if a == "--out" {
+            out_dir = next_arg(args, i, a)?
+            i += 2u64
+        } else if a == "--quiet" || a == "-q" {
+            quiet = true
+            i += 1u64
+        } else {
+            fail kit.tool_err("unknown showcase argument: $a")
+        }
+    }
+    if out_dir.len() == 0u64 {
+        out_dir = kit.path_join(root_dir, "design/base/renders")
+    }
+    showcase.build(root_dir, out_dir, quiet)?
+    0u8
+}

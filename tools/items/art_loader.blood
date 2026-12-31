@@ -1,0 +1,363 @@
+namespace items
+
+// 3-tier data-driven sprite loader & catalog-driven fallback synthesizer:
+//   Tier 1: Standalone 16x16 RGBA PNG overrides (pack > tools/items/art/overrides)
+//   Tier 2: Declarative layered JSON specs (pack techarium-art.json > tools/items/art/items/*.json)
+//   Tier 3: Catalog-driven deterministic OKLCH synthesis for zero-config modpack crops & dishes.
+
+pub struct ArtContext {
+    pub mats: MaterialLib
+    pub parts: PartLib
+    pub specs: Map<str, SpriteSpec>
+    pub base_overrides: str
+    pub pack_overrides: str
+}
+
+priv fn art_parse_layer(obj: std.json.Value, item: str) -> LayerCall fails { kit.ToolError } {
+    let part: str = kit.json_opt_str(obj, "part")
+    let mat: str = kit.json_opt_str(obj, "mat")
+    if part.len() == 0u64 || mat.len() == 0u64 {
+        fail kit.tool_err("item art $item: layer requires part and mat")
+    }
+    LayerCall {
+        part: move part,
+        mat: move mat,
+        mat2: kit.json_opt_str(obj, "mat2"),
+        clip: kit.json_opt_str(obj, "clip"),
+        dx: kit.json_opt_i64(obj, "dx", 0i64).to_i32(),
+        dy: kit.json_opt_i64(obj, "dy", 0i64).to_i32(),
+        ao: kit.json_opt_bool(obj, "ao", true),
+    }
+}
+
+priv fn art_parse_spec(item: str, obj: std.json.Value) -> SpriteSpec fails { kit.ToolError } {
+    let preset: str = kit.json_opt_str(obj, "preset")
+    let mats: Vec<str> = Vec.new<str>()
+    match kit.json_obj_get(obj, "mats") {
+        .Some(v) => match kit.json_as_list(v) {
+            .Some(xs) => {
+                for m in xs {
+                    match kit.json_as_str(m) {
+                        .Some(s) => mats.push(move s),
+                        .None => fail kit.tool_err("item art $item: mats entry must be string")
+                    }
+                }
+            },
+            .None => fail kit.tool_err("item art $item: mats must be array")
+        },
+        .None => {}
+    }
+    let layers: Vec<LayerCall> = Vec.new<LayerCall>()
+    match kit.json_obj_get(obj, "layers") {
+        .Some(v) => match kit.json_as_list(v) {
+            .Some(xs) => {
+                for lv in xs {
+                    layers.push(art_parse_layer(lv, item)?)
+                }
+            },
+            .None => fail kit.tool_err("item art $item: layers must be array")
+        },
+        .None => {}
+    }
+    if preset.len() == 0u64 && layers.len() == 0u64 {
+        fail kit.tool_err("item art $item: requires preset or layers")
+    }
+    SpriteSpec {
+        preset: move preset,
+        mats: move mats,
+        layers: move layers,
+        outline: kit.json_opt_bool(obj, "outline", true),
+        outline_mat: kit.json_opt_str(obj, "outline_mat"),
+        tint_shift: kit.json_opt_i64(obj, "tint_shift", 0i64).to_i32(),
+    }
+}
+
+priv fn art_merge_specs(mut specs: Map<str, SpriteSpec>, doc: std.json.Value, allow_overwrite: bool, src: str) fails { kit.ToolError } {
+    match doc {
+        .Object { keys, values } => {
+            let i: u64 = 0u64
+            while i < std.buf.len(keys) {
+                let name: str = std.buf.get(keys, i).clone()
+                if !allow_overwrite && specs.contains(name.clone()) {
+                    fail kit.tool_err("duplicate item art '$name' in $src")
+                }
+                let spec: SpriteSpec = art_parse_spec(name, std.buf.get(values, i).clone())?
+                specs.insert(name, spec)
+                i += 1u64
+            }
+        },
+        _ => fail kit.tool_err("item art file $src must be a JSON object")
+    }
+}
+
+priv fn art_find_root(source_dir: str) -> str needs { std.sys.Fs } fails { kit.ToolError } {
+    let candidates: Vec<str> = Vec.new<str>()
+    if source_dir.len() > 0u64 {
+        candidates.push(kit.path_join(source_dir, "tools/items/art"))
+        let parent: str = kit.path_parent(source_dir)
+        if parent.len() > 0u64 {
+            candidates.push(kit.path_join(parent, "tools/items/art"))
+        }
+    }
+    candidates.push("tools/items/art")
+    for c in candidates {
+        if kit.is_file(kit.path_join(c, "materials.json")) {
+            return c.clone()
+        }
+    }
+    fail kit.tool_err("Missing canonical item art directory tools/items/art (searched from '$source_dir')")
+}
+
+pub fn art_load(source_dir: str, out_dir: str) -> ArtContext needs { std.sys.Fs } fails { kit.ToolError } {
+    let root: str = art_find_root(source_dir)?
+    let mats: MaterialLib = mat_load_file(kit.path_join(root, "materials.json"))?
+    let parts: PartLib = part_load_dir(kit.path_join(root, "parts"), kit.path_join(root, "presets.json"))?
+    let specs: Map<str, SpriteSpec> = Map.new<str, SpriteSpec>()
+    let items_dir: str = kit.path_join(root, "items")
+    if kit.is_dir(items_dir) {
+        let files: Vec<str> = kit.walk_files_sorted(items_dir)?
+        for f in files {
+            if std.text.ends_with(f, ".json") {
+                art_merge_specs(mut specs, kit.parse_json_file(f)?, false, f)?
+            }
+        }
+    }
+    if out_dir.len() > 0u64 {
+        let pack_art: str = kit.path_join(out_dir, "techarium-art.json")
+        if kit.is_file(pack_art) {
+            let pdoc: std.json.Value = kit.parse_json_file(pack_art)?
+            match kit.json_obj_get(pdoc, "materials") {
+                .Some(m) => mat_merge_json(mut mats, m)?,
+                .None => {}
+            }
+            match kit.json_obj_get(pdoc, "items") {
+                .Some(it) => art_merge_specs(mut specs, it, true, pack_art)?,
+                .None => {}
+            }
+        }
+    }
+    let pack_ov: str = if out_dir.len() > 0u64 {
+        let d: str = kit.path_join(out_dir, "techarium-art-overrides")
+        if kit.is_dir(d) { d } else { "" }
+    } else {
+        ""
+    }
+    ArtContext {
+        mats: move mats,
+        parts: move parts,
+        specs: move specs,
+        base_overrides: kit.path_join(root, "overrides"),
+        pack_overrides: move pack_ov,
+    }
+}
+
+priv fn art_load_override_png(path: str) -> kit.Image needs { std.sys.Fs } fails { kit.ToolError } {
+    let img: kit.Image = kit.read_png(path)?
+    if img.width != 16u32 || img.height != 16u32 {
+        fail kit.tool_err("Override sprite $path must be 16x16")
+    }
+    if kit.count_pure_bw_opaque(img) > 0u64 {
+        fail kit.tool_err("Override sprite $path contains pure #000000 or #ffffff pixels")
+    }
+    img
+}
+
+pub fn art_compile_known(ctx: ArtContext, name: str) -> Option<kit.Image> needs { std.sys.Fs } fails { kit.ToolError } {
+    if ctx.pack_overrides.len() > 0u64 {
+        let p: str = kit.path_join(ctx.pack_overrides, "$name.png")
+        if kit.is_file(p) {
+            return .Some(art_load_override_png(p)?)
+        }
+    }
+    let base_p: str = kit.path_join(ctx.base_overrides, "$name.png")
+    if kit.is_file(base_p) {
+        return .Some(art_load_override_png(base_p)?)
+    }
+    match ctx.specs.lookup(name.clone()) {
+        .Some(spec) => .Some(compile_sprite(spec, ctx.parts, ctx.mats)?),
+        .None => .None
+    }
+}
+
+priv fn art_synth_with(ctx: ArtContext, preset: str, dyn_ramps: Vec<(str, Vec<kit.Rgba>)>, mat_names: Vec<str>) -> kit.Image fails { kit.ToolError } {
+    let mats: MaterialLib = MaterialLib { ramps: ctx.mats.ramps.clone() }
+    for pair in dyn_ramps {
+        mats.ramps.insert(pair.0.clone(), pair.1.clone())
+    }
+    let spec: SpriteSpec = SpriteSpec {
+        preset: preset.clone(),
+        mats: mat_names.clone(),
+        layers: Vec.new<LayerCall>(),
+        outline: true,
+        outline_mat: "",
+        tint_shift: 0i32,
+    }
+    compile_sprite(spec, ctx.parts, mats)?
+}
+
+priv fn art_synth_crop_produce(ctx: ArtContext, name: str, habit: str) -> kit.Image fails { kit.ToolError } {
+    let preset: str = if habit == "root" {
+        "root_crop"
+    } else if habit == "bush" {
+        "fruit_round"
+    } else if habit == "field" || habit == "wet" {
+        "grain_bundle"
+    } else if habit == "fungus" {
+        "mushroom_cap"
+    } else if habit == "vine" || habit == "specialty" {
+        "pod_crop"
+    } else {
+        "fruit_oval"
+    }
+    let primary: Vec<kit.Rgba> = mat_synth_for_id("produce:$name", 0.64, 0.16, 18.0, 320.0, "food")
+    let leaf: Vec<kit.Rgba> = mat_synth_for_id("leaf:$name", 0.56, 0.14, 118.0, 40.0, "foliage")
+    art_synth_with(ctx, preset, [("_p0", primary), ("_p1", leaf)], ["_p0", "_p1"])?
+}
+
+priv fn art_synth_crop_planting(ctx: ArtContext, name: str, habit: str) -> kit.Image fails { kit.ToolError } {
+    let preset: str = if habit == "tree" {
+        "sapling"
+    } else if habit == "bush" || habit == "vine" || habit == "canopy" {
+        "cutting"
+    } else if habit == "root" {
+        "corm"
+    } else if habit == "fungus" {
+        "spore_pouch"
+    } else {
+        "seed_packet"
+    }
+    let accent: Vec<kit.Rgba> = mat_synth_for_id("plant:$name", 0.65, 0.16, 15.0, 330.0, "food")
+    let foliage: Vec<kit.Rgba> = mat_synth_for_id("fol:$name", 0.54, 0.14, 122.0, 32.0, "foliage")
+    art_synth_with(ctx, preset, [("_p0", accent), ("_p1", foliage)], ["_p0", "_p1"])?
+}
+
+priv fn art_recipe_preset(r: catalog.KitchenDef) -> str {
+    if r.course == "noodle" {
+        "ramen_bowl"
+    } else if r.course == "soup" {
+        "soup_bowl"
+    } else if r.course == "curry_stew" {
+        "curry_handi"
+    } else if r.course == "rice" {
+        "rice_bowl"
+    } else if r.course == "stir_fry" {
+        "wok_plate"
+    } else if r.course == "roast_grill" {
+        "roast_plate"
+    } else if r.course == "sandwich" {
+        "sandwich_cut"
+    } else if r.course == "bread" {
+        "flatbread"
+    } else if r.course == "sweet" {
+        "sweet_plate"
+    } else if r.course == "drink" {
+        "drink_cup"
+    } else if r.container == "minecraft:glass_bottle" {
+        "bottle"
+    } else if r.container == "techarium:mason_jar" {
+        "jar"
+    } else if r.station == "mill" {
+        "sack"
+    } else {
+        "wok_plate"
+    }
+}
+
+priv fn art_synth_recipe(ctx: ArtContext, name: str, r: catalog.KitchenDef) -> kit.Image fails { kit.ToolError } {
+    let preset: str = art_recipe_preset(r)
+    let food: Vec<kit.Rgba> = mat_synth_for_id("dish:$name", 0.64, 0.16, 20.0, 75.0, "food")
+    let vessel: Vec<kit.Rgba> = mat_synth_for_id("ves:$name", 0.52, 0.08, 30.0, 220.0, "ceramic")
+    let top: Vec<kit.Rgba> = mat_synth_for_id("top:$name", 0.72, 0.14, 40.0, 280.0, "food")
+    let garn: Vec<kit.Rgba> = mat_synth_for_id("gar:$name", 0.58, 0.15, 115.0, 45.0, "foliage")
+    art_synth_with(ctx, preset, [("_p0", food), ("_p1", vessel), ("_p2", top), ("_p3", garn)], ["_p0", "_p1", "_p2", "_p3"])?
+}
+
+pub fn build_drawings(source_dir: str, out_dir: str, crops: Vec<catalog.CropDef>, kitchen: Vec<catalog.KitchenDef>, wanted_items: Vec<CatRecord>) -> Map<str, kit.Image> needs { std.sys.Fs } fails { kit.ToolError } {
+    let ctx: ArtContext = art_load(source_dir, out_dir)?
+    let atlas: Map<str, kit.Image> = Map.new<str, kit.Image>()
+    let crop_prod: Map<str, str> = Map.new<str, str>()
+    let crop_seed: Map<str, str> = Map.new<str, str>()
+    for c in crops {
+        if c.produce.starts_with("techarium:") {
+            crop_prod.insert(cat_local_path(c.produce)?, c.habit.clone())
+        }
+        if c.planting_item.starts_with("techarium:") {
+            crop_seed.insert(cat_local_path(c.planting_item)?, c.habit.clone())
+        }
+    }
+    let rec_by_out: Map<str, catalog.KitchenDef> = Map.new<str, catalog.KitchenDef>()
+    for r in kitchen {
+        if r.output.starts_with("techarium:") {
+            let out_name: str = cat_local_path(r.output)?
+            if !rec_by_out.contains(out_name.clone()) {
+                rec_by_out.insert(out_name, r.clone())
+            }
+        }
+    }
+    for rec in wanted_items {
+        let name: str = cat_local_path(rec.id)?
+        if atlas.contains(name.clone()) {
+            continue
+        }
+        match art_compile_known(ctx, name)? {
+            .Some(img) => {
+                atlas.insert(name, img)
+                continue
+            },
+            .None => {}
+        }
+        match crop_prod.lookup(name.clone()) {
+            .Some(habit) => {
+                atlas.insert(name.clone(), art_synth_crop_produce(ctx, name, habit)?)
+                continue
+            },
+            .None => {}
+        }
+        match crop_seed.lookup(name.clone()) {
+            .Some(habit) => {
+                atlas.insert(name.clone(), art_synth_crop_planting(ctx, name, habit)?)
+                continue
+            },
+            .None => {}
+        }
+        match rec_by_out.lookup(name.clone()) {
+            .Some(rdef) => {
+                atlas.insert(name.clone(), art_synth_recipe(ctx, name, rdef)?)
+                continue
+            },
+            .None => {}
+        }
+    }
+    atlas
+}
+
+pub fn hero_sprites(root_dir: str) -> Map<str, kit.Image> needs { std.sys.Fs } fails { kit.ToolError } {
+    let ctx: ArtContext = art_load(root_dir, "")?
+    let out: Map<str, kit.Image> = Map.new<str, kit.Image>()
+    for name in ["tomato", "kiwi", "barley_seeds", "pruning_shears", "surveyor", "apple_pie"] {
+        match art_compile_known(ctx, name)? {
+            .Some(img) => out.insert(name.clone(), img),
+            .None => fail kit.tool_err("Missing hero sprite '$name'")
+        }
+    }
+    out
+}
+
+pub fn culinary_hero_sprites(root_dir: str) -> Map<str, kit.Image> needs { std.sys.Fs } fails { kit.ToolError } {
+    let ctx: ArtContext = art_load(root_dir, "")?
+    let out: Map<str, kit.Image> = Map.new<str, kit.Image>()
+    let names: Vec<str> = [
+        "custom_sandwich", "club_sandwich", "caprese_panini", "classic_cheeseburger", "banh_mi", "avocado_toast",
+        "pizza", "margherita_pizza", "tacos_al_pastor", "classic_lasagna", "greek_salad", "bavarian_pretzel",
+        "shoyu_ramen", "beef_pho", "mapo_tofu", "butter_chicken", "masala_dosa", "potato_samosa",
+        "tomato_egg_stir_fry", "mantou", "jollof_rice", "salmon_nigiri", "avocado_maki", "salmon_onigiri",
+        "yakitori_skewers", "pearl_milk_tea", "buttermilk_pancakes", "black_forest_cake", "glazed_donut", "strawberry_ice_cream",
+    ]
+    for name in names {
+        match art_compile_known(ctx, name)? {
+            .Some(img) => out.insert(name.clone(), img),
+            .None => fail kit.tool_err("Missing culinary showcase sprite '$name'")
+        }
+    }
+    out
+}

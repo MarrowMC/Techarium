@@ -1,0 +1,1736 @@
+{
+  "recipes": [
+    {
+      "id": "techarium:margherita_pizza",
+      "name": "Margherita Pizza",
+      "station": "oven",
+      "output": "techarium:margherita_pizza",
+      "count": 2,
+      "ticks": 240,
+      "inputs": [
+        {
+          "item": "techarium:dough",
+          "count": 1
+        },
+        {
+          "item": "techarium:tomato_sauce",
+          "count": 1,
+          "returns": "techarium:jar"
+        },
+        {
+          "item": "techarium:mozzarella",
+          "count": 1
+        },
+        {
+          "item": "techarium:basil",
+          "count": 1
+        }
+      ],
+      "nutrition": 10,
+      "cuisine": "italian",
+      "course": "roast_grill",
+      "nutrients": [
+        "grain",
+        "vegetable",
+        "dairy_oil"
+      ],
+      "saturation": 80,
+      "consume_ticks": 36
+    },
+    {
+      "id": "techarium:marinara_pizza",
+      "name": "Marinara Pizza",
+      "station": "oven",
+      "output": "techarium:marinara_pizza",
+      "count": 2,
+      "ticks": 240,
+      "inputs": [
+        {
+          "item": "techarium:dough",
+          "count": 1
+        },
+        {
+          "item": "techarium:marinara",
+          "count": 1,
+          "returns": "techarium:jar"
+        },
+        {
+          "item": "techarium:garlic",
+          "count": 1
+        },
+        {
+          "item": "techarium:oregano",
+          "count": 1
+        }
+      ],
+      "nutrition": 9,
+      "cuisine": "italian",
+      "course": "roast_grill",
+      "nutrients": [
+        "grain",
+        "vegetable"
+      ],
+      "saturation": 75,
+      "consume_ticks": 36
+    },
+    {
+      "id": "techarium:mushroom_truffle_pizza",
+      "name": "Mushroom Truffle Pizza",
+      "station": "oven",
+      "output": "techarium:mushroom_truffle_pizza",
+      "count": 2,
+      "ticks": 240,
+      "inputs": [
+        {
+          "item": "techarium:dough",
+          "count": 1
+        },
+        {
+          "item": "techarium:tomato_sauce",
+          "count": 1,
+          "returns": "techarium:jar"
+        },
+        {
+          "item": "techarium:cheese",
+          "count": 1
+        },
+        {
+          "item": "techarium:shiitake",
+          "count": 2
+        },
+        {
+          "item": "techarium:truffle",
+          "count": 1
+        }
+      ],
+      "nutrition": 11,
+      "cuisine": "italian",
+      "course": "roast_grill",
+      "nutrients": [
+        "grain",
+        "vegetable",
+        "dairy_oil"
+      ],
+      "saturation": 85,
+      "consume_ticks": 36
+    },
+    {
+      "id": "techarium:diavola_pizza",
+      "name": "Diavola Pizza",
+      "station": "oven",
+      "output": "techarium:diavola_pizza",
+      "count": 2,
+      "ticks": 240,
+      "inputs": [
+        {
+          "item": "techarium:dough",
+          "count": 1
+        },
+        {
+          "item": "techarium:tomato_sauce",
+          "count": 1,
+          "returns": "techarium:jar"
+        },
+        {
+          "item": "techarium:cheese",
+          "count": 1
+        },
+        {
+          "item": "minecraft:porkchop",
+          "count": 1
+        },
+        {
+          "item": "techarium:chili_flakes",
+          "count": 1
+        }
+      ],
+      "nutrition": 12,
+      "cuisine": "italian",
+      "course": "roast_grill",
+      "nutrients": [
+        "grain",
+        "protein",
+        "spice_ferment"
+      ],
+      "saturation": 88,
+      "consume_ticks": 36,
+      "effects": [
+        "zest"
+      ]
+    },
+    {
+      "id": "techarium:quattro_formaggi_pizza",
+      "name": "Quattro Formaggi Pizza",
+      "station": "oven",
+      "output": "techarium:quattro_formaggi_pizza",
+      "count": 2,
+      "ticks": 240,
+      "inputs": [
+        {
+          "item": "techarium:dough",
+          "count": 1
+        },
+        {
+          "item": "techarium:mozzarella",
+          "count": 1
+        },
+        {
+          "item": "techarium:cheese",
+          "count": 1
+        },
+        {
+          "item": "techarium:parmesan",
+          "count": 1
+        },
+        {
+          "item": "techarium:feta",
+          "count": 1
+        }
+      ],
+      "nutrition": 12,
+      "cuisine": "italian",
+      "course": "roast_grill",
+      "nutrients": [
+        "grain",
+        "dairy_oil"
+      ],
+      "saturation": 90,
+      "consume_ticks": 36
+    },
+    {
+      "id": "techarium:pesto_flatbread",
+      "name": "Pesto Flatbread",
+      "station": "oven",
+      "output": "techarium:pesto_flatbread",
+      "count": 2,
+      "ticks": 200,
+      "inputs": [
+        {
+          "item": "techarium:dough",
+          "count": 1
+        },
+        {
+          "item": "techarium:pesto",
+          "count": 1,
+          "returns": "techarium:jar"
+        },
+        {
+          "item": "techarium:parmesan",
+          "count": 1
+        }
+      ],
+      "nutrition": 9,
+      "cuisine": "italian",
+      "course": "bread",
+      "nutrients": [
+        "grain",
+        "dairy_oil",
+        "spice_ferment"
+      ],
+      "saturation": 75,
+      "consume_ticks": 28
+    },
+    {
+      "id": "techarium:tomato_bruschetta",
+      "name": "Tomato Bruschetta",
+      "station": "oven",
+      "output": "techarium:tomato_bruschetta",
+      "count": 2,
+      "ticks": 160,
+      "inputs": [
+        {
+          "item": "minecraft:bread",
+          "count": 1
+        },
+        {
+          "item": "techarium:tomato",
+          "count": 2
+        },
+        {
+          "item": "techarium:garlic",
+          "count": 1
+        },
+        {
+          "item": "techarium:basil",
+          "count": 1
+        },
+        {
+          "item": "techarium:cooking_oil",
+          "count": 1,
+          "returns": "minecraft:glass_bottle"
+        }
+      ],
+      "nutrition": 7,
+      "cuisine": "italian",
+      "course": "snack",
+      "nutrients": [
+        "grain",
+        "vegetable"
+      ],
+      "saturation": 60,
+      "consume_ticks": 28
+    },
+    {
+      "id": "techarium:garlic_knot",
+      "name": "Garlic Knots",
+      "station": "oven",
+      "output": "techarium:garlic_knot",
+      "count": 3,
+      "ticks": 180,
+      "inputs": [
+        {
+          "item": "techarium:dough",
+          "count": 1
+        },
+        {
+          "item": "techarium:garlic",
+          "count": 2
+        },
+        {
+          "item": "techarium:butter",
+          "count": 1
+        },
+        {
+          "item": "techarium:herbs",
+          "count": 1
+        }
+      ],
+      "nutrition": 7,
+      "cuisine": "italian",
+      "course": "snack",
+      "nutrients": [
+        "grain",
+        "dairy_oil"
+      ],
+      "saturation": 65,
+      "consume_ticks": 28
+    },
+    {
+      "id": "techarium:calzone",
+      "name": "Folded Calzone",
+      "station": "oven",
+      "output": "techarium:calzone",
+      "count": 2,
+      "ticks": 240,
+      "inputs": [
+        {
+          "item": "techarium:dough",
+          "count": 1
+        },
+        {
+          "item": "techarium:tomato_sauce",
+          "count": 1,
+          "returns": "techarium:jar"
+        },
+        {
+          "item": "techarium:cheese",
+          "count": 1
+        },
+        {
+          "item": "techarium:spinach",
+          "count": 1
+        }
+      ],
+      "nutrition": 10,
+      "cuisine": "italian",
+      "course": "sandwich",
+      "nutrients": [
+        "grain",
+        "vegetable",
+        "dairy_oil"
+      ],
+      "saturation": 82,
+      "consume_ticks": 32
+    },
+    {
+      "id": "techarium:arancini",
+      "name": "Crisp Arancini",
+      "station": "fryer",
+      "output": "techarium:arancini",
+      "count": 2,
+      "ticks": 140,
+      "inputs": [
+        {
+          "item": "techarium:cooked_rice",
+          "count": 1,
+          "returns": "minecraft:bowl"
+        },
+        {
+          "item": "techarium:parmesan",
+          "count": 1
+        },
+        {
+          "item": "minecraft:egg",
+          "count": 1
+        },
+        {
+          "item": "techarium:panko",
+          "count": 1
+        }
+      ],
+      "nutrition": 8,
+      "cuisine": "italian",
+      "course": "snack",
+      "nutrients": [
+        "grain",
+        "dairy_oil",
+        "protein"
+      ],
+      "saturation": 70,
+      "consume_ticks": 28
+    },
+    {
+      "id": "techarium:spaghetti_carbonara",
+      "name": "Spaghetti Carbonara",
+      "station": "counter",
+      "output": "techarium:spaghetti_carbonara",
+      "count": 1,
+      "ticks": 40,
+      "inputs": [
+        {
+          "item": "techarium:noodles",
+          "count": 1
+        },
+        {
+          "item": "techarium:parmesan",
+          "count": 1
+        },
+        {
+          "item": "minecraft:egg",
+          "count": 1
+        },
+        {
+          "item": "minecraft:cooked_porkchop",
+          "count": 1
+        },
+        {
+          "item": "techarium:black_pepper",
+          "count": 1
+        },
+        {
+          "item": "minecraft:bowl",
+          "count": 1
+        }
+      ],
+      "nutrition": 11,
+      "cuisine": "italian",
+      "course": "noodle",
+      "nutrients": [
+        "grain",
+        "protein",
+        "dairy_oil"
+      ],
+      "saturation": 88,
+      "consume_ticks": 36,
+      "container": "minecraft:bowl"
+    },
+    {
+      "id": "techarium:pasta_bolognese",
+      "name": "Pasta Bolognese",
+      "station": "counter",
+      "output": "techarium:pasta_bolognese",
+      "count": 1,
+      "ticks": 40,
+      "inputs": [
+        {
+          "item": "techarium:noodles",
+          "count": 1
+        },
+        {
+          "item": "techarium:crushed_tomato",
+          "count": 1
+        },
+        {
+          "item": "minecraft:beef",
+          "count": 1
+        },
+        {
+          "item": "techarium:onion",
+          "count": 1
+        },
+        {
+          "item": "minecraft:carrot",
+          "count": 1
+        },
+        {
+          "item": "minecraft:bowl",
+          "count": 1
+        }
+      ],
+      "nutrition": 11,
+      "cuisine": "italian",
+      "course": "noodle",
+      "nutrients": [
+        "grain",
+        "protein",
+        "vegetable"
+      ],
+      "saturation": 86,
+      "consume_ticks": 36,
+      "container": "minecraft:bowl"
+    },
+    {
+      "id": "techarium:cacio_e_pepe",
+      "name": "Cacio e Pepe",
+      "station": "counter",
+      "output": "techarium:cacio_e_pepe",
+      "count": 1,
+      "ticks": 40,
+      "inputs": [
+        {
+          "item": "techarium:noodles",
+          "count": 1
+        },
+        {
+          "item": "techarium:parmesan",
+          "count": 1
+        },
+        {
+          "item": "techarium:black_pepper",
+          "count": 1
+        },
+        {
+          "item": "techarium:butter",
+          "count": 1
+        },
+        {
+          "item": "minecraft:bowl",
+          "count": 1
+        }
+      ],
+      "nutrition": 10,
+      "cuisine": "italian",
+      "course": "noodle",
+      "nutrients": [
+        "grain",
+        "dairy_oil",
+        "spice_ferment"
+      ],
+      "saturation": 80,
+      "consume_ticks": 36,
+      "container": "minecraft:bowl"
+    },
+    {
+      "id": "techarium:pesto_genovese_pasta",
+      "name": "Pesto Genovese Pasta",
+      "station": "counter",
+      "output": "techarium:pesto_genovese_pasta",
+      "count": 1,
+      "ticks": 40,
+      "inputs": [
+        {
+          "item": "techarium:noodles",
+          "count": 1
+        },
+        {
+          "item": "techarium:pesto",
+          "count": 1,
+          "returns": "techarium:jar"
+        },
+        {
+          "item": "techarium:parmesan",
+          "count": 1
+        },
+        {
+          "item": "techarium:basil",
+          "count": 1
+        },
+        {
+          "item": "minecraft:bowl",
+          "count": 1
+        }
+      ],
+      "nutrition": 10,
+      "cuisine": "italian",
+      "course": "noodle",
+      "nutrients": [
+        "grain",
+        "vegetable",
+        "dairy_oil"
+      ],
+      "saturation": 82,
+      "consume_ticks": 36,
+      "container": "minecraft:bowl"
+    },
+    {
+      "id": "techarium:pasta_amatriciana",
+      "name": "Pasta Amatriciana",
+      "station": "counter",
+      "output": "techarium:pasta_amatriciana",
+      "count": 1,
+      "ticks": 40,
+      "inputs": [
+        {
+          "item": "techarium:noodles",
+          "count": 1
+        },
+        {
+          "item": "techarium:crushed_tomato",
+          "count": 1
+        },
+        {
+          "item": "minecraft:porkchop",
+          "count": 1
+        },
+        {
+          "item": "techarium:onion",
+          "count": 1
+        },
+        {
+          "item": "techarium:chili_flakes",
+          "count": 1
+        },
+        {
+          "item": "minecraft:bowl",
+          "count": 1
+        }
+      ],
+      "nutrition": 11,
+      "cuisine": "italian",
+      "course": "noodle",
+      "nutrients": [
+        "grain",
+        "protein",
+        "vegetable"
+      ],
+      "saturation": 85,
+      "consume_ticks": 36,
+      "container": "minecraft:bowl",
+      "effects": [
+        "zest"
+      ]
+    },
+    {
+      "id": "techarium:penne_arrabbiata",
+      "name": "Penne Arrabbiata",
+      "station": "counter",
+      "output": "techarium:penne_arrabbiata",
+      "count": 1,
+      "ticks": 40,
+      "inputs": [
+        {
+          "item": "techarium:noodles",
+          "count": 1
+        },
+        {
+          "item": "techarium:marinara",
+          "count": 1,
+          "returns": "techarium:jar"
+        },
+        {
+          "item": "techarium:garlic",
+          "count": 1
+        },
+        {
+          "item": "techarium:chili_flakes",
+          "count": 1
+        },
+        {
+          "item": "minecraft:bowl",
+          "count": 1
+        }
+      ],
+      "nutrition": 9,
+      "cuisine": "italian",
+      "course": "noodle",
+      "nutrients": [
+        "grain",
+        "vegetable",
+        "spice_ferment"
+      ],
+      "saturation": 78,
+      "consume_ticks": 36,
+      "container": "minecraft:bowl",
+      "effects": [
+        "zest"
+      ]
+    },
+    {
+      "id": "techarium:classic_lasagna",
+      "name": "Classic Lasagna",
+      "station": "oven",
+      "output": "techarium:classic_lasagna",
+      "count": 1,
+      "ticks": 260,
+      "inputs": [
+        {
+          "item": "techarium:noodles",
+          "count": 1
+        },
+        {
+          "item": "techarium:tomato_sauce",
+          "count": 1,
+          "returns": "techarium:jar"
+        },
+        {
+          "item": "techarium:cheese",
+          "count": 1
+        },
+        {
+          "item": "minecraft:beef",
+          "count": 1
+        },
+        {
+          "item": "techarium:onion",
+          "count": 1
+        }
+      ],
+      "nutrition": 12,
+      "cuisine": "italian",
+      "course": "noodle",
+      "nutrients": [
+        "grain",
+        "protein",
+        "dairy_oil"
+      ],
+      "saturation": 90,
+      "consume_ticks": 36,
+      "effects": [
+        "nourish"
+      ]
+    },
+    {
+      "id": "techarium:spinach_ravioli",
+      "name": "Spinach Ravioli",
+      "station": "counter",
+      "output": "techarium:spinach_ravioli",
+      "count": 2,
+      "ticks": 60,
+      "inputs": [
+        {
+          "item": "techarium:flour",
+          "count": 1
+        },
+        {
+          "item": "minecraft:egg",
+          "count": 1
+        },
+        {
+          "item": "techarium:spinach",
+          "count": 1
+        },
+        {
+          "item": "techarium:cheese",
+          "count": 1
+        }
+      ],
+      "nutrition": 9,
+      "cuisine": "italian",
+      "course": "noodle",
+      "nutrients": [
+        "grain",
+        "vegetable",
+        "dairy_oil"
+      ],
+      "saturation": 76,
+      "consume_ticks": 36
+    },
+    {
+      "id": "techarium:potato_gnocchi",
+      "name": "Potato Gnocchi",
+      "station": "counter",
+      "output": "techarium:potato_gnocchi",
+      "count": 2,
+      "ticks": 60,
+      "inputs": [
+        {
+          "item": "minecraft:potato",
+          "count": 2
+        },
+        {
+          "item": "techarium:flour",
+          "count": 1
+        },
+        {
+          "item": "minecraft:egg",
+          "count": 1
+        },
+        {
+          "item": "techarium:parmesan",
+          "count": 1
+        }
+      ],
+      "nutrition": 9,
+      "cuisine": "italian",
+      "course": "noodle",
+      "nutrients": [
+        "grain",
+        "vegetable",
+        "protein"
+      ],
+      "saturation": 75,
+      "consume_ticks": 36
+    },
+    {
+      "id": "techarium:pasta_aglio_olio",
+      "name": "Pasta Aglio e Olio",
+      "station": "counter",
+      "output": "techarium:pasta_aglio_olio",
+      "count": 1,
+      "ticks": 40,
+      "inputs": [
+        {
+          "item": "techarium:noodles",
+          "count": 1
+        },
+        {
+          "item": "techarium:garlic",
+          "count": 2
+        },
+        {
+          "item": "techarium:cooking_oil",
+          "count": 1,
+          "returns": "minecraft:glass_bottle"
+        },
+        {
+          "item": "techarium:chili_flakes",
+          "count": 1
+        },
+        {
+          "item": "techarium:herbs",
+          "count": 1
+        },
+        {
+          "item": "minecraft:bowl",
+          "count": 1
+        }
+      ],
+      "nutrition": 9,
+      "cuisine": "italian",
+      "course": "noodle",
+      "nutrients": [
+        "grain",
+        "vegetable",
+        "spice_ferment"
+      ],
+      "saturation": 74,
+      "consume_ticks": 36,
+      "container": "minecraft:bowl",
+      "effects": [
+        "zest"
+      ]
+    },
+    {
+      "id": "techarium:fettuccine_alfredo",
+      "name": "Fettuccine Alfredo",
+      "station": "counter",
+      "output": "techarium:fettuccine_alfredo",
+      "count": 1,
+      "ticks": 40,
+      "inputs": [
+        {
+          "item": "techarium:noodles",
+          "count": 1
+        },
+        {
+          "item": "techarium:butter",
+          "count": 1
+        },
+        {
+          "item": "techarium:cream",
+          "count": 1
+        },
+        {
+          "item": "techarium:parmesan",
+          "count": 1
+        },
+        {
+          "item": "minecraft:bowl",
+          "count": 1
+        }
+      ],
+      "nutrition": 11,
+      "cuisine": "italian",
+      "course": "noodle",
+      "nutrients": [
+        "grain",
+        "dairy_oil"
+      ],
+      "saturation": 88,
+      "consume_ticks": 36,
+      "container": "minecraft:bowl"
+    },
+    {
+      "id": "techarium:pasta_primavera",
+      "name": "Pasta Primavera",
+      "station": "counter",
+      "output": "techarium:pasta_primavera",
+      "count": 1,
+      "ticks": 40,
+      "inputs": [
+        {
+          "item": "techarium:noodles",
+          "count": 1
+        },
+        {
+          "item": "techarium:zucchini",
+          "count": 1
+        },
+        {
+          "item": "techarium:pepper",
+          "count": 1
+        },
+        {
+          "item": "techarium:pea",
+          "count": 1
+        },
+        {
+          "item": "techarium:parmesan",
+          "count": 1
+        },
+        {
+          "item": "minecraft:bowl",
+          "count": 1
+        }
+      ],
+      "nutrition": 9,
+      "cuisine": "italian",
+      "course": "noodle",
+      "nutrients": [
+        "grain",
+        "vegetable",
+        "dairy_oil"
+      ],
+      "saturation": 76,
+      "consume_ticks": 36,
+      "container": "minecraft:bowl",
+      "effects": [
+        "vitality"
+      ]
+    },
+    {
+      "id": "techarium:pasta_puttanesca",
+      "name": "Pasta Puttanesca",
+      "station": "counter",
+      "output": "techarium:pasta_puttanesca",
+      "count": 1,
+      "ticks": 40,
+      "inputs": [
+        {
+          "item": "techarium:noodles",
+          "count": 1
+        },
+        {
+          "item": "techarium:crushed_tomato",
+          "count": 1
+        },
+        {
+          "item": "techarium:olive",
+          "count": 1
+        },
+        {
+          "item": "techarium:garlic",
+          "count": 1
+        },
+        {
+          "item": "techarium:oregano",
+          "count": 1
+        },
+        {
+          "item": "minecraft:bowl",
+          "count": 1
+        }
+      ],
+      "nutrition": 9,
+      "cuisine": "italian",
+      "course": "noodle",
+      "nutrients": [
+        "grain",
+        "vegetable",
+        "spice_ferment"
+      ],
+      "saturation": 77,
+      "consume_ticks": 36,
+      "container": "minecraft:bowl"
+    },
+    {
+      "id": "techarium:baked_ziti",
+      "name": "Baked Ziti",
+      "station": "oven",
+      "output": "techarium:baked_ziti",
+      "count": 1,
+      "ticks": 240,
+      "inputs": [
+        {
+          "item": "techarium:noodles",
+          "count": 1
+        },
+        {
+          "item": "techarium:marinara",
+          "count": 1,
+          "returns": "techarium:jar"
+        },
+        {
+          "item": "techarium:mozzarella",
+          "count": 1
+        },
+        {
+          "item": "techarium:basil",
+          "count": 1
+        }
+      ],
+      "nutrition": 11,
+      "cuisine": "italian",
+      "course": "noodle",
+      "nutrients": [
+        "grain",
+        "vegetable",
+        "dairy_oil"
+      ],
+      "saturation": 86,
+      "consume_ticks": 36
+    },
+    {
+      "id": "techarium:mushroom_risotto",
+      "name": "Mushroom Risotto",
+      "station": "vat",
+      "output": "techarium:mushroom_risotto",
+      "count": 1,
+      "ticks": 160,
+      "inputs": [
+        {
+          "item": "techarium:rice",
+          "count": 2
+        },
+        {
+          "item": "minecraft:water_bucket",
+          "count": 1,
+          "returns": "minecraft:bucket"
+        },
+        {
+          "item": "techarium:shiitake",
+          "count": 1
+        },
+        {
+          "item": "techarium:parmesan",
+          "count": 1
+        },
+        {
+          "item": "techarium:butter",
+          "count": 1
+        },
+        {
+          "item": "minecraft:bowl",
+          "count": 1
+        }
+      ],
+      "nutrition": 10,
+      "cuisine": "italian",
+      "course": "rice",
+      "nutrients": [
+        "grain",
+        "vegetable",
+        "dairy_oil"
+      ],
+      "saturation": 84,
+      "consume_ticks": 36,
+      "container": "minecraft:bowl"
+    },
+    {
+      "id": "techarium:saffron_risotto",
+      "name": "Saffron Risotto",
+      "station": "vat",
+      "output": "techarium:saffron_risotto",
+      "count": 1,
+      "ticks": 160,
+      "inputs": [
+        {
+          "item": "techarium:rice",
+          "count": 2
+        },
+        {
+          "item": "minecraft:water_bucket",
+          "count": 1,
+          "returns": "minecraft:bucket"
+        },
+        {
+          "item": "techarium:saffron",
+          "count": 1
+        },
+        {
+          "item": "techarium:butter",
+          "count": 1
+        },
+        {
+          "item": "techarium:parmesan",
+          "count": 1
+        },
+        {
+          "item": "minecraft:bowl",
+          "count": 1
+        }
+      ],
+      "nutrition": 10,
+      "cuisine": "italian",
+      "course": "rice",
+      "nutrients": [
+        "grain",
+        "dairy_oil",
+        "spice_ferment"
+      ],
+      "saturation": 82,
+      "consume_ticks": 36,
+      "container": "minecraft:bowl"
+    },
+    {
+      "id": "techarium:minestrone_soup",
+      "name": "Minestrone Soup",
+      "station": "vat",
+      "output": "techarium:minestrone_soup",
+      "count": 1,
+      "ticks": 150,
+      "inputs": [
+        {
+          "item": "techarium:bean",
+          "count": 1
+        },
+        {
+          "item": "techarium:tomato",
+          "count": 1
+        },
+        {
+          "item": "minecraft:carrot",
+          "count": 1
+        },
+        {
+          "item": "techarium:celery",
+          "count": 1
+        },
+        {
+          "item": "techarium:onion",
+          "count": 1
+        },
+        {
+          "item": "techarium:noodles",
+          "count": 1
+        },
+        {
+          "item": "minecraft:bowl",
+          "count": 1
+        }
+      ],
+      "nutrition": 9,
+      "cuisine": "italian",
+      "course": "soup",
+      "nutrients": [
+        "grain",
+        "vegetable",
+        "protein"
+      ],
+      "saturation": 78,
+      "consume_ticks": 32,
+      "container": "minecraft:bowl",
+      "effects": [
+        "warmth"
+      ]
+    },
+    {
+      "id": "techarium:ribollita_soup",
+      "name": "Ribollita Soup",
+      "station": "vat",
+      "output": "techarium:ribollita_soup",
+      "count": 1,
+      "ticks": 150,
+      "inputs": [
+        {
+          "item": "techarium:cabbage",
+          "count": 1
+        },
+        {
+          "item": "techarium:bean",
+          "count": 1
+        },
+        {
+          "item": "minecraft:carrot",
+          "count": 1
+        },
+        {
+          "item": "minecraft:bread",
+          "count": 1
+        },
+        {
+          "item": "techarium:cooking_oil",
+          "count": 1,
+          "returns": "minecraft:glass_bottle"
+        },
+        {
+          "item": "minecraft:bowl",
+          "count": 1
+        }
+      ],
+      "nutrition": 9,
+      "cuisine": "italian",
+      "course": "soup",
+      "nutrients": [
+        "grain",
+        "vegetable"
+      ],
+      "saturation": 76,
+      "consume_ticks": 32,
+      "container": "minecraft:bowl",
+      "effects": [
+        "warmth"
+      ]
+    },
+    {
+      "id": "techarium:eggplant_parmigiana",
+      "name": "Eggplant Parmigiana",
+      "station": "oven",
+      "output": "techarium:eggplant_parmigiana",
+      "count": 1,
+      "ticks": 220,
+      "inputs": [
+        {
+          "item": "techarium:eggplant",
+          "count": 2
+        },
+        {
+          "item": "techarium:marinara",
+          "count": 1,
+          "returns": "techarium:jar"
+        },
+        {
+          "item": "techarium:mozzarella",
+          "count": 1
+        },
+        {
+          "item": "techarium:parmesan",
+          "count": 1
+        },
+        {
+          "item": "techarium:panko",
+          "count": 1
+        }
+      ],
+      "nutrition": 10,
+      "cuisine": "italian",
+      "course": "roast_grill",
+      "nutrients": [
+        "vegetable",
+        "dairy_oil",
+        "grain"
+      ],
+      "saturation": 82,
+      "consume_ticks": 36
+    },
+    {
+      "id": "techarium:chicken_parmigiana",
+      "name": "Chicken Parmigiana",
+      "station": "oven",
+      "output": "techarium:chicken_parmigiana",
+      "count": 1,
+      "ticks": 220,
+      "inputs": [
+        {
+          "item": "minecraft:chicken",
+          "count": 1
+        },
+        {
+          "item": "techarium:marinara",
+          "count": 1,
+          "returns": "techarium:jar"
+        },
+        {
+          "item": "techarium:mozzarella",
+          "count": 1
+        },
+        {
+          "item": "techarium:parmesan",
+          "count": 1
+        },
+        {
+          "item": "techarium:panko",
+          "count": 1
+        }
+      ],
+      "nutrition": 12,
+      "cuisine": "italian",
+      "course": "roast_grill",
+      "nutrients": [
+        "protein",
+        "vegetable",
+        "dairy_oil"
+      ],
+      "saturation": 90,
+      "consume_ticks": 36
+    },
+    {
+      "id": "techarium:caprese_salad",
+      "name": "Caprese Salad",
+      "station": "counter",
+      "output": "techarium:caprese_salad",
+      "count": 1,
+      "ticks": 25,
+      "inputs": [
+        {
+          "item": "techarium:tomato",
+          "count": 2
+        },
+        {
+          "item": "techarium:mozzarella",
+          "count": 1
+        },
+        {
+          "item": "techarium:basil",
+          "count": 1
+        },
+        {
+          "item": "techarium:cooking_oil",
+          "count": 1,
+          "returns": "minecraft:glass_bottle"
+        },
+        {
+          "item": "minecraft:bowl",
+          "count": 1
+        }
+      ],
+      "nutrition": 7,
+      "cuisine": "italian",
+      "course": "snack",
+      "nutrients": [
+        "vegetable",
+        "dairy_oil"
+      ],
+      "saturation": 60,
+      "consume_ticks": 28,
+      "container": "minecraft:bowl",
+      "effects": [
+        "vitality"
+      ]
+    },
+    {
+      "id": "techarium:panzanella_salad",
+      "name": "Panzanella Salad",
+      "station": "counter",
+      "output": "techarium:panzanella_salad",
+      "count": 1,
+      "ticks": 25,
+      "inputs": [
+        {
+          "item": "minecraft:bread",
+          "count": 1
+        },
+        {
+          "item": "techarium:tomato",
+          "count": 2
+        },
+        {
+          "item": "techarium:cucumber",
+          "count": 1
+        },
+        {
+          "item": "techarium:onion",
+          "count": 1
+        },
+        {
+          "item": "techarium:cooking_oil",
+          "count": 1,
+          "returns": "minecraft:glass_bottle"
+        },
+        {
+          "item": "minecraft:bowl",
+          "count": 1
+        }
+      ],
+      "nutrition": 8,
+      "cuisine": "italian",
+      "course": "snack",
+      "nutrients": [
+        "grain",
+        "vegetable"
+      ],
+      "saturation": 68,
+      "consume_ticks": 28,
+      "container": "minecraft:bowl"
+    },
+    {
+      "id": "techarium:ossobuco_braise",
+      "name": "Ossobuco Braise",
+      "station": "vat",
+      "output": "techarium:ossobuco_braise",
+      "count": 1,
+      "ticks": 180,
+      "inputs": [
+        {
+          "item": "minecraft:beef",
+          "count": 1
+        },
+        {
+          "item": "techarium:veg_broth",
+          "count": 1,
+          "returns": "minecraft:glass_bottle"
+        },
+        {
+          "item": "minecraft:carrot",
+          "count": 1
+        },
+        {
+          "item": "techarium:celery",
+          "count": 1
+        },
+        {
+          "item": "techarium:onion",
+          "count": 1
+        },
+        {
+          "item": "minecraft:bowl",
+          "count": 1
+        }
+      ],
+      "nutrition": 12,
+      "cuisine": "italian",
+      "course": "curry_stew",
+      "nutrients": [
+        "protein",
+        "vegetable"
+      ],
+      "saturation": 90,
+      "consume_ticks": 36,
+      "container": "minecraft:bowl",
+      "effects": [
+        "warmth",
+        "nourish"
+      ]
+    },
+    {
+      "id": "techarium:polenta_bowl",
+      "name": "Creamy Polenta Bowl",
+      "station": "vat",
+      "output": "techarium:polenta_bowl",
+      "count": 1,
+      "ticks": 150,
+      "inputs": [
+        {
+          "item": "techarium:corn",
+          "count": 2
+        },
+        {
+          "item": "minecraft:water_bucket",
+          "count": 1,
+          "returns": "minecraft:bucket"
+        },
+        {
+          "item": "techarium:butter",
+          "count": 1
+        },
+        {
+          "item": "techarium:parmesan",
+          "count": 1
+        },
+        {
+          "item": "minecraft:bowl",
+          "count": 1
+        }
+      ],
+      "nutrition": 9,
+      "cuisine": "italian",
+      "course": "staple",
+      "nutrients": [
+        "grain",
+        "dairy_oil"
+      ],
+      "saturation": 78,
+      "consume_ticks": 36,
+      "container": "minecraft:bowl"
+    },
+    {
+      "id": "techarium:tiramisu",
+      "name": "Layered Tiramisu",
+      "station": "counter",
+      "output": "techarium:tiramisu",
+      "count": 1,
+      "ticks": 60,
+      "inputs": [
+        {
+          "item": "techarium:cream_cheese",
+          "count": 1,
+          "returns": "techarium:jar"
+        },
+        {
+          "item": "techarium:ground_coffee",
+          "count": 1
+        },
+        {
+          "item": "minecraft:sugar",
+          "count": 1
+        },
+        {
+          "item": "minecraft:egg",
+          "count": 1
+        },
+        {
+          "item": "techarium:cocoa_powder",
+          "count": 1
+        }
+      ],
+      "nutrition": 10,
+      "cuisine": "italian",
+      "course": "sweet",
+      "nutrients": [
+        "dairy_oil",
+        "grain",
+        "spice_ferment"
+      ],
+      "saturation": 80,
+      "consume_ticks": 28,
+      "effects": [
+        "focus"
+      ]
+    },
+    {
+      "id": "techarium:panna_cotta",
+      "name": "Vanilla Panna Cotta",
+      "station": "vat",
+      "output": "techarium:panna_cotta",
+      "count": 1,
+      "ticks": 140,
+      "inputs": [
+        {
+          "item": "techarium:cream",
+          "count": 2
+        },
+        {
+          "item": "minecraft:sugar",
+          "count": 1
+        },
+        {
+          "item": "techarium:vanilla_extract",
+          "count": 1,
+          "returns": "minecraft:glass_bottle"
+        },
+        {
+          "item": "techarium:strawberry",
+          "count": 1
+        }
+      ],
+      "nutrition": 9,
+      "cuisine": "italian",
+      "course": "sweet",
+      "nutrients": [
+        "dairy_oil",
+        "fruit"
+      ],
+      "saturation": 72,
+      "consume_ticks": 28
+    },
+    {
+      "id": "techarium:pistachio_gelato",
+      "name": "Pistachio Gelato",
+      "station": "vat",
+      "output": "techarium:pistachio_gelato",
+      "count": 1,
+      "ticks": 140,
+      "inputs": [
+        {
+          "item": "minecraft:milk_bucket",
+          "count": 1,
+          "returns": "minecraft:bucket"
+        },
+        {
+          "item": "minecraft:sugar",
+          "count": 1
+        },
+        {
+          "item": "techarium:pistachio",
+          "count": 2
+        },
+        {
+          "item": "techarium:cream",
+          "count": 1
+        }
+      ],
+      "nutrition": 9,
+      "cuisine": "italian",
+      "course": "sweet",
+      "nutrients": [
+        "dairy_oil",
+        "protein"
+      ],
+      "saturation": 70,
+      "consume_ticks": 28
+    },
+    {
+      "id": "techarium:stracciatella_gelato",
+      "name": "Stracciatella Gelato",
+      "station": "vat",
+      "output": "techarium:stracciatella_gelato",
+      "count": 1,
+      "ticks": 140,
+      "inputs": [
+        {
+          "item": "minecraft:milk_bucket",
+          "count": 1,
+          "returns": "minecraft:bucket"
+        },
+        {
+          "item": "minecraft:sugar",
+          "count": 1
+        },
+        {
+          "item": "techarium:chocolate",
+          "count": 1
+        },
+        {
+          "item": "techarium:cream",
+          "count": 1
+        }
+      ],
+      "nutrition": 9,
+      "cuisine": "italian",
+      "course": "sweet",
+      "nutrients": [
+        "dairy_oil"
+      ],
+      "saturation": 72,
+      "consume_ticks": 28
+    },
+    {
+      "id": "techarium:cannoli",
+      "name": "Crisp Cannoli",
+      "station": "oven",
+      "output": "techarium:cannoli",
+      "count": 2,
+      "ticks": 200,
+      "inputs": [
+        {
+          "item": "techarium:flour",
+          "count": 1
+        },
+        {
+          "item": "techarium:cream_cheese",
+          "count": 1,
+          "returns": "techarium:jar"
+        },
+        {
+          "item": "minecraft:sugar",
+          "count": 1
+        },
+        {
+          "item": "techarium:chocolate",
+          "count": 1
+        },
+        {
+          "item": "techarium:pistachio",
+          "count": 1
+        }
+      ],
+      "nutrition": 10,
+      "cuisine": "italian",
+      "course": "sweet",
+      "nutrients": [
+        "grain",
+        "dairy_oil"
+      ],
+      "saturation": 78,
+      "consume_ticks": 28
+    },
+    {
+      "id": "techarium:affogato",
+      "name": "Espresso Affogato",
+      "station": "counter",
+      "output": "techarium:affogato",
+      "count": 1,
+      "ticks": 30,
+      "inputs": [
+        {
+          "item": "techarium:coffee",
+          "count": 1,
+          "returns": "minecraft:glass_bottle"
+        },
+        {
+          "item": "minecraft:sugar",
+          "count": 1
+        },
+        {
+          "item": "techarium:cream",
+          "count": 1
+        }
+      ],
+      "nutrition": 8,
+      "cuisine": "italian",
+      "course": "sweet",
+      "nutrients": [
+        "dairy_oil",
+        "spice_ferment"
+      ],
+      "saturation": 65,
+      "consume_ticks": 28,
+      "container": "minecraft:glass_bottle",
+      "effects": [
+        "focus"
+      ]
+    },
+    {
+      "id": "techarium:espresso_shot",
+      "name": "Pulled Espresso Shot",
+      "station": "vat",
+      "output": "techarium:espresso_shot",
+      "count": 1,
+      "ticks": 120,
+      "inputs": [
+        {
+          "item": "techarium:ground_coffee",
+          "count": 1
+        },
+        {
+          "item": "minecraft:water_bucket",
+          "count": 1,
+          "returns": "minecraft:bucket"
+        },
+        {
+          "item": "minecraft:glass_bottle",
+          "count": 1
+        }
+      ],
+      "nutrition": 5,
+      "cuisine": "italian",
+      "course": "drink",
+      "nutrients": [
+        "spice_ferment"
+      ],
+      "saturation": 45,
+      "consume_ticks": 22,
+      "container": "minecraft:glass_bottle",
+      "effects": [
+        "focus"
+      ]
+    },
+    {
+      "id": "techarium:cappuccino",
+      "name": "Foamed Cappuccino",
+      "station": "vat",
+      "output": "techarium:cappuccino",
+      "count": 1,
+      "ticks": 60,
+      "inputs": [
+        {
+          "item": "techarium:coffee",
+          "count": 1,
+          "returns": "minecraft:glass_bottle"
+        },
+        {
+          "item": "minecraft:milk_bucket",
+          "count": 1,
+          "returns": "minecraft:bucket"
+        },
+        {
+          "item": "minecraft:sugar",
+          "count": 1
+        }
+      ],
+      "nutrition": 6,
+      "cuisine": "italian",
+      "course": "drink",
+      "nutrients": [
+        "dairy_oil",
+        "spice_ferment"
+      ],
+      "saturation": 55,
+      "consume_ticks": 22,
+      "container": "minecraft:glass_bottle",
+      "effects": [
+        "focus"
+      ]
+    }
+  ]
+}

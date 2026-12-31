@@ -1,0 +1,122 @@
+namespace techarium
+
+struct Visitor {
+    pid: u32
+    uid: str
+    dim: i32
+    stake: Option<farm.Spot> = .None
+    opposite: Option<farm.Spot> = .None
+    bed: Option<farm.Tile> = .None
+    bed_plot: str = ""
+    station: str = ""
+    recipe: str = ""
+    traces: Vec<Trace> = []
+    expires: u64 = 0
+    status: str = ""
+    focus: str = ""
+    retirement: str = ""
+    confirm_until: u64 = 0
+    last_sent: u64 = 0
+    last_workers: Vec<ViewFarmer> = []
+    show_guide: bool = false
+    desk: DeskOffer = DeskOffer {}
+}
+
+struct Region {
+    field: Option<farm.Field> = .None
+    refresh: u64 = 0
+    problem: str = ""
+    builder: u32 = 0
+    host_issue: str = ""
+}
+
+struct Server {
+    db: farm.Ledger
+    book: farm.Almanac
+    directory: Directory
+    items: Map<u64, str> = Map.new<u64, str>()
+    regions: Vec<Region> = []
+    visitors: Vec<Visitor> = []
+    clock: u64 = 0
+    changes: u64 = 0
+    dirty: bool = false
+    fault: str = ""
+}
+
+fn visitor(mut s: Server, who: Player) -> u64 {
+    for i in 0..s.visitors.len() {
+        if s.visitors[i].pid != who.pid { continue }
+        if s.visitors[i].dim != who.dim || s.visitors[i].uid != who.uid {
+            s.visitors[i] = Visitor { pid: who.pid, uid: who.uid.clone(), dim: who.dim }
+        }
+        return i
+    }
+    s.visitors.push(Visitor { pid: who.pid, uid: who.uid.clone(), dim: who.dim })
+    s.visitors.len() - 1
+}
+
+fn available_hand(s: Server, index: u64, uid: str) -> Result<(), str> {
+    for i in 0..s.db.plots.len() {
+        if !s.db.plots[i].hand.pending() { continue }
+        if i == index || s.db.plots[i].hand.actor == uid {
+            return .Err("Inventory transfer pending. Check /techarium receipt at ${s.db.plots[i].name}.")
+        }
+    }
+    .Ok(())
+}
+
+fn settle_all_pending(mut s: Server) needs { marrow.WorldRead } {
+    for i in 0..s.db.plots.len() {
+        if !s.db.plots[i].custody.physical() || s.db.plots[i].pending.is_empty() { continue }
+        if settle_pending_live(mut s.db.plots[i]) { s.dirty = true }
+    }
+}
+
+fn save_session(mut s: Server) -> bool needs { marrow.Core, marrow.Save } {
+    if !s.dirty { return true }
+    if store_gardens(s.db, mut s.directory) is .Err(message) {
+        if s.fault != message { marrow.Core.log(.Error, "Techarium paused. $message") }
+        s.fault = move message
+        return false
+    }
+    s.dirty = false
+    s.fault = ""
+    true
+}
+
+priv fn new_server() -> Result<Server, str> needs { marrow.Save, marrow.Assets } {
+    let crops = read_catalog("crops")?
+    let recipes = read_catalog("recipes")?
+    let rules = read_catalog("rules")?
+    let book = farm.load_almanac(crops, recipes, rules)?
+    if book.rules.allow_seed_market { book.market = market_stock(read_catalog("market")?, book.crops)? }
+    let (db, directory) = open_gardens()?
+    let regions = Vec.filled<Region>(db.plots.len(), Region {})
+    .Ok(Server { db: move db, directory: move directory, book: move book, regions: move regions })
+}
+
+/// Only initialized worlds can acquire a lease. A load failure never
+/// constructs an empty fallback over an existing farm.
+fn session() -> Option<marrow.StateLease<std.Box<Server>>> needs { marrow.Core } {
+    let .Ready { lease } = marrow.state_try_claim_server<std.Box<Server>>() else { return .None }
+    .Some(move lease)
+}
+
+fn install_session() needs { marrow.Core, marrow.Save, marrow.Assets } {
+    let state = match new_server() {
+        .Err(reason) => {
+            marrow.Core.log(.Error, "Techarium could not open the farm. $reason")
+            return
+        },
+        .Ok(value) => move value,
+    }
+    let n = state.db.plots.len()
+    let c = state.book.crops.crops.len()
+    let r = state.book.recipes.recipes.len()
+    let .Some(lease) = marrow.state_init_domain<std.Box<Server>>(marrow.STATE_DOMAIN_SERVER, std.Box.new(move state)) else {
+        marrow.Core.log(.Error, "Techarium world state busy.")
+        return
+    }
+    marrow.state_release(move lease)
+    marrow.Core.log(.Info, "Techarium loaded $n plots, $c crop definitions and $r recipes.")
+}

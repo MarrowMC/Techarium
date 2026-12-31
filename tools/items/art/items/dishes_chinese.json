@@ -1,0 +1,514 @@
+{
+  "almond_tofu": {
+    "mats": [
+      "milk_white",
+      "ceramic_teal",
+      "cream_warm",
+      "peach_blush"
+    ],
+    "preset": "custard_cup"
+  },
+  "beef_chow_fun": {
+    "mats": [
+      "milk_white",
+      "ceramic_cream",
+      "burlap_sack",
+      "fern_green"
+    ],
+    "preset": "pasta_plate"
+  },
+  "black_pepper_beef": {
+    "mats": [
+      "ceramic_slate",
+      "ceramic_cream",
+      "coffee_dark",
+      "lime_bright"
+    ],
+    "preset": "roast_plate"
+  },
+  "black_sesame_soup": {
+    "mats": [
+      "ceramic_slate",
+      "ceramic_slate",
+      "milk_white",
+      "sage_soft"
+    ],
+    "preset": "soup_bowl"
+  },
+  "braised_beef_noodle_soup": {
+    "mats": [
+      "soy_mahogany",
+      "ceramic_cobalt",
+      "beef_roast",
+      "herb_leaf"
+    ],
+    "preset": "ramen_bowl"
+  },
+  "cantonese_claypot_rice": {
+    "mats": [
+      "milk_white",
+      "copper_ware",
+      "ruby_berry",
+      "fern_green"
+    ],
+    "preset": "rice_bowl"
+  },
+  "cantonese_egg_tart": {
+    "mats": [
+      "brioche_honey",
+      "crust_toasted",
+      "brioche_honey",
+      "cream_warm"
+    ],
+    "preset": "custard_cup"
+  },
+  "cantonese_wonton_soup": {
+    "mats": [
+      "ceramic_cream",
+      "ceramic_teal",
+      "ceramic_cream",
+      "fern_green"
+    ],
+    "preset": "ramen_bowl"
+  },
+  "char_siu": {
+    "mats": [
+      "ruby_berry",
+      "ceramic_cream",
+      "brioche_honey",
+      "fern_green"
+    ],
+    "preset": "roast_plate"
+  },
+  "char_siu_bao": {
+    "mats": [
+      "ceramic_cream",
+      "bamboo_wood",
+      "tomato_red"
+    ],
+    "preset": "steamer_dish"
+  },
+  "chili_oil_wontons": {
+    "mats": [
+      "chili_crimson",
+      "ceramic_cream",
+      "tomato_red"
+    ],
+    "preset": "dumpling_plate"
+  },
+  "chinese_spring_rolls": {
+    "mats": [
+      "dough_gold",
+      "ceramic_cream",
+      "tomato_red"
+    ],
+    "preset": "spring_roll"
+  },
+  "chive_egg_jiaozi": {
+    "mats": [
+      "ceramic_cream",
+      "ceramic_cream",
+      "fern_green"
+    ],
+    "preset": "dumpling_plate"
+  },
+  "crispy_roast_pork": {
+    "mats": [
+      "copper_ware",
+      "ceramic_cream",
+      "brioche_honey",
+      "fern_green"
+    ],
+    "preset": "roast_plate"
+  },
+  "dan_dan_noodles": {
+    "mats": [
+      "cream_warm",
+      "ceramic_teal",
+      "tomato_red",
+      "fern_green"
+    ],
+    "preset": "ramen_bowl"
+  },
+  "dan_dan_tofu": {
+    "mats": [
+      "ceramic_cream",
+      "copper_ware",
+      "tomato_red",
+      "fern_green"
+    ],
+    "preset": "ramen_bowl"
+  },
+  "dry_fried_green_beans": {
+    "mats": [
+      "fern_green",
+      "ceramic_cream",
+      "tomato_red",
+      "lemon_yellow"
+    ],
+    "preset": "wok_plate"
+  },
+  "dry_pot_cauliflower": {
+    "mats": [
+      "ceramic_cream",
+      "ceramic_cream",
+      "tomato_red",
+      "fern_green"
+    ],
+    "preset": "wok_plate"
+  },
+  "garlic_water_chestnuts": {
+    "mats": [
+      "milk_white",
+      "ceramic_cream",
+      "milk_white",
+      "fern_green"
+    ],
+    "preset": "wok_plate"
+  },
+  "ginger_scallion_congee": {
+    "mats": [
+      "ceramic_cream",
+      "ceramic_teal",
+      "lemon_yellow",
+      "fern_green"
+    ],
+    "preset": "soup_bowl"
+  },
+  "hand_pulled_beef_noodles": {
+    "mats": [
+      "cream_warm",
+      "ceramic_pine",
+      "ruby_berry",
+      "fern_green"
+    ],
+    "preset": "ramen_bowl"
+  },
+  "har_gow": {
+    "mats": [
+      "rose_petal",
+      "ceramic_cream",
+      "fern_green"
+    ],
+    "preset": "dumpling_plate"
+  },
+  "hongshao_rou": {
+    "mats": [
+      "copper_ware",
+      "copper_ware",
+      "cocoa_rich",
+      "fern_green"
+    ],
+    "preset": "curry_handi"
+  },
+  "hot_and_sour_soup": {
+    "mats": [
+      "ruby_berry",
+      "ceramic_slate",
+      "milk_white",
+      "fern_green"
+    ],
+    "preset": "soup_bowl"
+  },
+  "kung_pao_chicken": {
+    "mats": [
+      "chili_crimson",
+      "cast_iron",
+      "peanut_tan",
+      "herb_leaf"
+    ],
+    "preset": "skillet_dish"
+  },
+  "lions_head_meatballs": {
+    "mats": [
+      "ceramic_cream",
+      "copper_ware",
+      "cocoa_rich",
+      "fern_green"
+    ],
+    "preset": "soup_bowl"
+  },
+  "lo_bak_go": {
+    "mats": [
+      "ceramic_cream",
+      "ceramic_pine",
+      "ruby_berry"
+    ],
+    "preset": "steamer_dish"
+  },
+  "lo_mein": {
+    "mats": [
+      "brioche_honey",
+      "ceramic_ivory",
+      "soy_mahogany",
+      "fern_green"
+    ],
+    "preset": "pasta_plate"
+  },
+  "lotus_pork_soup": {
+    "mats": [
+      "ceramic_cream",
+      "copper_ware",
+      "ruby_berry",
+      "fern_green"
+    ],
+    "preset": "soup_bowl"
+  },
+  "mala_tofu_bowl": {
+    "mats": [
+      "ceramic_cream",
+      "ceramic_teal",
+      "tomato_red",
+      "fern_green"
+    ],
+    "preset": "rice_bowl"
+  },
+  "mango_pomelo_sago": {
+    "mats": [
+      "curry_orange",
+      "ceramic_cream",
+      "milk_white",
+      "lime_bright"
+    ],
+    "preset": "sweet_plate"
+  },
+  "pork_cabbage_jiaozi": {
+    "mats": [
+      "ceramic_cream",
+      "ceramic_cream",
+      "cocoa_rich"
+    ],
+    "preset": "dumpling_plate"
+  },
+  "pork_egg_congee": {
+    "mats": [
+      "ceramic_cream",
+      "copper_ware",
+      "brioche_honey",
+      "fern_green"
+    ],
+    "preset": "soup_bowl"
+  },
+  "salt_pepper_tofu": {
+    "mats": [
+      "cream_warm",
+      "ceramic_cream",
+      "ceramic_slate"
+    ],
+    "preset": "fried_dish"
+  },
+  "scallion_oil_noodles": {
+    "mats": [
+      "burlap_sack",
+      "ceramic_cream",
+      "coffee_dark",
+      "fern_green"
+    ],
+    "preset": "pasta_plate"
+  },
+  "scallion_pancake": {
+    "mats": [
+      "bamboo_wood",
+      "bamboo_wood",
+      "fern_green"
+    ],
+    "preset": "flatbread"
+  },
+  "sesame_balls": {
+    "mats": [
+      "dough_gold",
+      "ceramic_cream",
+      "brioche_honey",
+      "cream_warm"
+    ],
+    "preset": "mochi_pair"
+  },
+  "shiitake_bok_choy": {
+    "mats": [
+      "fern_green",
+      "ceramic_cream",
+      "burlap_sack",
+      "milk_white"
+    ],
+    "preset": "wok_plate"
+  },
+  "shiitake_congee": {
+    "mats": [
+      "ceramic_cream",
+      "ceramic_pine",
+      "cocoa_rich",
+      "fern_green"
+    ],
+    "preset": "soup_bowl"
+  },
+  "sichuan_hotpot": {
+    "mats": [
+      "chili_crimson",
+      "copper_ware",
+      "milk_white",
+      "fern_green"
+    ],
+    "preset": "soup_bowl"
+  },
+  "sichuan_pepper_chicken": {
+    "mats": [
+      "chili_crimson",
+      "ceramic_cream",
+      "tomato_red"
+    ],
+    "preset": "fried_dish"
+  },
+  "siu_mai": {
+    "mats": [
+      "bamboo_wood",
+      "bamboo_wood",
+      "curry_orange"
+    ],
+    "preset": "steamer_dish"
+  },
+  "smashed_cucumber": {
+    "mats": [
+      "fern_green",
+      "ceramic_ivory",
+      "tomato_red",
+      "milk_white"
+    ],
+    "preset": "salad_bowl"
+  },
+  "steamed_ginger_fish": {
+    "mats": [
+      "milk_white",
+      "bamboo_wood",
+      "lemon_yellow"
+    ],
+    "preset": "steamer_dish"
+  },
+  "sweet_and_sour_pork": {
+    "mats": [
+      "tomato_red",
+      "ceramic_cream",
+      "curry_orange"
+    ],
+    "preset": "fried_dish"
+  },
+  "sweet_bean_bun": {
+    "mats": [
+      "ceramic_cream",
+      "bamboo_wood",
+      "ruby_berry"
+    ],
+    "preset": "steamer_dish"
+  },
+  "taro_bun": {
+    "mats": [
+      "lavender_taro",
+      "bamboo_wood",
+      "milk_white"
+    ],
+    "preset": "steamer_dish"
+  },
+  "tea_egg": {
+    "mats": [
+      "burlap_sack",
+      "ceramic_cream",
+      "burlap_sack",
+      "cream_warm"
+    ],
+    "preset": "mochi_pair"
+  },
+  "tomato_egg_stir_fry": {
+    "mats": [
+      "tomato_red",
+      "ceramic_cream",
+      "lemon_yellow",
+      "fern_green"
+    ],
+    "preset": "wok_plate"
+  },
+  "twice_cooked_pork": {
+    "mats": [
+      "ruby_berry",
+      "ceramic_cream",
+      "tomato_red",
+      "fern_green"
+    ],
+    "preset": "roast_plate"
+  },
+  "vegetable_chow_mein": {
+    "mats": [
+      "cream_warm",
+      "ceramic_cream",
+      "herb_leaf",
+      "curry_orange"
+    ],
+    "preset": "pasta_plate"
+  },
+  "warm_soy_milk_bowl": {
+    "mats": [
+      "milk_white",
+      "ceramic_celadon",
+      "cream_warm"
+    ],
+    "preset": "hot_mug"
+  },
+  "xiao_long_bao": {
+    "mats": [
+      "ceramic_cream",
+      "bamboo_wood",
+      "burlap_sack"
+    ],
+    "preset": "steamer_dish"
+  },
+  "xinjiang_cumin_beef": {
+    "mats": [
+      "beef_roast",
+      "cast_iron",
+      "turmeric_gold",
+      "herb_leaf"
+    ],
+    "preset": "skillet_dish"
+  },
+  "xinjiang_cumin_lamb": {
+    "mats": [
+      "pork_glaze",
+      "cast_iron",
+      "turmeric_gold"
+    ],
+    "preset": "skewer"
+  },
+  "yangzhou_fried_rice": {
+    "mats": [
+      "lemon_yellow",
+      "ceramic_teal",
+      "curry_orange",
+      "fern_green"
+    ],
+    "preset": "rice_bowl"
+  },
+  "youtiao": {
+    "mats": [
+      "brioche_honey",
+      "ceramic_cream",
+      "cream_warm"
+    ],
+    "preset": "spring_roll"
+  },
+  "yuxiang_eggplant": {
+    "mats": [
+      "violet_ube",
+      "ceramic_cream",
+      "tomato_red",
+      "milk_white"
+    ],
+    "preset": "wok_plate"
+  },
+  "zhajiangmian": {
+    "mats": [
+      "cream_warm",
+      "ceramic_teal",
+      "cocoa_rich",
+      "fern_green"
+    ],
+    "preset": "ramen_bowl"
+  }
+}

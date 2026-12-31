@@ -1,0 +1,254 @@
+{
+  "animal_feed": {
+    "mats": [
+      "produce_gold",
+      "burlap_sack",
+      "herb_leaf"
+    ],
+    "preset": "sack"
+  },
+  "apple_juice": {
+    "mats": [
+      "caramel_syrup",
+      "glass_clear",
+      "produce_red"
+    ],
+    "preset": "bottle"
+  },
+  "bagasse": {
+    "mats": [
+      "bamboo_wood",
+      "burlap_sack"
+    ],
+    "preset": "grain_bundle"
+  },
+  "berry_preserves": {
+    "mats": [
+      "ruby_berry",
+      "copper_ware",
+      "rose_petal"
+    ],
+    "preset": "jar"
+  },
+  "cider": {
+    "mats": [
+      "brioche_honey",
+      "glass_amber",
+      "produce_gold"
+    ],
+    "preset": "bottle"
+  },
+  "citrus_juice": {
+    "mats": [
+      "mango_orange",
+      "glass_clear",
+      "lemon_yellow"
+    ],
+    "preset": "bottle"
+  },
+  "citrus_tea": {
+    "mats": [
+      "mango_orange",
+      "ceramic_teal",
+      "lime_bright"
+    ],
+    "preset": "hot_mug"
+  },
+  "cocoa": {
+    "mats": [
+      "cocoa_rich",
+      "ceramic_lacquer",
+      "cream_warm"
+    ],
+    "preset": "hot_mug"
+  },
+  "coffee": {
+    "mats": [
+      "coffee_dark",
+      "ceramic_terracotta",
+      "cream_warm"
+    ],
+    "preset": "hot_mug"
+  },
+  "cooking_oil": {
+    "mats": [
+      "pastry_butter",
+      "glass_emerald",
+      "sage_soft"
+    ],
+    "preset": "bottle"
+  },
+  "ethanol": {
+    "mats": [
+      "ceramic_ivory",
+      "glass_clear",
+      "ceramic_teal"
+    ],
+    "preset": "bottle"
+  },
+  "fish_feed": {
+    "mats": [
+      "salmon_pink",
+      "burlap_sack",
+      "ceramic_cobalt"
+    ],
+    "preset": "sack"
+  },
+  "flour": {
+    "mats": [
+      "milk_white",
+      "burlap_sack",
+      "produce_gold"
+    ],
+    "preset": "sack"
+  },
+  "grape_juice": {
+    "mats": [
+      "violet_ube",
+      "glass_clear",
+      "lavender_taro"
+    ],
+    "preset": "bottle"
+  },
+  "honey_jar": {
+    "mats": [
+      "saffron_amber",
+      "brass_gold",
+      "lemon_yellow"
+    ],
+    "preset": "jar"
+  },
+  "honey_tea": {
+    "mats": [
+      "saffron_amber",
+      "ceramic_celadon",
+      "lemon_yellow"
+    ],
+    "preset": "hot_mug"
+  },
+  "latte": {
+    "mats": [
+      "peanut_tan",
+      "ceramic_ivory",
+      "milk_white"
+    ],
+    "preset": "hot_mug"
+  },
+  "machine_oil": {
+    "mats": [
+      "coffee_dark",
+      "iron_dark",
+      "brass_gold"
+    ],
+    "preset": "bottle"
+  },
+  "milk_bottle": {
+    "mats": [
+      "milk_white",
+      "glass_clear",
+      "ceramic_cobalt"
+    ],
+    "preset": "bottle"
+  },
+  "orchard_preserves": {
+    "mats": [
+      "mango_orange",
+      "copper_ware",
+      "peach_blush"
+    ],
+    "preset": "jar"
+  },
+  "peanut_butter": {
+    "mats": [
+      "peanut_tan",
+      "oak_wood",
+      "brioche_honey"
+    ],
+    "preset": "jar"
+  },
+  "pickles": {
+    "mats": [
+      "avocado_green",
+      "ceramic_pine",
+      "lime_bright"
+    ],
+    "preset": "jar"
+  },
+  "pipe_fitting": {
+    "mats": [
+      "copper_ware",
+      "iron_dark"
+    ],
+    "preset": "block_slab"
+  },
+  "redcurrant": {
+    "mats": [
+      "ruby_berry",
+      "herb_leaf"
+    ],
+    "preset": "fruit_round"
+  },
+  "rubber": {
+    "mats": [
+      "ceramic_obsidian",
+      "ceramic_slate"
+    ],
+    "preset": "block_slab"
+  },
+  "rubber_seal": {
+    "mats": [
+      "ceramic_obsidian",
+      "cast_iron",
+      "ceramic_slate"
+    ],
+    "preset": "donut"
+  },
+  "seed_meal": {
+    "mats": [
+      "miso_ochre",
+      "burlap_sack",
+      "oak_wood"
+    ],
+    "preset": "sack"
+  },
+  "shives": {
+    "mats": [
+      "pita_tan",
+      "oak_wood"
+    ],
+    "preset": "grain_bundle"
+  },
+  "starch": {
+    "mats": [
+      "rice_ivory",
+      "parchment",
+      "ceramic_teal"
+    ],
+    "preset": "sack"
+  },
+  "syrup": {
+    "mats": [
+      "soy_mahogany",
+      "glass_amber",
+      "saffron_amber"
+    ],
+    "preset": "bottle"
+  },
+  "tomato_sauce": {
+    "mats": [
+      "tomato_red",
+      "ceramic_terracotta",
+      "herb_leaf"
+    ],
+    "preset": "jar",
+    "tint_shift": 12
+  },
+  "vinegar": {
+    "mats": [
+      "tamarind_brown",
+      "glass_amber",
+      "parchment"
+    ],
+    "preset": "bottle"
+  }
+}

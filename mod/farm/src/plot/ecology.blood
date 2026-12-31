@@ -1,0 +1,276 @@
+namespace farm
+
+/// Stable string key for one bed column. Tile-keyed Maps cannot derive
+/// std.Json (JSON objects need string keys), so per-bed soil state lives in
+/// Map<str,_> under this encoding. Always go through this helper.
+pub fn tile_key(p: Tile) -> str {
+    "${p.x},${p.z}"
+}
+
+fn tile_from_key(key: str) -> Option<Tile> {
+    let parts = key.split(",")
+    if parts.len() != 2u64 {
+        return .None
+    }
+    let x: Option<i32> = try std.num.parse_i32(parts[0].clone())
+    let .Some(xv) = x else { return .None }
+    let z: Option<i32> = try std.num.parse_i32(parts[1].clone())
+    let .Some(zv) = z else { return .None }
+    let tile = Tile { x: xv, z: zv }
+    if tile_key(tile) != key { return .None }
+    .Some(tile)
+}
+
+pub fn Garden.bed_fertility(g: Garden, p: Tile) -> u8 {
+    match g.fertility.lookup_str(tile_key(p)) {
+        .Some(val) => val,
+        .None => 100u8,
+    }
+}
+
+pub fn mulch_site(mut s: Site) -> Result<(), str> {
+    if s.plant.spent {
+        return .Err("This bed needs replanting.")
+    }
+    if s.mulched {
+        return .Err("This bed is already mulched.")
+    }
+    s.mulched = true
+    .Ok(())
+}
+
+pub fn weed_site(mut s: Site) -> Result<(), str> {
+    if s.weeds == 0 {
+        return .Err("This bed has no weeds.")
+    }
+    s.weeds = 0
+    s.weed_clock = 0
+    .Ok(())
+}
+
+fn on_harvest_ecology(mut g: Garden, root: Tile, crop: Crop, strain: Strain, agronomy: AgronomyRules) {
+    if !agronomy.soil_depletion {
+        return
+    }
+    let key = tile_key(root)
+    if crop.nitrogen_fixer && agronomy.legume_nitrogen {
+        let current = g.bed_fertility(root)
+        let restored = std.num.min(100u8, current + 15u8)
+        if restored >= 100u8 {
+            let _ = g.fertility.remove(key.clone())
+        } else {
+            g.fertility.insert(key.clone(), restored)
+        }
+        g.last_crop.insert(move key, crop.id.clone())
+        return
+    }
+    // One harvest drains one site's share. A four-site tree pays the bed rate
+    // across four picks, and only a lifted annual can break a rotation.
+    let base_drain = strain.soil_drain_scaled(agronomy.soil_drain_per_harvest)
+    let drain = if base_drain == 0 { 0u32 } else { std.num.max(1u32, base_drain / std.num.max(1u32, crop.sites)) }
+    let total = if agronomy.crop_rotation_penalty > 0 && crop.regrow_ticks == 0 {
+        match g.last_crop.lookup_str(key.clone()) {
+            .Some(prev) => if prev == crop.id {
+                drain + strain.soil_drain_scaled(agronomy.crop_rotation_penalty)
+            } else {
+                drain
+            },
+            .None => drain,
+        }
+    } else {
+        drain
+    }
+    let current = g.bed_fertility(root)
+    let next = if total >= current.to_u32() { 0u8 } else { (current.to_u32() - total).to_u8() }
+    if next >= 100u8 {
+        let _ = g.fertility.remove(key.clone())
+    } else {
+        g.fertility.insert(key.clone(), next)
+    }
+    g.last_crop.insert(move key, crop.id.clone())
+}
+
+fn advance_ecology(mut g: Garden, field: Field, almanac: Almanac, mut changes: Vec<Change>) {
+    let ag = field.agronomy
+    if !ag.weeds && !ag.plant_hazards && !ag.soil_depletion {
+        return
+    }
+    // Active compost and legume beds recover on their own schedule. Only
+    // passive fallow recovery waits on a nonzero fallow rate.
+    if ag.soil_depletion && g.tick % 100 == 0 {
+        if ag.soil_fallow_recovery > 0 {
+            let living = Set.new<Tile>()
+            for s in g.sites {
+                if !s.plant.spent {
+                    living.insert(s.root)
+                }
+            }
+            let keys = Vec.new<str>()
+            for k in g.fertility.keys_view() {
+                keys.push(k.clone())
+            }
+            for k in keys {
+                let .Some(val) = g.fertility.lookup_str(k) else { continue }
+                if val >= 100u8 { continue }
+                let .Some(t) = tile_from_key(k) else { continue }
+                if living.contains(t) { continue }
+                let next = std.num.min(100u32, val.to_u32() + ag.soil_fallow_recovery).to_u8()
+                if next >= 100u8 {
+                    let _ = g.fertility.remove(k.clone())
+                } else {
+                    g.fertility.insert(k.clone(), next)
+                }
+            }
+        }
+        // One recovery per bed root. Four sites on one tree share one soil column.
+        let recovered_roots = Set.new<Tile>()
+        for i in 0..g.sites.len() {
+            if g.sites[i].plant.spent || field.blocked.contains(g.sites[i].key) { continue }
+            if recovered_roots.contains(g.sites[i].root) { continue }
+            let root = g.sites[i].root
+            let cur = g.bed_fertility(root)
+            if cur >= 100u8 { continue }
+            let composted = g.sites[i].composted
+            let enriched = match field.terrain.area.index_at(root) {
+                .Some(idx) => field.enriched.contains(idx),
+                .None => false,
+            }
+            if !composted && !enriched { continue }
+            let next = std.num.min(100u32, cur.to_u32() + 10u32).to_u8()
+            let rkey = tile_key(root)
+            if next >= 100u8 {
+                let _ = g.fertility.remove(rkey)
+            } else {
+                g.fertility.insert(rkey, next)
+            }
+            recovered_roots.insert(root)
+        }
+    }
+    if ag.weeds {
+        let choked = Set.new<Tile>()
+        if ag.weed_spread {
+            for s in g.sites {
+                if !s.plant.spent && s.weeds >= 3 {
+                    choked.insert(s.root)
+                }
+            }
+        }
+        let threshold = ag.weed_interval_ticks * 100u32
+        for i in 0..g.sites.len() {
+            if g.sites[i].plant.spent || field.blocked.contains(g.sites[i].key) { continue }
+            if g.sites[i].weeds >= 3 { continue }
+            let strain = g.strain_of(g.sites[i].plant.crop_id)
+            let mulch = if g.sites[i].mulched { ag.mulch_suppression } else { 0u32 }
+            let suppression = std.num.min(95u32, mulch + strain.weed_suppression_pct())
+            let inc = (100u32 - suppression) * 4u32
+            let inc = if ag.weed_spread {
+                let p = g.sites[i].root
+                let spread = choked.contains(Tile { x: p.x + 1, z: p.z })
+                    || choked.contains(Tile { x: p.x - 1, z: p.z })
+                    || choked.contains(Tile { x: p.x, z: p.z + 1 })
+                    || choked.contains(Tile { x: p.x, z: p.z - 1 })
+                if spread { inc * 2u32 } else { inc }
+            } else {
+                inc
+            }
+            // Saturate against the validated bound so the clock cannot overflow.
+            g.sites[i].weed_clock = std.num.min(10_000_000u64, g.sites[i].weed_clock.to_u64() + inc.to_u64()).to_u32()
+            if g.sites[i].weed_clock >= threshold {
+                g.sites[i].weed_clock -= threshold
+                if g.sites[i].weeds < 3 {
+                    g.sites[i].weeds += 1u8
+                }
+            }
+        }
+    }
+    if ag.plant_hazards {
+        let stressed = Map.new<Tile, str>()
+        if ag.blight_spread {
+            for s in g.sites {
+                if !s.plant.spent && s.stress >= 2 {
+                    stressed.insert(s.root, s.plant.crop_id.clone())
+                }
+            }
+        }
+        for i in 0..g.sites.len() {
+            if g.sites[i].plant.spent || field.blocked.contains(g.sites[i].key) { continue }
+            let .Some(idx) = crop_index(almanac.crops, g.sites[i].plant.crop_id) else { continue }
+            let crop: view Crop = almanac.crops.crops[idx]
+            let bed = field.bed(g.sites[i])
+            let drought = !bed.watered && !bed.flooded
+            let blight = if ag.blight_spread && !(bed.sheltered && bed.ventilated) {
+                let p = g.sites[i].root
+                let mine = g.sites[i].plant.crop_id.clone()
+                let hit = false
+                for n in [Tile { x: p.x + 1, z: p.z }, Tile { x: p.x - 1, z: p.z }, Tile { x: p.x, z: p.z + 1 }, Tile { x: p.x, z: p.z - 1 }] {
+                    match stressed.lookup(n) {
+                        .Some(other) => if other == mine { hit = true },
+                        .None => {},
+                    }
+                }
+                hit
+            } else {
+                false
+            }
+            let rot = ag.overripe_rot_ticks > 0 && g.sites[i].plant.ripe && g.sites[i].plant.ripe_ticks >= ag.overripe_rot_ticks
+            let is_stressed = drought || blight || rot
+            if !is_stressed {
+                if g.sites[i].stress == 0 {
+                    g.sites[i].stress_clock = 0
+                    continue
+                }
+                // A Hardy clock can outrun the base recovery threshold after a
+                // strain switch. Restart instead of double-dropping stress.
+                if g.sites[i].stress_clock > ag.drought_stress_ticks {
+                    g.sites[i].stress_clock = 0
+                }
+                g.sites[i].stress_clock = std.num.min(200_000u64, g.sites[i].stress_clock.to_u64() + 4u64).to_u32()
+                if g.sites[i].stress_clock >= ag.drought_stress_ticks {
+                    g.sites[i].stress_clock -= ag.drought_stress_ticks
+                    if g.sites[i].stress > 0 {
+                        g.sites[i].stress -= 1u8
+                    }
+                }
+                continue
+            }
+            let strain = g.strain_of(g.sites[i].plant.crop_id)
+            // Mulch only slows drought. Blight and rot press through it.
+            let inc = if drought && !blight && !rot && g.sites[i].mulched { 2u32 } else { 4u32 }
+            let scaled = (ag.drought_stress_ticks.to_u64() * (100u64 + strain.hardiness_rank().to_u64() * 25u64) / 100u64).to_u32()
+            let limit = if scaled == 0u32 { 1u32 } else { scaled }
+            g.sites[i].stress_clock = std.num.min(200_000u64, g.sites[i].stress_clock.to_u64() + inc.to_u64()).to_u32()
+            if g.sites[i].stress_clock >= limit {
+                g.sites[i].stress_clock -= limit
+                if g.sites[i].stress < 5u8 {
+                    g.sites[i].stress += 1u8
+                }
+            }
+            if ag.lethal_stress > 0 {
+                let buffer = strain.hardiness_buffer()
+                let cap = std.num.min(5u8, ag.lethal_stress + buffer)
+                if g.sites[i].stress >= cap {
+                    let before = g.sites[i].model(crop)
+                    if crop.regrow_ticks > 0 || g.sites[i].orchard {
+                        // Perennials, vines, bushes, canopies and orchard trees
+                        // drop the fruit flush but keep the standing plant.
+                        // drop_flush only fails on a spent bed, which the loop
+                        // guard above already skips.
+                        if g.sites[i].plant.drop_flush().is_err() { continue }
+                        g.sites[i].ready_since = 0u64
+                        g.sites[i].stress = 0u8
+                        g.sites[i].stress_clock = 0u32
+                        collect_change(mut changes, g.sites[i].fruit, before, crop_block(crop, 0))
+                    } else if g.sites[i].plant.wither_to_spent().is_err() {
+                        // At the revision ceiling the stressed annual stands
+                        // for manual clearing instead of reusing a revision.
+                        continue
+                    } else {
+                        // Annuals wither into a valid replantable spent bed.
+                        g.sites[i].clear_transient()
+                        collect_change(mut changes, g.sites[i].fruit, before, "minecraft:air")
+                    }
+                }
+            }
+        }
+    }
+}

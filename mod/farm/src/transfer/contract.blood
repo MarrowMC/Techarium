@@ -1,0 +1,191 @@
+namespace farm
+
+/// Maximum number of independently reversible changes in one transfer.
+pub const TRANSFER_CELL_LIMIT: u64 = 65_536
+
+/// Immutable terms of one provider installation. Cost is in resource units per
+/// active server tick. An installation id survives replacement of its block.
+@derive(Eq, std.Json)
+@std.Json(deny_unknown_fields: true)
+pub struct TransferHost {
+    pub provider: str
+    pub version: u32
+    pub id: str
+    pub rules: str
+    pub resource: str
+    pub per_tick: u64
+    pub max_ticks: u32
+}
+
+/// Fresh server observations, never a saved capability. Only set owner after
+/// checking permissions. Ordered means the adapter can lock, persist, read
+/// back, deduplicate and fence a refused write under the same operation id.
+@derive(Eq)
+pub struct TransferTerms {
+    pub enabled: bool = false
+    pub selected: str = ""
+    pub version: u32 = 0
+    pub owner: str = ""
+    pub active: bool = false
+    pub ordered: bool = false
+    pub host: TransferHost = TransferHost {
+        provider: "", version: 0, id: "", rules: "", resource: "", per_tick: 0, max_ticks: 0
+    }
+}
+
+@derive(Copy, Eq, std.Json)
+pub enum TransferDirection { Compress, Restore }
+
+@derive(Eq, Hash, std.Json)
+@std.Json(deny_unknown_fields: true)
+pub struct TransferSite {
+    pub dimension: str
+    pub x: i32
+    pub y: i32
+    pub z: i32
+}
+
+/// Owned and Clear are affirmative observations in already loaded chunks.
+/// A missing reading must never look like air.
+@derive(Copy, Eq, std.Json)
+pub enum TransferObservation {
+    Unknown, Unloaded, Unsupported, Foreign, Occupied, Owned, Clear
+}
+
+/// A supported farm object and the exact substrate left without it. Keep
+/// external stores, terrain outside the edit and entity contents out of both.
+@derive(Eq, std.Json)
+@std.Json(deny_unknown_fields: true)
+pub struct TransferCell {
+    pub key: str
+    pub plot: str
+    pub owner: str
+    pub at: TransferSite
+    pub installed: str
+    pub vacant: str
+    pub seen: TransferObservation = .Unknown
+}
+
+/// A freshly encoded complete plot under the server's edit lock. The snapshot
+/// is opaque here. Its codec and its active clock belong to the farm.
+@derive(Eq, std.Json)
+@std.Json(deny_unknown_fields: true)
+pub struct TransferPlan {
+    pub plot: str
+    pub owner: str
+    pub serial: u64
+    pub direction: TransferDirection
+    pub schema: u32
+    pub tick: u64
+    pub snapshot: str
+    pub cells: Vec<TransferCell>
+}
+
+@derive(Copy, Eq, Hash, std.Json)
+pub enum TransferStage {
+    Physical, Preserve, Move, Activate, Undo, Release, Committed, Cancelled
+}
+
+/// The tuple is the durable key. Never dispatch an edit by coordinate alone.
+@derive(Eq, Hash, std.Json)
+pub struct TransferId {
+    pub plot: str
+    pub serial: u64
+    pub stage: TransferStage
+    pub index: u64
+}
+
+@derive(Eq, std.Json)
+pub struct TransferEdit {
+    pub key: str
+    pub at: TransferSite
+    pub expected: str
+    pub replacement: str
+}
+
+/// Probe carries no executable edit, only a key for receipt lookup.
+/// A missing receipt is not evidence that a write did not happen.
+@derive(Eq, std.Json)
+pub struct TransferEffect {
+    pub id: TransferId
+    pub direction: TransferDirection
+    pub edit: Option<TransferEdit>
+    pub probe: bool
+}
+
+/// Stored carries the reloaded custody JSON. Applied follows a durable,
+/// fenced compare-and-set with readback. Verified is a full footprint read
+/// in plan order after retiring the previous authority under the same lock.
+/// Blocked guarantees no edit happened or can later happen for that id.
+pub enum TransferOutcome {
+    Stored(str)
+    Applied(TransferId, str)
+    Verified(TransferId, Vec<str>, TransferTerms)
+    Wait(str)
+    Blocked(str)
+    Unknown(str)
+}
+
+priv fn transfer_name(name: str) -> bool {
+    if name.is_empty() || name.len() > 256 || name.trim_view() != name { return false }
+    !has_control_char(name)
+}
+
+priv fn compatible_host(host: TransferHost) -> bool {
+    transfer_name(host.provider) && host.version > 0 && transfer_name(host.id)
+        && transfer_name(host.rules) && transfer_name(host.resource)
+        && host.per_tick > 0 && host.max_ticks > 0
+}
+
+/// The pack must pin the exact provider and version offered at this instant.
+pub fn TransferTerms.permits(t: TransferTerms, owner: str) -> bool {
+    t.enabled && t.ordered && t.active && transfer_name(owner) && t.owner == owner
+        && t.selected == t.host.provider && t.version == t.host.version && compatible_host(t.host)
+}
+
+priv fn inspect_transfer(plan: TransferPlan, plot: str, owner: str) -> Result<(), str> {
+    if plan.owner != owner || plan.plot != plot { return .Err("Transfer belongs to a different plot or owner") }
+    if plan.serial == 0 || plan.schema == 0 || plan.snapshot.len() > 16_777_216 || plan.snapshot.trim_view().is_empty() {
+        return .Err("Missing, oversized or unversioned farm snapshot")
+    }
+    if plan.cells.is_empty() || plan.cells.len() > TRANSFER_CELL_LIMIT { return .Err("Invalid transfer footprint size") }
+    let accepted = if plan.direction == .Compress { TransferObservation.Owned } else { TransferObservation.Clear }
+    let sites = Set.new<TransferSite>()
+    let keys = Set.new<str>()
+    let bytes = 0u64
+    for cell in plan.cells {
+        if cell.plot != plot || cell.owner != owner || !transfer_name(cell.key) {
+            return .Err("Missing or foreign farm object identity")
+        }
+        if cell.seen != accepted { return .Err("No safe loaded observation for ${cell.key}") }
+        if !transfer_name(cell.at.dimension) || cell.at.dimension != plan.cells[0].at.dimension {
+            return .Err("Missing or mixed transfer dimensions")
+        }
+        if !keys.insert(cell.key.clone()) || !sites.insert(cell.at.clone()) {
+            return .Err("Repeated transfer key or position at ${cell.key}")
+        }
+        if cell.installed.is_empty() || cell.vacant.is_empty() || cell.installed == cell.vacant
+            || cell.installed.len() > 65_536 || cell.vacant.len() > 65_536 {
+            return .Err("Missing or invalid state pair for ${cell.key}")
+        }
+        bytes += cell.installed.len() + cell.vacant.len()
+        if bytes > 33_554_432 { return .Err("Transfer state budget exceeded") }
+    }
+    .Ok(())
+}
+
+// Placement may translate the original layout into a new dimension. States
+// can change with growth and the new terrain, but identities and offsets stay.
+priv fn same_footprint(a: TransferPlan, b: TransferPlan) -> bool {
+    if a.cells.len() != b.cells.len() || a.cells.is_empty() { return false }
+    let dx = b.cells[0].at.x.to_i64() - a.cells[0].at.x.to_i64()
+    let dy = b.cells[0].at.y.to_i64() - a.cells[0].at.y.to_i64()
+    let dz = b.cells[0].at.z.to_i64() - a.cells[0].at.z.to_i64()
+    for i in 0..a.cells.len() {
+        if a.cells[i].key != b.cells[i].key
+            || b.cells[i].at.x.to_i64() - a.cells[i].at.x.to_i64() != dx
+            || b.cells[i].at.y.to_i64() - a.cells[i].at.y.to_i64() != dy
+            || b.cells[i].at.z.to_i64() - a.cells[i].at.z.to_i64() != dz { return false }
+    }
+    true
+}

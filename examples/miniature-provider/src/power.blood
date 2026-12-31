@@ -1,0 +1,80 @@
+namespace miniature
+
+/// This addon defines the installation and its tariff. Farm has no dependency
+/// on this package, no implicit registration and no recipe for an array.
+pub const PROVIDER: str = "heliograph.plot_array.v1"
+pub const VERSION: u32 = 1
+
+@derive(Eq, std.Json)
+@std.Json(deny_unknown_fields: true)
+pub struct Policy {
+    pub enabled: bool = false
+    pub selected: str = ""
+    pub version: u32 = 0
+    pub rules: str = ""
+    pub joules_per_tick: u64 = 0
+    pub max_ticks: u32 = 0
+}
+
+/// Persistent provider-owned account for one installed plot.
+@derive(Eq, std.Json)
+@std.Json(deny_unknown_fields: true)
+pub struct Array {
+    pub id: str
+    pub owner: str
+    pub plot: str
+    pub joules: u64
+}
+
+/// Issued anew by the server after checking the installation and principal.
+/// An ordered writer can still reconcile a missing installation.
+pub struct Link {
+    pub principal: str
+    pub installation: str
+    pub authorized: bool = false
+    pub online: bool = false
+    pub ordered: bool = false
+}
+
+pub fn Array.terms(a: Array, c: farm.Custody, policy: Policy, link: Link) -> farm.TransferTerms {
+    if !link.authorized || a.owner != link.principal || a.owner != c.owner() || a.plot != c.plot()
+        || link.installation != a.id { return farm.TransferTerms {} }
+    farm.TransferTerms {
+        enabled: policy.enabled, selected: policy.selected.clone(), version: policy.version,
+        owner: a.owner.clone(), active: link.online, ordered: link.ordered,
+        host: farm.TransferHost {
+            provider: PROVIDER, version: VERSION, id: a.id.clone(), rules: policy.rules.clone(),
+            resource: "heliograph:joule", per_tick: policy.joules_per_tick, max_ticks: policy.max_ticks
+        }
+    }
+}
+
+/// Measure the caller's active clock before and after its usual farm reducer.
+/// Store all three values in one durable compare-and-set. Never emit inventory
+/// effects from the speculative reducer.
+pub fn Array.run<T: std.Clone>(
+    mut a: Array, mut c: farm.Custody, mut live: T, policy: Policy, link: Link,
+    sequence: u64, ticks: u32, active_tick: T -> u64, advance: (mut T, u64) -> Result<(), str>,
+    store: (Array, farm.Custody, T) -> Result<(), str>
+) -> Result<u64, str> from { active_tick, advance, store } {
+    let terms = a.terms(c, policy, link)
+    let next = c.clone()
+    let cost = next.authorize(terms, sequence, ticks)?
+    if cost > a.joules { return .Err("Insufficient array power for this slice") }
+    let .Some(plan) = c.frozen() else { return .Err("Missing miniature record") }
+    let start = active_tick(live)
+    if start < plan.tick { return .Err("Live farm predates its last ownership transfer") }
+    let .Ok(end_tick) = try start.checked_add(ticks.to_u64()) else {
+        return .Err("Farm clock exhausted")
+    }
+    let account = a.clone()
+    account.joules -= cost
+    let plot = live.clone()
+    advance(mut plot, ticks.to_u64())?
+    if active_tick(plot) != end_tick { return .Err("Farm did not accept the complete paid slice") }
+    store(account, next, plot)?
+    a = move account
+    c = move next
+    live = move plot
+    .Ok(cost)
+}

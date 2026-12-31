@@ -1,0 +1,229 @@
+namespace verify
+
+// Link, anchor and path validation for canonical docs.
+priv fn docs_is_fence(line: str) -> bool {
+    line.trim().starts_with("```")
+}
+
+priv fn docs_is_heading(line: str) -> bool {
+    let raw: [u8] = std.bytes.of_str(line)
+    let n: u64 = 0u64
+    while n < raw.len() && raw[n] == '#' {
+        n += 1u64
+    }
+    if n == 0u64 || n > 6u64 || n >= raw.len() {
+        return false
+    }
+    raw[n] == ' ' || raw[n] == '\t'
+}
+
+priv fn docs_heading_text(line: str) -> str {
+    let raw: [u8] = std.bytes.of_str(line)
+    let i: u64 = 0u64
+    while i < raw.len() && raw[i] == '#' {
+        i += 1u64
+    }
+    while i < raw.len() && (raw[i] == ' ' || raw[i] == '\t') {
+        i += 1u64
+    }
+    kit.slice_str(line, i, raw.len())
+}
+
+priv fn docs_slug(text: str) -> str {
+    let lower: str = std.text.ascii_lower_str(text)
+    let raw: [u8] = std.bytes.of_str(lower)
+    let out: str = ""
+    let i: u64 = 0u64
+    while i < raw.len() {
+        let b: u8 = raw[i]
+        if (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') || b == '-' {
+            out.push_byte(b)
+        } else if b == ' ' || b == '\t' {
+            out.push("-")
+        }
+        i += 1u64
+    }
+    out
+}
+
+priv fn docs_headings(path: str) -> Vec<str> needs { std.sys.Fs } fails { kit.ToolError } {
+    let out: Vec<str> = []
+    let text: str = kit.read_text_file(path)?
+    let lines: Vec<str> = kit.str_lines(text)
+    let in_code: bool = false
+    let i: u64 = 0u64
+    while i < lines.len() {
+        if docs_is_fence(lines[i]) {
+            in_code = !in_code
+        } else if !in_code && docs_is_heading(lines[i]) {
+            out.push(docs_slug(docs_heading_text(lines[i])))
+        }
+        i += 1u64
+    }
+    out
+}
+
+priv fn docs_scan_links(line: str, doc_path: str, doc_dir: str, rel: str, no: u64, mut errors: Vec<str>) -> u64 needs { std.sys.Fs } fails { kit.ToolError } {
+    let found: u64 = 0u64
+    let raw: [u8] = std.bytes.of_str(line)
+    let search: u64 = 0u64
+    loop {
+        let i: u64 = search
+        while i + 1u64 < raw.len() && !(raw[i] == ']' && raw[i + 1u64] == '(') {
+            i += 1u64
+        }
+        if i + 1u64 >= raw.len() {
+            break
+        }
+        let j: u64 = i + 2u64
+        while j < raw.len() && raw[j] != ')' {
+            j += 1u64
+        }
+        if j >= raw.len() {
+            break
+        }
+        let has_open: bool = false
+        let kk: u64 = i
+        while kk > 0u64 {
+            kk -= 1u64
+            if raw[kk] == '[' {
+                has_open = true
+                break
+            }
+            if raw[kk] == ']' {
+                break
+            }
+        }
+        search = j + 1u64
+        if !has_open {
+            continue
+        }
+        let target: str = kit.slice_str(line, i + 2u64, j)
+        if target.starts_with("http://") || target.starts_with("https://") || target.starts_with("mailto:") {
+            continue
+        }
+        found += 1u64
+        docs_check_target(target, doc_path, doc_dir, rel, no, mut errors)?
+    }
+    found
+}
+
+priv fn docs_check_target(target: str, doc_path: str, doc_dir: str, rel: str, no: u64, mut errors: Vec<str>) needs { std.sys.Fs } fails { kit.ToolError } {
+    let traw: [u8] = std.bytes.of_str(target)
+    let h: u64 = 0u64
+    while h < traw.len() && traw[h] != '#' {
+        h += 1u64
+    }
+    let path_part: str = kit.slice_str(target, 0u64, h)
+    let anchor: str = if h < traw.len() { kit.slice_str(target, h + 1u64, traw.len()) } else { "" }
+    let resolved: str = if path_part.len() == 0u64 { doc_path } else { kit.path_join(doc_dir, path_part) }
+    if !kit.path_exists(resolved) {
+        errors.push("$rel:$no: broken link $target")
+    } else if anchor.len() > 0u64 && kit.is_file(resolved) && kit.path_ext(resolved) == ".md" {
+        let slugs: Vec<str> = docs_headings(resolved)?
+        if !slugs.contains(anchor) {
+            errors.push("$rel:$no: broken anchor #$anchor")
+        }
+    }
+}
+
+priv fn docs_scan_paths(line: str, root: str, rel: str, no: u64, mut errors: Vec<str>) -> u64 needs { std.sys.Fs } {
+    let found: u64 = 0u64
+    let raw: [u8] = std.bytes.of_str(line)
+    let i: u64 = 0u64
+    while i < raw.len() {
+        if raw[i] == '`' {
+            let j: u64 = i + 1u64
+            while j < raw.len() && raw[j] != '`' {
+                j += 1u64
+            }
+            if j >= raw.len() {
+                break
+            }
+            let tok: str = kit.slice_str(line, i + 1u64, j)
+            if docs_is_tracked_path(tok) {
+                found += 1u64
+                if !kit.path_exists(kit.path_join(root, docs_strip_line_ref(tok))) {
+                    errors.push("$rel:$no: missing path $tok")
+                }
+            }
+            i = j + 1u64
+        } else {
+            i += 1u64
+        }
+    }
+    found
+}
+
+priv fn docs_strip_links(text: str) -> str {
+    let raw: [u8] = std.bytes.of_str(text)
+    let out: str = ""
+    let i: u64 = 0u64
+    while i < raw.len() {
+        if raw[i] == '[' {
+            let m: u64 = i + 1u64
+            while m < raw.len() && raw[m] != ']' {
+                m += 1u64
+            }
+            if m < raw.len() && m + 1u64 < raw.len() && raw[m + 1u64] == '(' {
+                let j: u64 = m + 2u64
+                while j < raw.len() && raw[j] != ')' {
+                    j += 1u64
+                }
+                if j < raw.len() {
+                    out.push(kit.slice_str(text, i + 1u64, m))
+                    i = j + 1u64
+                } else {
+                    out.push(kit.slice_str(text, i, raw.len()))
+                    break
+                }
+            } else {
+                out.push(kit.slice_str(text, i, i + 1u64))
+                i += 1u64
+            }
+        } else {
+            let j: u64 = i + 1u64
+            while j < raw.len() && raw[j] != '[' {
+                j += 1u64
+            }
+            out.push(kit.slice_str(text, i, j))
+            i = j
+        }
+    }
+    out
+}
+
+priv fn docs_find_bytes(hay: [u8], needle: [u8]) -> u64 {
+    if needle.len() == 0u64 || needle.len() > hay.len() {
+        return hay.len()
+    }
+    let i: u64 = 0u64
+    while i + needle.len() <= hay.len() {
+        let k: u64 = 0u64
+        while k < needle.len() && hay[i + k] == needle[k] {
+            k += 1u64
+        }
+        if k == needle.len() {
+            return i
+        }
+        i += 1u64
+    }
+    hay.len()
+}
+
+priv fn docs_parse_opt(path: str, what: str, mut errors: Vec<str>) -> bool needs { std.sys.Fs } fails { kit.ToolError } {
+    let raw: Vec<u8> = kit.read_bytes(path)?
+    if !assets_well_formed(raw.view_of()) {
+        errors.push("$what: invalid JSON")
+        return false
+    }
+    true
+}
+
+priv fn docs_next_elem(mut cur: std.json.Cursor) -> Option<std.json.Cursor> {
+    match try cur.next_elem() {
+        .Ok { value } => value,
+        .Err { .. } => .None
+    }
+}
+

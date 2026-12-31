@@ -1,0 +1,98 @@
+namespace farm
+
+/// Rules belong to the assembled pack. Disabling one department never
+/// discards inventory, plants, orders or custody records from an existing save.
+@derive(std.Json)
+@std.Json(deny_unknown_fields: true)
+pub struct Rules {
+    pub id: str
+    pub max_plots_per_owner: u32
+    pub max_span: u32
+    pub storage_per_crate: u32
+    pub workers_per_plot: u32
+    pub require_rows: bool
+    pub require_harvest_tool: bool
+    pub allow_automation: bool
+    pub allow_kitchen: bool
+    pub allow_estate: bool
+    pub charge_item: str
+    pub work_per_charge: u32
+    pub season_provider: str
+    pub weather_provider: str
+    pub allow_miniature: bool
+    pub miniature_provider: str
+    pub allow_field_upgrades: bool = true
+    pub allow_seed_market: bool = true
+    pub estate: EstateRules
+    pub agronomy: AgronomyRules = AgronomyRules {}
+    pub diet: DietRules = DietRules {}
+}
+
+/// Keep completed orders recoverable when a pack disables new production.
+pub fn Rules.permits_recipe(r: Rules, recipe: Recipe) -> bool {
+    if !r.allow_kitchen { return false }
+    match recipe.output {
+        "techarium:fish_feed" => r.allow_estate && r.estate.catch_ticks > 0,
+        "techarium:animal_feed" => r.allow_estate && (r.estate.milk_ticks > 0 || r.estate.wool_ticks > 0 || r.estate.egg_ticks > 0),
+        _ => true,
+    }
+}
+
+pub struct Almanac {
+    pub crops: CropCatalog
+    pub recipes: RecipeBook
+    pub rules: Rules
+    /// Indices of active varieties on sale, resolved once at world load.
+    pub market: Vec<u64> = []
+}
+
+pub fn load_almanac(crops: str, recipes: str, rules: str) -> Result<Almanac, str> {
+    let .Ok(r) = try std.json.decode<Rules>(rules) else { return .Err("Check the fields in catalog/rules.json.") }
+    if r.id.is_empty() { return .Err("The pack must have an id.") }
+    if r.max_plots_per_owner < 1 || r.max_plots_per_owner > 256 { return .Err("max_plots_per_owner must be 1 to 256.") }
+    if r.max_span < 3 || r.max_span > 128 { return .Err("max_span must be 3 to 128.") }
+    if r.storage_per_crate < 64 || r.storage_per_crate > 65536 { return .Err("storage_per_crate must be 64 to 65536.") }
+    if r.workers_per_plot < 1 || r.workers_per_plot > 32 { return .Err("workers_per_plot must be 1 to 32.") }
+    if r.work_per_charge < 1 || r.work_per_charge > 1000000 { return .Err("work_per_charge must be 1 to 1000000.") }
+    r.estate.validate()?
+    r.agronomy.validate()?
+    r.diet.validate()?
+    let plants = decode_crops(crops)?
+    let dishes = decode_recipes(recipes)?
+    check_crop_providers(plants, { service =>
+        match service {
+            "season" => !r.season_provider.is_empty(),
+            "weather" => !r.weather_provider.is_empty(),
+            // Light, nutrients, temperature, and humidity are supplied directly
+            // by Techarium's plot survey (sky/grow light, compost, climate controller).
+            "light" | "nutrients" | "temperature" | "humidity" => true,
+            _ => false,
+        }
+    })?
+    .Ok(Almanac { crops: move plants, recipes: move dishes, rules: move r })
+}
+
+/// External providers give a site reading, never a second clock for the plot.
+@derive(std.Json)
+pub struct Reading {
+    pub season: Option<str> = .None
+    pub weather: Option<str> = .None
+}
+
+pub fn short_name(id: str) -> str {
+    let .Ok(colon) = try id.find(":") else { return id.clone() }
+    id[colon + 1..id.len()].clone()
+}
+
+pub fn has_control_char(text: str) -> bool {
+    for c in text.chars() { if c < 32 || (c >= 127 && c <= 159) { return true } }
+    false
+}
+
+/// Shared plain-text check for plot and worker names: rejects blanks, C0/C1/DEL
+/// controls, Minecraft formatting codes ('§'), and strings over max_len bytes.
+pub fn valid_plain_name(text: str, max_len: u64) -> bool {
+    if text.trim().is_empty() || text.len() > max_len || has_control_char(text) { return false }
+    for ch in text.chars() { if ch == 167 { return false } }
+    true
+}

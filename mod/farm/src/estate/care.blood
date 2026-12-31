@@ -1,0 +1,244 @@
+namespace farm
+
+/// One server observation. Count only loaded, reachable sources and animals
+/// belonging to this service area. None of these counts are inventory.
+@derive(Copy, Eq, std.Json)
+pub struct EstateInputs {
+    pub cows: u32 = 0
+    pub sheep: u32 = 0
+    pub chickens: u32 = 0
+    pub flowers: u32 = 0
+    pub bees: u32 = 0
+    pub water: u32 = 0
+    pub fish: u32 = 0
+    pub troughs: u32 = 0
+    pub apiaries: u32 = 0
+    pub fisheries: u32 = 0
+    pub nurseries: u32 = 0
+}
+
+/// Active ticks between collections. Zero disables the corresponding job.
+@derive(Copy, Eq, std.Json)
+@std.Json(deny_unknown_fields: true)
+pub struct EstateRules {
+    pub milk_ticks: u32 = 1200
+    pub wool_ticks: u32 = 1800
+    pub egg_ticks: u32 = 600
+    pub honey_ticks: u32 = 1200
+    pub catch_ticks: u32 = 1200
+    pub graft_ticks: u32 = 1200
+    pub allow_plain_feed: bool = true
+    pub feed_per_animal: u32 = 1
+    pub feed_per_fish: u32 = 1
+    pub water_per_trough: u32 = 1
+    pub water_per_fishery: u32 = 1
+    pub flowers_per_hive: u32 = 1
+    pub bees_per_hive: u32 = 1
+    pub compost_per_graft: u32 = 1
+    pub graft_needs_bees: bool = false
+}
+
+/// Validate at pack load. Never interpret a missing cost as a free harvest.
+fn EstateRules.validate(r: EstateRules) -> Result<(), str> {
+    if r.feed_per_animal == 0 || r.feed_per_animal > 64 { return .Err("feed_per_animal must be 1 to 64") }
+    if r.feed_per_fish == 0 || r.feed_per_fish > 64 { return .Err("feed_per_fish must be 1 to 64") }
+    if r.compost_per_graft == 0 || r.compost_per_graft > 64 { return .Err("compost_per_graft must be 1 to 64") }
+    if r.water_per_trough == 0 { return .Err("water_per_trough must be positive") }
+    if r.water_per_fishery == 0 { return .Err("water_per_fishery must be positive") }
+    if r.flowers_per_hive == 0 { return .Err("flowers_per_hive must be positive") }
+    if r.bees_per_hive == 0 { return .Err("bees_per_hive must be positive") }
+    .Ok(())
+}
+
+/// Persist with the plot and pantry. A missing timestamp means never collected,
+/// so tick zero is usable and a save cannot reset a completed job's cooldown.
+@derive(Eq, std.Json)
+pub struct Estate {
+    pub rules: EstateRules = EstateRules {}
+    pub milked: Option<u64> = .None
+    pub shorn: Option<u64> = .None
+    pub laid: Option<u64> = .None
+    pub bottled: Option<u64> = .None
+    pub caught: Option<u64> = .None
+    pub grafted: Option<u64> = .None
+    pub first_pen: u32 = 0
+    pub nursery: Option<Graft> = .None
+}
+
+// Derive the replay boundary from the paid batches. Never persist a second
+// clock that could disagree with the individual collections on reload.
+priv fn last_collection(estate: Estate) -> Option<u64> {
+    let latest: Option<u64> = .None
+    for stamp in [estate.milked, estate.shorn, estate.laid, estate.bottled, estate.caught] {
+        if stamp is .Some(tick) && tick >= (latest ?? 0) { latest = .Some(tick) }
+    }
+    latest
+}
+
+/// Check a saved estate against the plot clock before enabling production.
+/// Do not discard a paid plant if its crop definition has been removed.
+fn validate_estate(estate: Estate, now: u64) -> Result<(), str> {
+    estate.rules.validate()?
+    if estate.first_pen > 2 { return .Err("Unknown first pen in estate rotation.") }
+    if (last_collection(estate) ?? 0) > now || (estate.grafted ?? 0) > now {
+        return .Err("The estate clock is ahead of the plot.")
+    }
+    if estate.nursery is .Some(g) {
+        if estate.grafted.is_none() || g.root.is_empty() || g.donor.is_empty() || g.root == g.donor
+            || g.planting_item.is_empty() || g.habit.is_empty()
+            || g.donor_ticks == 0 || g.donor_yield == 0 || g.donor_yield > 64 {
+            return .Err("Invalid nursery stock in the saved estate.")
+        }
+    }
+    .Ok(())
+}
+
+// Subtract only after ordering the ticks, even at the end of the u64 clock.
+priv fn estate_due(last: Option<u64>, period: u32, now: u64) -> bool {
+    if period == 0 { return false }
+    let .Some(before) = last else { return true }
+    now > before && now - before >= period.to_u64()
+}
+
+priv fn working_hives(r: EstateRules, seen: EstateInputs) -> u32 {
+    if r.bees_per_hive == 0 || r.flowers_per_hive == 0 { return 0 }
+    let colonies = std.num.min(seen.apiaries, seen.bees / r.bees_per_hive)
+    std.num.min(colonies, seen.flowers / r.flowers_per_hive)
+}
+
+/// Use observations local to the plant. Pollination needs neither empty
+/// bottles nor an open pantry, and it does not spend a collection cooldown.
+fn estate_pollinates(estate: Estate, inputs: EstateInputs) -> bool {
+    working_hives(estate.rules, inputs) > 0
+}
+
+priv const ESTATE_BATCH_LIMIT: u32 = 16
+priv const ESTATE_STATION_PLACES: u32 = 4
+
+// Four of each species per serviced station, at most sixteen per branch.
+// Cap the station count before multiplying, including for malformed readings.
+priv fn serviced_animals(stations: u32, water: u32, cost: u32) -> u32 {
+    let active = std.num.min(stations, water / cost)
+    std.num.min(ESTATE_BATCH_LIMIT / ESTATE_STATION_PLACES, active) * ESTATE_STATION_PLACES
+}
+
+priv struct EstateBatch {
+    units: u32
+    input: str
+    cost: u32 = 1
+    substitute: str = ""
+    vessel: str = ""
+    product: str
+    extra: str = ""
+}
+
+// Size the batch against unreserved ingredients and net storage use. A full
+// pantry may still exchange two inputs for two products. Stage both sides of
+// each trade so even a rejected last byproduct cannot consume anything.
+priv fn collect_estate(mut pantry: Stock, b: EstateBatch) -> u32 {
+    let units = std.num.min(b.units, ESTATE_BATCH_LIMIT)
+    if units == 0 { return 0 }
+    if !b.vessel.is_empty() { units = std.num.min(units, stock_available(pantry, b.vessel)) }
+    if units == 0 { return 0 }
+    let wanted = units * b.cost
+    let main = std.num.min(wanted, stock_available(pantry, b.input))
+    let other = if b.substitute.is_empty() || main == wanted { 0u32 }
+        else { std.num.min(wanted - main, stock_available(pantry, b.substitute)) }
+    units = (main + other) / b.cost
+    if units == 0 { return 0 }
+    if !b.extra.is_empty() && b.cost == 1 && b.vessel.is_empty() {
+        units = std.num.min(units, stock_room(pantry))
+        if units == 0 { return 0 }
+    }
+    let bill = units * b.cost
+    let paid = std.num.min(main, bill)
+    let draft = pantry.clone()
+    if paid > 0 && !stock_take(mut draft, b.input, paid) { return 0 }
+    if paid < bill && !stock_take(mut draft, b.substitute, bill - paid) { return 0 }
+    if !b.vessel.is_empty() && !stock_take(mut draft, b.vessel, units) { return 0 }
+    if !stock_add(mut draft, b.product, units) { return 0 }
+    if !b.extra.is_empty() && !stock_add(mut draft, b.extra, units) { return 0 }
+    pantry = move draft
+    units
+}
+
+priv fn tend_pen(mut e: Estate, mut pantry: Stock, seen: EstateInputs, pen: u32, places: u32, now: u64) -> str {
+    let r = e.rules
+    let grain = if r.allow_plain_feed { "minecraft:wheat" } else { "" }
+    if pen == 0 && estate_due(e.milked, r.milk_ticks, now) {
+        let n = collect_estate(mut pantry, EstateBatch {
+            units: std.num.min(places, seen.cows), input: "techarium:animal_feed",
+            cost: r.feed_per_animal, substitute: move grain, vessel: "minecraft:bucket",
+            product: "minecraft:milk_bucket", extra: "techarium:compost"
+        })
+        if n > 0 {
+            e.milked = .Some(now)
+            return "Milk buckets × $n, compost × $n"
+        }
+    } else if pen == 1 && estate_due(e.shorn, r.wool_ticks, now) {
+        let n = collect_estate(mut pantry, EstateBatch {
+            units: std.num.min(places, seen.sheep), input: "techarium:animal_feed",
+            cost: r.feed_per_animal, substitute: move grain, product: "minecraft:white_wool"
+        })
+        if n > 0 {
+            e.shorn = .Some(now)
+            return "White wool × $n"
+        }
+    } else if pen == 2 && estate_due(e.laid, r.egg_ticks, now) {
+        let n = collect_estate(mut pantry, EstateBatch {
+            units: std.num.min(places, seen.chickens), input: "techarium:animal_feed",
+            cost: r.feed_per_animal, substitute: if r.allow_plain_feed { "minecraft:wheat_seeds" } else { "" },
+            product: "minecraft:egg"
+        })
+        if n > 0 {
+            e.laid = .Some(now)
+            return "Eggs × $n"
+        }
+    }
+    ""
+}
+
+/// One observation can pay out at most once per activity. No catch-up loops.
+/// A failed exchange leaves its clock alone. A quiet visit changes no state.
+fn tend_estate(mut estate: Estate, mut pantry: Stock, inputs: EstateInputs, now: u64) -> str {
+    if pantry.locked || (last_collection(estate) is .Some(last) && now <= last) { return "" }
+    if estate.grafted is .Some(start) && now < start { return "" }
+    let r = estate.rules
+    if r.validate() is .Err(_) { return "" }
+    let made = Vec.new<str>()
+    let places = serviced_animals(inputs.troughs, inputs.water, r.water_per_trough)
+    if places > 0 {
+        // Start after the last first-fed pen, so a scarce shared ration rotates.
+        let first = estate.first_pen % 3
+        for offset in 0u32..3u32 {
+            let pen = (first + offset) % 3
+            let batch = tend_pen(mut estate, mut pantry, inputs, pen, places, now)
+            if batch.is_empty() { continue }
+            if made.is_empty() { estate.first_pen = (pen + 1) % 3 }
+            made.push(move batch)
+        }
+    }
+    if estate_due(estate.bottled, r.honey_ticks, now) {
+        let n = collect_estate(mut pantry, EstateBatch {
+            units: working_hives(r, inputs), input: "minecraft:glass_bottle",
+            product: "minecraft:honey_bottle", extra: "minecraft:honeycomb"
+        })
+        if n > 0 {
+            estate.bottled = .Some(now)
+            made.push("Honey bottles × $n, honeycomb × $n")
+        }
+    }
+    if estate_due(estate.caught, r.catch_ticks, now) {
+        let pond = serviced_animals(inputs.fisheries, inputs.water, r.water_per_fishery)
+        let n = collect_estate(mut pantry, EstateBatch {
+            units: std.num.min(pond, inputs.fish), input: "techarium:fish_feed",
+            cost: r.feed_per_fish, product: "minecraft:cod"
+        })
+        if n > 0 {
+            estate.caught = .Some(now)
+            made.push("Cod × $n")
+        }
+    }
+    if made.is_empty() { return "" }
+    std.text.join(made, ", ")
+}

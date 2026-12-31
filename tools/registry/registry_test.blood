@@ -1,0 +1,203 @@
+namespace registry
+
+// Hermetic gate for the canonical Blood registry builder: stage the mod
+// catalogs into a temp dir, compile the item manifest, emit registrations,
+// then verify src/registration.blood and all 33 block loot tables.
+
+priv const REPO: str = "/data/projects/fun/Techarium"
+priv const MOD: str = "/data/projects/fun/Techarium/mod"
+
+test "registry build emits registration and 33 loot tables" {
+    provide { std.sys.Host } {
+        let tmp: str = kit.make_temp_dir("/tmp", "test-reg-")?
+        kit.copy_tree(kit.path_join(MOD.clone(), "assets/techarium/catalog"), kit.path_join(tmp, "assets/techarium/catalog"))?
+        kit.copy_file_ensure(kit.path_join(MOD.clone(), "assets/techarium/guide/handbook.json"), kit.path_join(tmp, "assets/techarium/guide/handbook.json"))?
+        items.build_with_source(MOD.clone(), tmp, true)?
+        build(REPO.clone(), tmp, true)?
+        let code: str = kit.read_text_file(kit.path_join(tmp, "src/registration.blood"))?
+        assert code.len() > 0u64
+        assert code.contains("registry_fixture")
+        assert code.contains("registry_item")
+        assert code.contains("registry_stage")
+        assert code.contains("itemGroup.techarium.main")
+        assert code.contains("itemGroup.techarium.pantry")
+        assert code.contains("itemGroup.techarium.kitchen")
+        assert code.contains("itemGroup.techarium.handheld")
+        assert code.contains("\"main\"")
+        assert code.contains("\"pantry\"")
+        assert code.contains("\"kitchen\"")
+        assert code.contains("\"handheld\"")
+        assert code.contains("wok")
+        assert code.contains("steamer")
+        assert code.contains("custom_sandwich")
+        assert code.contains("set_item_extras")
+        assert code.contains("consume_effects")
+        assert code.contains("compost_chance_bps")
+        assert code.contains("add_item_tooltip_styled")
+        assert code.contains("tooltip.techarium.cuisine")
+        assert code.contains("tooltip.techarium.nutrients")
+        assert code.contains("tooltip.techarium.custom_sandwich")
+        assert code.contains("0xD4A857")
+        assert code.contains("0x7CB87E")
+        assert code.contains("0xB8B0A0")
+        let loot: Vec<str> = kit.walk_files_sorted(kit.path_join(tmp, "data/techarium/loot_table/blocks"))?
+        assert loot.len() == 33u64
+        let i: u64 = 0u64
+        while i < loot.len() {
+            let stem: str = kit.path_stem(kit.path_name(loot[i].clone()))
+            let body: str = kit.read_text_file(loot[i].clone())?
+            kit.parse_json_str(body)?
+            assert body.contains("techarium:$stem")
+            assert code.contains(stem)
+            i += 1u64
+        }
+        assert kit.is_file(kit.path_join(tmp, "data/techarium/loot_table/blocks/wok.json"))
+        assert kit.is_file(kit.path_join(tmp, "data/techarium/loot_table/blocks/steamer.json"))
+        kit.remove_tree_if_exists(tmp)?
+    }
+}
+
+test "registry loot tables are exact structural block drops" {
+    provide { std.sys.Host } {
+        let tmp: str = kit.make_temp_dir("/tmp", "test-reg-loot-")?
+        kit.copy_tree(kit.path_join(MOD.clone(), "assets/techarium/catalog"), kit.path_join(tmp, "assets/techarium/catalog"))?
+        kit.copy_file_ensure(kit.path_join(MOD.clone(), "assets/techarium/guide/handbook.json"), kit.path_join(tmp, "assets/techarium/guide/handbook.json"))?
+        items.build_with_source(MOD.clone(), tmp, true)?
+        build(REPO.clone(), tmp, true)?
+        let expected: Vec<str> = ["apiary", "board", "brewer", "channel", "climate_controller", "counter", "crate", "dock", "dryer", "fermenter", "fishery", "fryer", "gate", "greenhouse_glass", "grow_light", "hedge", "loom", "mill", "mixer", "nursery", "oven", "press", "seed_market", "soil_bed", "sprinkler", "steamer", "survey_stake", "trellis", "trellis_beam", "trough", "vat", "water_bed", "wok"]
+        assert expected.len() == 33u64
+        let loot: Vec<str> = kit.walk_files_sorted(kit.path_join(tmp, "data/techarium/loot_table/blocks"))?
+        assert loot.len() == 33u64
+        let code: str = kit.read_text_file(kit.path_join(tmp, "src/registration.blood"))?
+        let i: u64 = 0u64
+        while i < 33u64 {
+            let stem: str = kit.path_stem(kit.path_name(loot[i].clone()))
+            assert stem == expected[i].clone()
+            let v: std.json.Value = kit.parse_json_file(loot[i].clone())?
+            assert kit.json_req_str(v, "type", "loot")? == "minecraft:block"
+            assert kit.json_req_str(v, "random_sequence", "loot")? == "techarium:blocks/$stem"
+            let pools: Vec<std.json.Value> = kit.json_req_list(v, "pools", "loot")?
+            assert pools.len() == 1u64
+            let pool: std.json.Value = pools[0].clone()
+            assert kit.json_as_i64(kit.json_obj_get(pool, "rolls") ?? kit.json_i64(0i64)) == .Some(1i64)
+            let cond: std.json.Value = match kit.json_obj_get(pool, "condition") {
+                .Some(c) => move c,
+                .None => {
+                    assert false
+                    return
+                }
+            }
+            assert kit.json_req_str(cond, "type", "cond")? == "minecraft:survives_explosion"
+            let entries: Vec<std.json.Value> = kit.json_req_list(pool, "entries", "pool")?
+            assert entries.len() == 1u64
+            let entry: std.json.Value = entries[0].clone()
+            assert kit.json_req_str(entry, "type", "entry")? == "minecraft:item"
+            assert kit.json_req_str(entry, "name", "entry")? == "techarium:$stem"
+            assert code.contains("registry_fixture(mut pack, \"$stem\"")
+            i += 1u64
+        }
+        // Non-block items must never gain a block loot table.
+        assert !kit.is_file(kit.path_join(tmp, "data/techarium/loot_table/blocks/custom_sandwich.json"))
+        assert !kit.is_file(kit.path_join(tmp, "data/techarium/loot_table/blocks/farmer.json"))
+        // Kitchen stations are blocks, so each one drops itself.
+        for station in ["mill", "press", "mixer", "fermenter", "fryer", "vat", "loom", "dryer", "brewer", "wok", "steamer"] {
+            assert kit.is_file(kit.path_join(tmp, "data/techarium/loot_table/blocks/$station.json"))
+        }
+        kit.remove_tree_if_exists(tmp)?
+    }
+}
+
+test "registry registration pins tabs tooltips extras compost and stations" {
+    provide { std.sys.Host } {
+        let tmp: str = kit.make_temp_dir("/tmp", "test-reg-code-")?
+        kit.copy_tree(kit.path_join(MOD.clone(), "assets/techarium/catalog"), kit.path_join(tmp, "assets/techarium/catalog"))?
+        kit.copy_file_ensure(kit.path_join(MOD.clone(), "assets/techarium/guide/handbook.json"), kit.path_join(tmp, "assets/techarium/guide/handbook.json"))?
+        items.build_with_source(MOD.clone(), tmp, true)?
+        build(REPO.clone(), tmp, true)?
+        let code: str = kit.read_text_file(kit.path_join(tmp, "src/registration.blood"))?
+        // No unrendered template placeholders may survive.
+        assert !code.contains("$$fixtures")
+        assert !code.contains("$$items")
+        assert !code.contains("$$stages")
+        assert !code.contains("$$icon_main")
+        // Exactly four creative tabs with styled icons.
+        let lines: Vec<str> = kit.str_lines(code)
+        let tabs: u64 = 0u64
+        let fixtures: u64 = 0u64
+        let items_n: u64 = 0u64
+        let stages: u64 = 0u64
+        for line in lines {
+            if std.text.contains(line, "add_creative_tab_with_icon") {
+                tabs += 1u64
+            }
+            if std.text.contains(line, "registry_fixture(mut pack, \"") {
+                fixtures += 1u64
+            }
+            if std.text.contains(line, "registry_item(mut pack, \"") {
+                items_n += 1u64
+            }
+            if std.text.contains(line, "registry_stage(mut pack, \"") {
+                stages += 1u64
+            }
+        }
+        assert tabs == 4u64
+        assert code.contains("itemGroup.techarium.main")
+        assert code.contains("itemGroup.techarium.pantry")
+        assert code.contains("itemGroup.techarium.kitchen")
+        assert code.contains("itemGroup.techarium.handheld")
+        // 33 block fixtures plus the hardcoded orchard trunk.
+        assert fixtures == 34u64
+        for station in ["counter", "board", "oven", "mill", "press", "mixer", "fermenter", "fryer", "vat", "loom", "dryer", "brewer", "wok", "steamer"] {
+            assert code.contains("registry_fixture(mut pack, \"$station\"")
+        }
+        // Manifest items drive the registry_item lines one-for-one.
+        let manifest: std.json.Value = kit.parse_json_file(kit.path_join(tmp, "techarium-items.json"))?
+        let blocks: Vec<std.json.Value> = kit.json_req_list(manifest, "blocks", "manifest")?
+        let item_list: Vec<std.json.Value> = kit.json_req_list(manifest, "items", "manifest")?
+        assert blocks.len() == 33u64
+        assert item_list.len() == 270u64
+        assert items_n == 270u64
+        assert code.contains("registry_item(mut pack, \"custom_sandwich\"")
+        // Tooltips, extras, compost, and sounds stay wired.
+        assert code.contains("add_item_tooltip_styled")
+        assert code.contains("tooltip.techarium.cuisine")
+        assert code.contains("tooltip.techarium.nutrients")
+        assert code.contains("tooltip.techarium.custom_sandwich")
+        assert code.contains("0xD4A857")
+        assert code.contains("0x7CB87E")
+        assert code.contains("0xB8B0A0")
+        assert code.contains("set_item_extras")
+        assert code.contains("consume_effects")
+        assert code.contains("compost_chance_bps")
+        assert code.contains("set_block_extras")
+        assert code.contains("set_block_sound")
+        assert code.contains("PUSH_IMMOVEABLE")
+        // Crop stages: four per crop plus the hardcoded orchard bough.
+        let catalog: std.json.Value = kit.parse_json_file(kit.path_join(tmp, "assets/techarium/catalog/crops.json"))?
+        let crops: Vec<std.json.Value> = kit.json_req_list(catalog, "crops", "catalog")?
+        assert crops.len() == 106u64
+        assert stages == crops.len() * 4u64 + 1u64
+        kit.remove_tree_if_exists(tmp)?
+    }
+}
+
+test "registry refuses bad or missing catalogs" {
+    provide { std.sys.Host } {
+        let tmp: str = kit.make_temp_dir("/tmp", "test-reg-neg-")?
+        // Missing manifest and catalog refuse cleanly.
+        assert (try build(REPO.clone(), tmp, true)).is_err()
+        kit.write_text_file(kit.path_join(tmp, "techarium-items.json"), "{bad}")?
+        assert (try build(REPO.clone(), tmp, true)).is_err()
+        // Resource IDs stay strict: local IDs must live in techarium.
+        assert (try resource_path("not-an-id", true)).is_err()
+        assert (try resource_path("other:thing", true)).is_err()
+        assert (try resource_path("techarium:Bad Id!", true)).is_err()
+        assert resource_path("techarium:wok", true)? == "wok"
+        assert resource_path("minecraft:stone", false)? == "stone"
+        // The loot helper emits the documented block-drop shape.
+        let body: std.json.Value = kit.parse_json_str(loot_text("wok"))?
+        assert kit.json_req_str(body, "type", "loot")? == "minecraft:block"
+        assert kit.json_req_str(body, "random_sequence", "loot")? == "techarium:blocks/wok"
+        kit.remove_tree_if_exists(tmp)?
+    }
+}

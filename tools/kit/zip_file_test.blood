@@ -1,0 +1,186 @@
+namespace kit
+
+// File-backed ZIP reader gates: every failure path in zip_file.blood must
+// refuse loudly, and file reads must match the in-memory open_zip contract.
+
+priv fn zf_eocd(disk_num: u16, cd_disk: u16, disk_entries: u16, total_entries: u16) -> Vec<u8> {
+    let eocd: std.bytes.Bytes = std.bytes.Bytes.new()
+    eocd.push_u32_le(0x06054B50u32)
+    eocd.push_u16_le(disk_num)
+    eocd.push_u16_le(cd_disk)
+    eocd.push_u16_le(disk_entries)
+    eocd.push_u16_le(total_entries)
+    eocd.push_u32_le(0u32)
+    eocd.push_u32_le(0u32)
+    eocd.push_u16_le(0u16)
+    eocd.into_vec()
+}
+
+test "zip file readers reject zip64 and multi-disk markers" {
+    provide { std.sys.MemFs } {
+        ensure_dir("/zf")?
+        write_staged_bytes("/zf/zip64.bin", zf_eocd(0xFFFFu16, 0u16, 0u16, 0u16).view_of())?
+        assert (try list_zip_names_file("/zf/zip64.bin")).is_err()
+        assert (try read_zip_entries_file("/zf/zip64.bin", ["a.txt"])).is_err()
+        match try list_zip_names_file("/zf/zip64.bin") {
+            .Ok { .. } => assert false,
+            .Err { error } => assert std.text.contains(error.message, "ZIP64"),
+        }
+        write_staged_bytes("/zf/multi.bin", zf_eocd(1u16, 0u16, 0u16, 0u16).view_of())?
+        assert (try list_zip_names_file("/zf/multi.bin")).is_err()
+        assert (try read_zip_entries_file("/zf/multi.bin", ["a.txt"])).is_err()
+        match try list_zip_names_file("/zf/multi.bin") {
+            .Ok { .. } => assert false,
+            .Err { error } => assert std.text.contains(error.message, "multi-disk"),
+        }
+        write_staged_bytes("/zf/mismatch.bin", zf_eocd(0u16, 0u16, 1u16, 2u16).view_of())?
+        assert (try list_zip_names_file("/zf/mismatch.bin")).is_err()
+        assert (try read_zip_entries_file("/zf/mismatch.bin", ["a.txt"])).is_err()
+    }
+}
+
+test "zip file readers reject bad central directory signatures" {
+    provide { std.sys.MemFs } {
+        ensure_dir("/zf")?
+        let w: ZipWriter = ZipWriter.new()
+        w.add_file("a/one.txt", std.bytes.of_str("alpha"), true)?
+        w.add_file("b/two.txt", std.bytes.of_str("beta"), false)?
+        let raw: Vec<u8> = w.finish()
+        write_staged_bytes("/zf/good.zip", raw.view_of())?
+        let names: Vec<str> = list_zip_names_file("/zf/good.zip")?
+        assert names == ["a/one.txt", "b/two.txt"]
+        let eocd: u64 = raw.len() - 22u64
+        let cd_off: u64 = std.bytes.load_u32_le(raw.view_of(), eocd + 16u64).to_u64()
+        raw[cd_off] = raw[cd_off] + 1u8
+        write_staged_bytes("/zf/badcd.zip", raw.view_of())?
+        assert (try list_zip_names_file("/zf/badcd.zip")).is_err()
+        assert (try read_zip_entries_file("/zf/badcd.zip", ["a/one.txt"])).is_err()
+        match try list_zip_names_file("/zf/badcd.zip") {
+            .Ok { .. } => assert false,
+            .Err { error } => assert std.text.contains(error.message, "Central Directory signature"),
+        }
+    }
+}
+
+test "zip file reads reject bad local headers but lists still succeed" {
+    provide { std.sys.MemFs } {
+        ensure_dir("/zf")?
+        let w: ZipWriter = ZipWriter.new()
+        w.add_file("a/one.txt", std.bytes.of_str("alpha"), false)?
+        let raw: Vec<u8> = w.finish()
+        let eocd: u64 = raw.len() - 22u64
+        let cd_off: u64 = std.bytes.load_u32_le(raw.view_of(), eocd + 16u64).to_u64()
+        let loff: u64 = std.bytes.load_u32_le(raw.view_of(), cd_off + 42u64).to_u64()
+        raw[loff] = raw[loff] + 1u8
+        write_staged_bytes("/zf/badlocal.zip", raw.view_of())?
+        let names: Vec<str> = list_zip_names_file("/zf/badlocal.zip")?
+        assert names == ["a/one.txt"]
+        assert (try read_zip_entries_file("/zf/badlocal.zip", ["a/one.txt"])).is_err()
+        match try read_zip_entries_file("/zf/badlocal.zip", ["a/one.txt"]) {
+            .Ok { .. } => assert false,
+            .Err { error } => assert std.text.contains(error.message, "local header signature"),
+        }
+    }
+}
+
+test "zip file reads reject encrypted entries and crc mismatches" {
+    provide { std.sys.MemFs } {
+        ensure_dir("/zf")?
+        let w: ZipWriter = ZipWriter.new()
+        w.add_file("a/stored.txt", std.bytes.of_str("stored payload"), false)?
+        let raw: Vec<u8> = w.finish()
+        let eocd: u64 = raw.len() - 22u64
+        let cd_off: u64 = std.bytes.load_u32_le(raw.view_of(), eocd + 16u64).to_u64()
+        raw[cd_off + 8u64] = raw[cd_off + 8u64] + 1u8
+        write_staged_bytes("/zf/enc.zip", raw.view_of())?
+        let names: Vec<str> = list_zip_names_file("/zf/enc.zip")?
+        assert names == ["a/stored.txt"]
+        assert (try read_zip_entries_file("/zf/enc.zip", ["a/stored.txt"])).is_err()
+        match try read_zip_entries_file("/zf/enc.zip", ["a/stored.txt"]) {
+            .Ok { .. } => assert false,
+            .Err { error } => assert std.text.contains(error.message, "encrypted"),
+        }
+        let s: ZipWriter = ZipWriter.new()
+        s.add_file("a/stored.txt", std.bytes.of_str("stored payload"), false)?
+        let sraw: Vec<u8> = s.finish()
+        sraw[42u64] = sraw[42u64] + 1u8
+        write_staged_bytes("/zf/badcrc.zip", sraw.view_of())?
+        assert (try read_zip_entries_file("/zf/badcrc.zip", ["a/stored.txt"])).is_err()
+        match try read_zip_entries_file("/zf/badcrc.zip", ["a/stored.txt"]) {
+            .Ok { .. } => assert false,
+            .Err { error } => assert std.text.contains(error.message, "CRC-32"),
+        }
+        let d: ZipWriter = ZipWriter.new()
+        d.add_file("b/hello.txt", std.bytes.of_str("hello techarium in pure blood with deflate!\n"), true)?
+        let draw: Vec<u8> = d.finish()
+        draw[41u64] = draw[41u64] + 1u8
+        write_staged_bytes("/zf/baddeflate.zip", draw.view_of())?
+        assert (try read_zip_entries_file("/zf/baddeflate.zip", ["b/hello.txt"])).is_err()
+    }
+}
+
+test "zip file readers handle empty names and out-of-bounds directories" {
+    provide { std.sys.MemFs } {
+        ensure_dir("/zf")?
+        let w: ZipWriter = ZipWriter.new()
+        w.add_file("a/one.txt", std.bytes.of_str("alpha"), true)?
+        let raw: Vec<u8> = w.finish()
+        write_staged_bytes("/zf/good.zip", raw.view_of())?
+        let empty: Map<str, Vec<u8>> = read_zip_entries_file("/zf/good.zip", [])?
+        assert empty.len() == 0u64
+        write_staged_bytes("/zf/short.bin", std.bytes.of_str("short").view_of())?
+        let empty_bad: Map<str, Vec<u8>> = read_zip_entries_file("/zf/short.bin", [])?
+        assert empty_bad.len() == 0u64
+        assert (try read_zip_entries_file("/zf/short.bin", ["a.txt"])).is_err()
+        let eocd: u64 = raw.len() - 22u64
+        raw[eocd + 16u64] = 255u8
+        raw[eocd + 17u64] = 255u8
+        raw[eocd + 18u64] = 255u8
+        raw[eocd + 19u64] = 0u8
+        write_staged_bytes("/zf/badoff.zip", raw.view_of())?
+        assert (try list_zip_names_file("/zf/badoff.zip")).is_err()
+        assert (try read_zip_entries_file("/zf/badoff.zip", ["a/one.txt"])).is_err()
+        match try list_zip_names_file("/zf/badoff.zip") {
+            .Ok { .. } => assert false,
+            .Err { error } => assert std.text.contains(error.message, "out of bounds"),
+        }
+    }
+}
+
+test "zip file readers match open_zip across stored deflated multi-file" {
+    provide { std.sys.MemFs } {
+        ensure_dir("/zf")?
+        let w: ZipWriter = ZipWriter.new()
+        w.add_file("a/one.txt", std.bytes.of_str("alpha"), true)?
+        w.add_file("b/two.txt", std.bytes.of_str("beta-payload"), false)?
+        w.add_file("c/three.txt", std.bytes.of_str("gamma delta"), true)?
+        let raw: Vec<u8> = w.finish()
+        write_staged_bytes("/zf/multi.zip", raw.view_of())?
+        let names: Vec<str> = list_zip_names_file("/zf/multi.zip")?
+        assert names == ["a/one.txt", "b/two.txt", "c/three.txt"]
+        let arch: ZipArchive = open_zip(raw.view_of())?
+        assert list_zip_names(raw.view_of(), arch) == names
+        let got: Map<str, Vec<u8>> = read_zip_entries_file("/zf/multi.zip", ["a/one.txt", "b/two.txt", "c/three.txt", "missing.txt"])?
+        assert got.len() == 3u64
+        assert got.lookup("missing.txt").is_none()
+        let i: u64 = 0u64
+        while i < names.len() {
+            let want: Vec<u8> = match try read_zip_entry(raw.view_of(), arch.entries[i]) {
+                .Ok { value } => move value,
+                .Err { .. } => {
+                    assert false
+                    Vec.new<u8>()
+                }
+            }
+            match got.lookup(names[i].clone()) {
+                .Some(v) => assert std.bytes.eq(v.view_of(), want.view_of()),
+                .None => assert false,
+            }
+            i += 1u64
+        }
+        match got.lookup("b/two.txt") {
+            .Some(v) => assert std.text.from_utf8_lossy(v.view_of()) == "beta-payload",
+            .None => assert false,
+        }
+    }
+}

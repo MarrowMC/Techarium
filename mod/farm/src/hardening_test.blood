@@ -1,0 +1,73 @@
+namespace farm
+
+// Boundary contracts for growth tier caps, low-fertility drag, recent-meal
+// fatigue window ordering, and diminished fourth-filling sandwich shares.
+
+test "growth tier bonus caps at two steps" {
+    let wheat = Crop { growth_ticks: 100, min_yield: 2, max_yield: 6, peak_ticks: 10, ..test_wheat() }
+    let bed = Bed { watered: true, sheltered: true, composted: true }
+    let capped = sow(wheat)
+    grow(mut capped, wheat, bed, 20, 2)
+    let over = sow(wheat)
+    grow(mut over, wheat, bed, 20, 3)
+    assert capped == over
+    let maxed = sow(wheat)
+    grow(mut maxed, wheat, bed, 20, 9)
+    assert capped == maxed
+    assert capped.progress == 45u32
+    // The cap still rewards: tier 2 outpaces an untiered bed.
+    let plain = sow(wheat)
+    grow(mut plain, wheat, bed, 20, 0)
+    assert plain.progress == 35u32
+    assert capped.progress > plain.progress
+}
+
+test "low fertility drags growth in tenths of a step" {
+    let wheat = Crop { growth_ticks: 100, min_yield: 2, max_yield: 6, peak_ticks: 10, ..test_wheat() }
+    let rich = sow(wheat)
+    grow(mut rich, wheat, Bed { watered: true, sheltered: true, composted: true, fertility: 100u8 }, 20, 0)
+    assert rich.progress == 35u32
+    // A (50 - 45) / 10 shortfall truncates to zero drag: identical to rich soil.
+    let mid = sow(wheat)
+    grow(mut mid, wheat, Bed { watered: true, sheltered: true, composted: true, fertility: 45u8 }, 20, 0)
+    assert mid == rich
+    // Deeper shortfalls lose exactly one and two rate points.
+    let poor = sow(wheat)
+    grow(mut poor, wheat, Bed { watered: true, sheltered: true, composted: true, fertility: 40u8 }, 20, 0)
+    assert poor.progress == 30u32
+    let barren = sow(wheat)
+    grow(mut barren, wheat, Bed { watered: true, sheltered: true, composted: true, fertility: 30u8 }, 20, 0)
+    assert barren.progress == 25u32
+}
+
+test "fatigue window keeps the most recent meals" {
+    let rules = DietRules { decay_per_meal: 0u32, gain_per_group: 1u32, fatigue: true, fatigue_window: 3u32, fatigue_floor_pct: 50u32 }
+    let eater = PlayerDiet { player: "p-window" }
+    let _ = record_meal(mut eater, rules, "minecraft:bread", NUTRIENT_GRAIN)
+    let _ = record_meal(mut eater, rules, "minecraft:carrot", NUTRIENT_VEGETABLE)
+    let _ = record_meal(mut eater, rules, "minecraft:carrot", NUTRIENT_VEGETABLE)
+    let _ = record_meal(mut eater, rules, "minecraft:carrot", NUTRIENT_VEGETABLE)
+    let fifth = record_meal(mut eater, rules, "minecraft:carrot", NUTRIENT_VEGETABLE)
+    // Three repeats inside a window of three drop the full span to the floor.
+    assert fifth.fatigue_pct == 50u32
+    assert eater.recent.len() == 3u64
+    assert eater.recent[0] == "minecraft:carrot"
+    assert eater.recent[2] == "minecraft:carrot"
+}
+
+test "fourth sandwich filling contributes a halved share" {
+    let book = RecipeBook { recipes: [] }
+    let loaded = match evaluate_sandwich(["minecraft:bread", "minecraft:cooked_beef", "minecraft:cooked_beef", "minecraft:cooked_beef", "minecraft:cooked_beef"], book) {
+        .Some(s) => move s,
+        .None => assert false,
+    }
+    // Bread 5 + three full shares of 4 + one halved share of 2, no synergy.
+    assert loaded.nutrition == 19u32
+    assert loaded.saturation_pct == 61u32
+    let trio = match evaluate_sandwich(["minecraft:bread", "minecraft:cooked_beef", "minecraft:cooked_beef", "minecraft:cooked_beef"], book) {
+        .Some(s) => move s,
+        .None => assert false,
+    }
+    assert trio.nutrition == 17u32
+    assert loaded.nutrition > trio.nutrition
+}

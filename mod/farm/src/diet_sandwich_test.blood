@@ -1,0 +1,243 @@
+namespace farm
+
+priv fn diet_recipe(id: str, output: str, station: str, course: str, cuisine: str, members: Vec<str>, nutrition: u32) -> Recipe {
+    Recipe {
+        id: id.clone(), name: "Test Dish", station: station.clone(), output: output.clone(),
+        count: 1u32, ticks: 20u32, nutrition, course: course.clone(),
+        cuisine: cuisine.clone(), nutrients: members.clone(),
+        inputs: [Ingredient { item: "minecraft:wheat", count: 1u32 }],
+    }
+}
+
+priv fn diet_book() -> RecipeBook {
+    RecipeBook { recipes: [
+        diet_recipe("test:naan", "techarium:naan", "oven", "bread", "indian", ["grain"], 5u32),
+        diet_recipe("test:mint_sauce", "test:mint_sauce", "counter", "staple", "indian", ["vegetable"], 1u32),
+        diet_recipe("test:skewer", "test:skewer", "fryer", "roast_grill", "chinese", ["protein"], 6u32),
+    ] }
+}
+
+priv fn culinary_json(extra: str) -> str {
+    "{\"recipes\":[{\"id\":\"test:dish\",\"name\":\"Dish\",\"station\":\"wok\",\"output\":\"test:dish\",\"count\":1,\"ticks\":20,\"inputs\":[{\"item\":\"minecraft:wheat\",\"count\":1}]$extra}]}"
+}
+
+test "recipe culinary metadata accepts valid values and wok steamer stations" {
+    assert valid_cuisine("chinese") && valid_cuisine("")
+    assert valid_course("staple") && valid_course("")
+    assert valid_nutrient("grain") && valid_food_effect("warmth")
+    assert !valid_cuisine("martian") && !valid_course("brunch")
+    assert !valid_nutrient("sugar") && !valid_food_effect("flying")
+    let full = culinary_json(",\"cuisine\":\"japanese\",\"course\":\"noodle\",\"nutrients\":[\"grain\",\"vegetable\"],\"saturation\":80,\"consume_ticks\":20,\"effects\":[\"warmth\"]")
+    let book = match decode_recipes(full) {
+        .Ok(b) => move b,
+        .Err(_) => assert false,
+    }
+    assert book.recipes[0].cuisine == "japanese"
+    assert book.recipes[0].nutrients.len() == 2u64
+    assert book.recipes[0].saturation == 80u32
+    // Old saves without culinary keys still decode through defaults.
+    let bare = "{\"recipes\":[{\"id\":\"test:old\",\"name\":\"Old\",\"station\":\"steamer\",\"output\":\"test:old\",\"count\":1,\"ticks\":10,\"inputs\":[{\"item\":\"minecraft:wheat\",\"count\":1}]}]}"
+    let old = match decode_recipes(bare) {
+        .Ok(b) => move b,
+        .Err(_) => assert false,
+    }
+    assert old.recipes[0].cuisine.is_empty() && old.recipes[0].nutrients.is_empty()
+    assert old.recipes[0].consume_ticks == 0u32 && old.recipes[0].station == "steamer"
+}
+
+test "recipe culinary metadata rejects bad values" {
+    assert decode_recipes(culinary_json(",\"cuisine\":\"martian\"")).is_err()
+    assert decode_recipes(culinary_json(",\"course\":\"brunch\"")).is_err()
+    assert decode_recipes(culinary_json(",\"nutrients\":[\"sugar\"]")).is_err()
+    assert decode_recipes(culinary_json(",\"nutrients\":[\"grain\",\"grain\"]")).is_err()
+    assert decode_recipes(culinary_json(",\"nutrients\":[\"grain\",\"protein\",\"vegetable\",\"fruit\",\"dairy_oil\",\"spice_ferment\",\"grain\"]")).is_err()
+    assert decode_recipes(culinary_json(",\"saturation\":201")).is_err()
+    assert decode_recipes(culinary_json(",\"consume_ticks\":5")).is_err()
+    assert decode_recipes(culinary_json(",\"consume_ticks\":65")).is_err()
+    assert decode_recipes(culinary_json(",\"effects\":[\"flying\"]")).is_err()
+    assert decode_recipes(culinary_json(",\"effects\":[\"warmth\",\"warmth\"]")).is_err()
+    assert decode_recipes(culinary_json(",\"effects\":[\"warmth\",\"nourish\",\"focus\",\"vitality\",\"zest\"]")).is_err()
+    assert decode_recipes(culinary_json(",\"station\":\"microwave\"")).is_err()
+}
+
+test "diet rules validate and nutrient helpers round-trip" {
+    assert DietRules {}.validate().is_ok()
+    assert DietRules { decay_per_meal: 51 }.validate().is_err()
+    assert DietRules { gain_per_group: 0 }.validate().is_err()
+    assert DietRules { buff_threshold_groups: 7 }.validate().is_err()
+    assert DietRules { fatigue_window: 0 }.validate().is_err()
+    assert DietRules { fatigue_floor_pct: 5 }.validate().is_err()
+    assert nutrient_bit("grain") == NUTRIENT_GRAIN
+    assert nutrient_bit("nope") == 0u8
+    let mask = nutrient_mask(["grain", "protein", "fruit"])
+    assert mask == (NUTRIENT_GRAIN | NUTRIENT_PROTEIN | NUTRIENT_FRUIT)
+    assert nutrient_count(mask) == 3u32
+    let names = nutrient_names(mask)
+    assert names.len() == 3u64 && names.contains("grain") && names.contains("fruit")
+    let book = diet_book()
+    let found = food_nutrients("techarium:naan", book)
+    assert found.0 == NUTRIENT_GRAIN && found.1 == "indian"
+    let staple = food_nutrients("minecraft:bread", book)
+    assert staple.0 == NUTRIENT_GRAIN
+    assert food_nutrients("minecraft:cooked_beef", book).0 == NUTRIENT_PROTEIN
+    assert food_nutrients("minecraft:cookie", book).0 == NUTRIENT_GRAIN
+    assert food_nutrients("minecraft:rabbit_stew", book).0 == (NUTRIENT_PROTEIN | NUTRIENT_VEGETABLE)
+    assert food_nutrients("techarium:chickpea", book).0 == NUTRIENT_PROTEIN
+    assert food_nutrients("test:unknown_dish_xyz", book).0 == 0u8
+}
+
+test "record_meal builds balance, tiers, tasting log, and fatigue" {
+    let calm = DietRules { decay_per_meal: 0u32, gain_per_group: 1u32 }
+    // Tier 3: all six groups balanced.
+    let full = PlayerDiet { player: "p-full" }
+    assert balanced_groups(full) == 6u32
+    let third = record_meal(mut full, calm, "minecraft:bread", NUTRIENT_GRAIN)
+    assert third.buff_tier == 3u8 && third.newly_tasted && third.total_tasted == 1u64
+    assert third.fatigue_pct == 100u32 && full.meals_eaten == 1u64
+    // Tier 0 below threshold, tier 1 at threshold, tier 2 above.
+    let low = PlayerDiet { player: "p-low", grain: 10u8, protein: 10u8, vegetable: 10u8 }
+    let zero = record_meal(mut low, calm, "minecraft:apple", NUTRIENT_FRUIT)
+    assert zero.buff_tier == 0u8 && zero.balanced_groups == 3u32
+    let mid = PlayerDiet { player: "p-mid", grain: 10u8, protein: 10u8 }
+    let one = record_meal(mut mid, calm, "minecraft:milk_bucket", NUTRIENT_DAIRY_OIL)
+    assert one.balanced_groups == 4u32 && one.buff_tier == 1u8
+    let high = PlayerDiet { player: "p-high", grain: 10u8 }
+    let two = record_meal(mut high, calm, "minecraft:carrot", NUTRIENT_VEGETABLE)
+    assert two.balanced_groups == 5u32 && two.buff_tier == 2u8
+    // Reward switch off forces tier 0 without touching balance.
+    let quiet = DietRules { decay_per_meal: 0u32, gain_per_group: 1u32, reward_buffs: false }
+    let off = record_meal(mut full, quiet, "minecraft:carrot", NUTRIENT_VEGETABLE)
+    assert off.buff_tier == 0u8
+    // Disabled rules leave meters alone and report neutral.
+    let idle = DietRules { enabled: false }
+    let before = full.grain
+    let neutral = record_meal(mut full, idle, "minecraft:beef", NUTRIENT_PROTEIN)
+    assert neutral.buff_tier == 0u8 && neutral.fatigue_pct == 100u32 && !neutral.newly_tasted
+    assert full.grain == before
+    // Tasting log dedups; fatigue only bites when enabled.
+    let eater = PlayerDiet { player: "p-eat" }
+    let plain = DietRules { decay_per_meal: 0u32, gain_per_group: 0u32 }
+    let first = record_meal(mut eater, plain, "minecraft:bread", NUTRIENT_GRAIN)
+    let second = record_meal(mut eater, plain, "minecraft:bread", NUTRIENT_GRAIN)
+    assert first.newly_tasted && !second.newly_tasted && second.total_tasted == 1u64
+    assert second.fatigue_pct == 100u32
+    let strict = DietRules { decay_per_meal: 0u32, gain_per_group: 0u32, fatigue: true }
+    let repeat = PlayerDiet { player: "p-rep" }
+    let a = record_meal(mut repeat, strict, "minecraft:bread", NUTRIENT_GRAIN)
+    let b = record_meal(mut repeat, strict, "minecraft:bread", NUTRIENT_GRAIN)
+    let c = record_meal(mut repeat, strict, "minecraft:bread", NUTRIENT_GRAIN)
+    assert a.fatigue_pct == 100u32 && b.fatigue_pct < 100u32 && c.fatigue_pct <= b.fatigue_pct
+    assert c.fatigue_pct >= 50u32 && repeat.recent.len() <= 10u64
+    // Decay then boost: grain rises, others fall.
+    let lunch = PlayerDiet { player: "p-lunch" }
+    let rules = DietRules {}
+    let _ = record_meal(mut lunch, rules, "minecraft:bread", NUTRIENT_GRAIN)
+    assert lunch.grain == 70u8 && lunch.protein == 42u8 && lunch.meals_eaten == 1u64
+}
+
+test "diet summary and ledger guard diets" {
+    let book = diet_book()
+    // Add an inedible recipe and an untagged farmhouse dish to verify filtering and deduplication.
+    book.recipes.push(diet_recipe("test:flour", "techarium:flour", "mill", "staple", "", [], 0u32))
+    book.recipes.push(diet_recipe("test:pie", "techarium:pie", "oven", "sweet", "", ["grain", "fruit"], 8u32))
+    book.recipes.push(diet_recipe("test:pie_alt", "techarium:pie", "oven", "sweet", "", ["grain", "fruit"], 8u32))
+    let diet = PlayerDiet { player: "p-sum" }
+    let rules = DietRules {}
+    let outline = diet_summary(diet, rules, book, "")
+    assert outline.contains("Grain 50") && outline.contains("Balanced 6/6")
+    assert outline.contains("Tier 3") && outline.contains("Tasted 0/4")
+    assert !outline.contains("—") && !outline.contains("·")
+    // Custom rules disable buffs or raise threshold cleanly in summary.
+    let no_buffs = DietRules { reward_buffs: false }
+    assert diet_summary(diet, no_buffs, book, "").contains("Tier 0")
+    // Untagged edible recipes belong to farmhouse and deduplicate by output.
+    assert diet_summary(diet, rules, book, "farmhouse").contains("Tasted 0/1 farmhouse")
+    let _ = record_meal(mut diet, rules, "techarium:naan", NUTRIENT_GRAIN)
+    let scoped = diet_summary(diet, rules, book, "indian")
+    assert scoped.contains("indian") && scoped.contains("Tasted 1/2")
+    let labels = nutrient_labels(NUTRIENT_DAIRY_OIL | NUTRIENT_SPICE_FERMENT)
+    assert labels.contains("Dairy & Oil") && labels.contains("Spice & Ferment")
+    assert diet_for(mut Ledger { serial: 0u64 }, "").is_err()
+    let db = Ledger { serial: 0u64 }
+    let slot = match diet_for(mut db, "p-sum") {
+        .Ok(i) => i,
+        .Err(_) => assert false,
+    }
+    assert diet_index(db, "p-sum") == .Some(slot)
+    assert validate_ledger(db).is_ok()
+    db.diets.push(PlayerDiet { player: "p-sum" })
+    assert validate_ledger(db).is_err()
+    db.diets.clear()
+    db.diets.push(PlayerDiet { player: "", grain: 200u8 })
+    assert validate_ledger(db).is_err()
+    db.diets.clear()
+    db.diets.push(PlayerDiet { player: "p-dup", tasted: ["a", "a"] })
+    assert validate_ledger(db).is_err()
+}
+
+test "sandwich assembly accepts balanced combos and scores synergy" {
+    let book = diet_book()
+    book.recipes.push(diet_recipe("test:hummus", "techarium:hummus", "mill", "staple", "mediterranean", ["protein", "vegetable", "dairy_oil"], 6u32))
+    let simple = match evaluate_sandwich(["minecraft:bread", "minecraft:cooked_beef"], book) {
+        .Some(s) => move s,
+        .None => assert false,
+    }
+    assert simple.nutrition >= 4u32 && simple.nutrition <= 20u32
+    assert simple.saturation_pct >= 45u32 && simple.saturation_pct <= 95u32
+    assert simple.name == "Cooked Beef Bread Sandwich"
+    assert simple.summary == "Cooked Beef"
+    assert simple.bread == "minecraft:bread" && simple.fillings.len() == 1u64
+    let wrap = match evaluate_sandwich(["techarium:corn_tortilla", "techarium:paneer", "techarium:hummus", "techarium:mustard_spread"], book) {
+        .Some(s) => move s,
+        .None => assert false,
+    }
+    assert wrap.nutrient_mask & NUTRIENT_DAIRY_OIL != 0u8
+    assert wrap.nutrient_mask & NUTRIENT_SPICE_FERMENT != 0u8
+    assert wrap.summary.contains("Paneer") && wrap.summary.contains("Hummus")
+    let feast = match evaluate_sandwich(["techarium:naan", "minecraft:cooked_chicken", "techarium:lettuce", "minecraft:apple", "techarium:cheese", "techarium:mayo", "minecraft:honey_bottle"], book) {
+        .Some(s) => move s,
+        .None => assert false,
+    }
+    assert feast.sauces.len() == 2u64 && nutrient_count(feast.nutrient_mask) >= 4u32
+    assert feast.nutrition >= simple.nutrition
+    // Recipe-backed bread, sauce, and filling classify through the book.
+    assert classify_sandwich_item("techarium:naan", book).role == .Bread
+    assert classify_sandwich_item("test:mint_sauce", book).role == .Sauce
+    assert classify_sandwich_item("test:skewer", book).role == .Filling
+    assert classify_sandwich_item("techarium:custom_sandwich", book).role == .None
+    assert classify_sandwich_item("minecraft:dirt", book).role == .None
+    // Invalid stacks never plate.
+    assert evaluate_sandwich(["minecraft:cooked_beef"], book).is_none()
+    assert evaluate_sandwich(["minecraft:bread", "techarium:naan", "minecraft:cooked_beef"], book).is_none()
+    assert evaluate_sandwich(["minecraft:bread"], book).is_none()
+    assert evaluate_sandwich(["minecraft:bread", "minecraft:cooked_beef", "minecraft:cooked_porkchop", "minecraft:cooked_chicken", "minecraft:cooked_mutton", "minecraft:cooked_rabbit"], book).is_none()
+    assert evaluate_sandwich(["minecraft:bread", "minecraft:cooked_beef", "techarium:mayo", "minecraft:honey_bottle", "techarium:mustard"], book).is_none()
+    assert evaluate_sandwich(["minecraft:bread", "minecraft:dirt"], book).is_none()
+    assert evaluate_sandwich(["techarium:custom_sandwich", "minecraft:cooked_beef"], book).is_none()
+    assert evaluate_sandwich(["minecraft:bread", "test:skewer", "test:mint_sauce"], book).is_some()
+}
+
+test "sandwich tag codec round-trips and rejects unsafe input" {
+    let book = diet_book()
+    let spec = match evaluate_sandwich(["minecraft:bread", "minecraft:cooked_beef", "techarium:mayo"], book) {
+        .Some(s) => move s,
+        .None => assert false,
+    }
+    let tag = encode_sandwich_tag(spec)
+    assert !tag.is_empty() && tag.starts_with("v1|")
+    let pair = match decode_sandwich_tag(tag) {
+        .Some(p) => move p,
+        .None => assert false,
+    }
+    assert pair.0 == spec.nutrient_mask && pair.1 == spec.summary
+    let piped = SandwichSpec {
+        name: "Bad", nutrition: 8u32, saturation_pct: 60u32, nutrient_mask: 3u8,
+        bread: "minecraft:bread", fillings: ["minecraft:cooked_beef"], sauces: [], summary: "a|b",
+    }
+    assert encode_sandwich_tag(piped).is_empty()
+    assert decode_sandwich_tag("").is_none()
+    assert decode_sandwich_tag("v1|").is_none()
+    assert decode_sandwich_tag("v1|999|x").is_none()
+    assert decode_sandwich_tag("v1|3|a|b").is_none()
+    assert decode_sandwich_tag("bad|3|x").is_none()
+}

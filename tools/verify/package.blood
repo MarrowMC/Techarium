@@ -1,0 +1,7 @@
+Package {
+    name: "verify"
+    // NOTE: the grant must cover kit's full cap set and stay within our own
+    // ceiling (blood 0.0.26 gate). We only exercise kit's .Fs/.Stdio surface.
+    caps: [.Fs, .Stdio, .Process, .Env, .Clock]
+    deps: [Dep { name: "kit", caps: [.Fs, .Stdio, .Process, .Env, .Clock] }]
+}

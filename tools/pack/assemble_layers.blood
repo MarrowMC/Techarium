@@ -1,0 +1,396 @@
+namespace pack
+
+// Pack layer machinery: the overlay catalog, single-document edits, rule
+// patches and directory layers. Art merging lives in assemble_art;
+// resolution and publication live in assemble.blood.
+priv struct AsmCatalog {
+    priv kind: str
+    priv order: Vec<str>
+    priv entries: Map<str, std.json.Value>
+    priv sources: Map<str, Map<str, str>>
+    priv edits: Map<str, Map<str, str>>
+    priv removed: Map<str, str>
+}
+
+priv fn pack_id_path(id: str) -> str {
+    let parts: Vec<str> = kit.str_split_byte(id, ':')
+    if parts.len() >= 2u64 {
+        parts[1].clone()
+    } else {
+        id.clone()
+    }
+}
+
+priv fn pack_capitalize_path(path: str) -> str {
+    let spaced: str = path.replace("_", " ")
+    let raw: [u8] = std.bytes.of_str(spaced)
+    let out: Vec<u8> = Vec.new<u8>()
+    let i: u64 = 0u64
+    while i < raw.len() {
+        let b: u8 = raw[i]
+        let lo: u8 = if b >= 'A' && b <= 'Z' { b + 32u8 } else { b }
+        if i == 0u64 && lo >= 'a' && lo <= 'z' {
+            out.push(lo - 32u8)
+        } else {
+            out.push(lo)
+        }
+        i += 1u64
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+priv fn asm_catalog_new(kind: str) -> AsmCatalog {
+    AsmCatalog {
+        kind: kind.clone(),
+        order: Vec.new<str>(),
+        entries: Map.new<str, std.json.Value>(),
+        sources: Map.new<str, Map<str, str>>(),
+        edits: Map.new<str, Map<str, str>>(),
+        removed: Map.new<str, str>(),
+    }
+}
+
+priv fn asm_field_sources(row: std.json.Value, source: str) -> Map<str, str> {
+    let out: Map<str, str> = Map.new<str, str>()
+    for key in kit.json_obj_keys(row) {
+        out.insert(key.clone(), source.clone())
+    }
+    out
+}
+
+priv fn asm_req_id(row: std.json.Value, source: str) -> str fails { kit.ToolError } {
+    let w: str = source.clone()
+    w.push(".id")
+    match kit.json_obj_get(row, "id") {
+        .Some(v) => pack_identifier(v, w)?,
+        .None => pack_identifier(std.json.Value.Null, w)?
+    }
+}
+
+priv fn asm_edit(mut cat: AsmCatalog, action: str, row: std.json.Value, source: str) fails { kit.ToolError } {
+    let work: std.json.Value = if action == "disable" {
+        let wrapped: std.json.Value = pack_obj_of(["id"], [row.clone()])
+        pack_obj_set(wrapped, "enabled", std.json.Value.Bool { value: false })
+    } else {
+        row.clone()
+    }
+    if !pack_is_obj(work) {
+        fail kit.tool_err("$source expects an object")
+    }
+    let key: str = asm_req_id(work, source)?
+    if action == cat.kind {
+        asm_edit_insert(mut cat, key, work, source)?
+        return
+    }
+    asm_edit_existing(mut cat, action, work, key, source)?
+}
+
+priv fn asm_edit_insert(mut cat: AsmCatalog, key: str, work: std.json.Value, source: str) fails { kit.ToolError } {
+    if cat.sources.lookup(key.clone()).is_some() {
+        let origin: str = match cat.sources.lookup(key.clone()) {
+            .Some(m) => match m.lookup("id") {
+                .Some(s) => move s,
+                .None => "?"
+            },
+            .None => "?"
+        }
+        fail kit.tool_err("$source repeats $key from $origin")
+    }
+    cat.order.push(key.clone())
+    cat.entries.insert(key.clone(), work.clone())
+    cat.sources.insert(key.clone(), asm_field_sources(work, source))
+}
+
+priv fn asm_edit_existing(mut cat: AsmCatalog, action: str, work: std.json.Value, key: str, source: str) fails { kit.ToolError } {
+    if !cat.entries.lookup(key.clone()).is_some() {
+        fail kit.tool_err("$source cannot edit missing or removed $key")
+    }
+    if kit.json_obj_len(work) == 1u64 {
+        fail kit.tool_err("$source has no edits for $key")
+    }
+    if cat.kind == "crops" && kit.json_obj_has(work, "habit") {
+        asm_edit_habit(cat, work, key, source)?
+    }
+    let remove: bool = action == "disable" && cat.kind == "recipes"
+    let whole: bool = action == "replace" || remove
+    let claimed: Map<str, str> = match cat.edits.lookup(key.clone()) {
+        .Some(m) => move m,
+        .None => Map.new<str, str>()
+    }
+    if whole {
+        asm_edit_replace(mut cat, key, work, source, mut claimed)?
+    } else {
+        asm_edit_patch(mut cat, key, work, source, mut claimed)?
+    }
+    cat.edits.insert(key.clone(), move claimed)
+    if remove {
+        cat.removed.insert(key.clone(), source.clone())
+        let _ = cat.entries.remove(key.clone())
+        return
+    }
+    if whole {
+        cat.entries.insert(key.clone(), work.clone())
+        cat.sources.insert(key.clone(), asm_field_sources(work, source))
+        return
+    }
+    asm_edit_merge(mut cat, key, work, source)?
+}
+
+priv fn asm_edit_habit(cat: AsmCatalog, work: std.json.Value, key: str, source: str) fails { kit.ToolError } {
+    let old: std.json.Value = match cat.entries.lookup(key.clone()) {
+        .Some(v) => move v,
+        .None => fail kit.tool_err("$source cannot edit missing or removed $key")
+    }
+    if catalog.crop_from_json(work).habit != catalog.crop_from_json(old).habit {
+        fail kit.tool_err("$source cannot change $key.habit in existing worlds. Assign a new ID")
+    }
+}
+
+priv fn asm_edit_replace(mut cat: AsmCatalog, key: str, work: std.json.Value, source: str, mut claimed: Map<str, str>) fails { kit.ToolError } {
+    if claimed.len() > 0u64 {
+        let field: str = pack_sorted(claimed.keys())[0].clone()
+        let prev: str = match claimed.lookup(field.clone()) {
+            .Some(s) => move s,
+            .None => "?"
+        }
+        fail kit.tool_err("$source conflicts with $prev on $key.$field")
+    }
+    claimed.insert("*", source.clone())
+}
+
+priv fn asm_edit_patch(mut cat: AsmCatalog, key: str, work: std.json.Value, source: str, mut claimed: Map<str, str>) fails { kit.ToolError } {
+    let names: Vec<str> = kit.json_obj_keys(work)
+    let bad: Vec<str> = Vec.new<str>()
+    for name in names {
+        if name == "id" {
+            continue
+        }
+        if claimed.lookup(name.clone()).is_some() || claimed.lookup("*").is_some() {
+            bad.push(name.clone())
+        }
+    }
+    if bad.len() > 0u64 {
+        let field: str = pack_sorted(move bad)[0].clone()
+        let prev: str = match claimed.lookup(field.clone()) {
+            .Some(s) => move s,
+            .None => match claimed.lookup("*") {
+                .Some(s) => move s,
+                .None => "?"
+            }
+        }
+        fail kit.tool_err("$source conflicts with $prev on $key.$field")
+    }
+    for name in kit.json_obj_keys(work) {
+        if name != "id" {
+            claimed.insert(name.clone(), source.clone())
+        }
+    }
+}
+
+priv fn asm_edit_merge(mut cat: AsmCatalog, key: str, work: std.json.Value, source: str) fails { kit.ToolError } {
+    let entry: std.json.Value = match cat.entries.lookup(key.clone()) {
+        .Some(v) => move v,
+        .None => fail kit.tool_err("$source cannot edit missing or removed $key")
+    }
+    let merged: std.json.Value = entry
+    let srcm: Map<str, str> = match cat.sources.lookup(key.clone()) {
+        .Some(m) => move m,
+        .None => Map.new<str, str>()
+    }
+    for name in kit.json_obj_keys(work) {
+        if name != "id" {
+            let fv: std.json.Value = pack_req(work, name)?
+            merged = pack_obj_set(move merged, name, move fv)
+            srcm.insert(name.clone(), source.clone())
+        }
+    }
+    cat.entries.insert(key.clone(), move merged)
+    cat.sources.insert(key.clone(), move srcm)
+}
+
+priv fn asm_apply(mut cat: AsmCatalog, document: std.json.Value, source: str) fails { kit.ToolError } {
+    let wrapped: std.json.Value = if kit.json_obj_has(document, "id") {
+        pack_obj_of([cat.kind.clone()], [pack_list_of([document.clone()])])
+    } else {
+        document.clone()
+    }
+    let actions: Vec<str> = [cat.kind.clone(), "replace", "overrides", "disable"]
+    pack_fields(wrapped, source, Vec.new<str>(), actions)?
+    for action in actions {
+        match kit.json_obj_get(wrapped, action) {
+            .Some(list) => {
+                let here: str = source.clone()
+                here.push(".")
+                here.push(action)
+                let n: u64 = pack_array_len(list, here, 0u64, 4096u64)?
+                let i: u64 = 0u64
+                while i < n {
+                    let entry: std.json.Value = pack_arr_at(list, i)
+                    let esrc: str = here.clone()
+                    esrc.push("[")
+                    esrc.push_u64(i)
+                    esrc.push("]")
+                    asm_edit(mut cat, action, entry, esrc)?
+                    i += 1u64
+                }
+            },
+            .None => {}
+        }
+    }
+}
+
+priv fn asm_apply_recipe_dir(mut cat: AsmCatalog, dir: str, origin_base: str) needs { std.sys.Fs } fails { kit.ToolError } {
+    if !kit.is_dir(dir) {
+        return
+    }
+    let files: Vec<str> = kit.walk_files_sorted(dir)?
+    let names: Vec<str> = Vec.new<str>()
+    for f in files {
+        if kit.path_parent(f) == dir && std.text.ends_with(f, ".json") {
+            names.push(f.clone())
+        }
+    }
+    names.sort()
+    for f in names {
+        let doc: std.json.Value = pack_read_doc(f)?
+        let src: str = origin_base.clone()
+        src.push("/")
+        src.push(kit.path_name(f))
+        asm_apply(mut cat, doc, src)?
+    }
+}
+
+priv fn asm_apply_rules(mut policy: std.json.Value, patch: std.json.Value, mut sources: Map<str, str>, source: str, prefix: str) fails { kit.ToolError } {
+    if !pack_is_obj(patch) {
+        let w: str = source.clone()
+        w.push(".")
+        w.push(prefix)
+        fail kit.tool_err("$w must be an object")
+    }
+    for key in kit.json_obj_keys(patch) {
+        let field: str = prefix.clone()
+        field.push(key)
+        let has_key: bool = kit.json_obj_has(policy, key)
+        if !has_key && !(prefix == "" && (key == "agronomy" || key == "diet")) {
+            fail kit.tool_err("$source has unknown rule $field")
+        }
+        let current: std.json.Value = if has_key {
+            pack_req(policy, key)?
+        } else if key == "diet" {
+            pack_diet_defaults()
+        } else {
+            pack_agronomy_defaults()
+        }
+        let value: std.json.Value = pack_req(patch, key)?
+        if pack_is_obj(current) {
+            if !pack_is_obj(value) {
+                fail kit.tool_err("$source.$field must be an object")
+            }
+            let sub: std.json.Value = current
+            let next_prefix: str = field.clone()
+            next_prefix.push(".")
+            asm_apply_rules(mut sub, value, mut sources, source, next_prefix)?
+            policy = pack_obj_set(move policy, key, move sub)
+        } else {
+            if sources.lookup(field.clone()).is_some() {
+                let prev: str = match sources.lookup(field.clone()) {
+                    .Some(s) => move s,
+                    .None => "?"
+                }
+                fail kit.tool_err("$source conflicts with $prev on $field")
+            }
+            sources.insert(field, source.clone())
+            policy = pack_obj_set(move policy, key, value)
+        }
+    }
+}
+
+priv fn asm_layer(path: str, name: str, mut crops: AsmCatalog, mut recipes: AsmCatalog, mut policy: std.json.Value, mut rule_sources: Map<str, str>, mut external: Set<str>, mut items: Set<str>, mut providers: Set<str>, mut art: AsmArt) needs { std.sys.Fs } fails { kit.ToolError } {
+    if kit.is_file(path) {
+        let doc: std.json.Value = pack_read_doc(path)?
+        asm_apply(mut crops, doc, name)?
+        return
+    }
+    if !kit.is_dir(path) {
+        fail kit.tool_err("$path is not a pack directory or crop definition")
+    }
+    let found: bool = false
+    let cpath: str = kit.path_join(path, "crops.json")
+    if kit.path_exists(cpath) {
+        found = true
+        let doc: std.json.Value = pack_read_doc(cpath)?
+        let src: str = name.clone()
+        src.push("/crops.json")
+        asm_apply(mut crops, doc, src)?
+    }
+    let rpath: str = kit.path_join(path, "recipes.json")
+    if kit.path_exists(rpath) {
+        found = true
+        let doc: std.json.Value = pack_read_doc(rpath)?
+        let src: str = name.clone()
+        src.push("/recipes.json")
+        asm_apply(mut recipes, doc, src)?
+    }
+    let rdir: str = kit.path_join(path, "recipes")
+    if kit.is_dir(rdir) {
+        found = true
+        let rsrc: str = name.clone()
+        rsrc.push("/recipes")
+        asm_apply_recipe_dir(mut recipes, rdir, rsrc)?
+    }
+    let upath: str = kit.path_join(path, "rules.json")
+    if kit.path_exists(upath) {
+        found = true
+        let patch: std.json.Value = pack_read_doc(upath)?
+        let src: str = name.clone()
+        src.push("/rules.json")
+        asm_apply_rules(mut policy, patch, mut rule_sources, src, "")?
+    }
+    found = asm_art_apply(mut art, path, name, found)?
+    let mpath: str = kit.path_join(path, "pack.json")
+    if kit.path_exists(mpath) {
+        found = true
+        let meta: std.json.Value = pack_read_doc(mpath)?
+        let msrc: str = name.clone()
+        msrc.push("/pack.json")
+        pack_fields(meta, msrc, Vec.new<str>(), ["external_inputs", "items", "providers"])?
+        asm_layer_meta(meta, msrc, mut external, mut items, mut providers)?
+    }
+    if !found {
+        fail kit.tool_err("$path contains no Techarium pack documents")
+    }
+}
+
+priv fn asm_layer_meta(meta: std.json.Value, msrc: str, mut external: Set<str>, mut items: Set<str>, mut providers: Set<str>) fails { kit.ToolError } {
+    for decl in ["external_inputs", "items", "providers"] {
+        match kit.json_obj_get(meta, decl) {
+            .Some(list) => {
+                let here: str = msrc.clone()
+                here.push(".")
+                here.push(decl)
+                let n: u64 = pack_array_len(list, here, 0u64, 4096u64)?
+                let i: u64 = 0u64
+                while i < n {
+                    let ev: std.json.Value = pack_arr_at(list, i)
+                    let ew: str = here.clone()
+                    ew.push("[")
+                    ew.push_u64(i)
+                    ew.push("]")
+                    if decl == "providers" {
+                        let token: str = pack_provider(ev, ew, 256u64)?
+                        let _ = providers.insert(token)
+                    } else {
+                        let id: str = pack_identifier(ev, ew)?
+                        if decl == "external_inputs" {
+                            let _ = external.insert(id)
+                        } else {
+                            let _ = items.insert(id)
+                        }
+                    }
+                    i += 1u64
+                }
+            },
+            .None => {}
+        }
+    }
+}

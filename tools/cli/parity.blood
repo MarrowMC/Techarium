@@ -1,0 +1,317 @@
+namespace cli
+
+// Parity and verification: JSON equivalence, the parity-check directory
+// comparison, and the check-docs/check-assets gates.
+
+priv fn cmd_check_docs(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { kit.ToolError } {
+    let root_dir: str = default_root()
+    let require_no_py: bool = false
+    let i: u64 = 1u64
+    while i < args.len() {
+        let a: str = args[i].clone()
+        if a == "--root" {
+            root_dir = next_arg(args, i, a)?
+            i += 2u64
+        } else if a == "--require-no-py" {
+            require_no_py = true
+            i += 1u64
+        } else {
+            fail kit.tool_err("unknown check-docs argument: $a")
+        }
+    }
+    verify.check_docs(root_dir, require_no_py)?
+}
+
+priv fn cmd_check_assets(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { kit.ToolError } {
+    let assets_dir: str = ""
+    let strict: bool = false
+    let i: u64 = 1u64
+    while i < args.len() {
+        let a: str = args[i].clone()
+        if a == "--assets" {
+            assets_dir = next_arg(args, i, a)?
+            i += 2u64
+        } else if a == "--strict" {
+            strict = true
+            i += 1u64
+        } else {
+            fail kit.tool_err("unknown check-assets argument: $a")
+        }
+    }
+    if assets_dir.len() == 0u64 {
+        let root: str = default_root()
+        let staged: str = kit.path_join(root, "build/mods/techarium/assets/techarium")
+        if kit.is_dir(staged) {
+            assets_dir = staged
+        } else {
+            assets_dir = kit.path_join(root, "mod/assets/techarium")
+        }
+    }
+    verify.check_assets(assets_dir, strict)?
+}
+priv fn is_int_token(s: str) -> bool {
+    let raw: [u8] = std.bytes.of_str(s)
+    if raw.len() == 0u64 {
+        return false
+    }
+    let i: u64 = if raw[0] == '-' { 1u64 } else { 0u64 }
+    if i >= raw.len() {
+        return false
+    }
+    while i < raw.len() {
+        if raw[i] < '0' || raw[i] > '9' {
+            return false
+        }
+        i += 1u64
+    }
+    true
+}
+
+priv fn canon_int_token(s: str) -> str {
+    if s == "-0" {
+        "0"
+    } else {
+        s.clone()
+    }
+}
+
+priv fn json_num_text_eq(ta: str, tb: str) -> bool {
+    if ta == tb {
+        true
+    } else if is_int_token(ta) && is_int_token(tb) {
+        canon_int_token(ta) == canon_int_token(tb)
+    } else {
+        let fa: Option<f64> = try kit.parse_f64(ta)
+        let fb: Option<f64> = try kit.parse_f64(tb)
+        match fa {
+            .Some(xa) => match fb {
+                .Some(xb) => xa == xb,
+                .None => false
+            },
+            .None => false
+        }
+    }
+}
+
+priv fn json_num_eq(a: std.json.Value, b: std.json.Value) -> bool {
+    match a {
+        .Number { value: na } => match b {
+            .Number { value: nb } => json_num_text_eq(na.text, nb.text),
+            _ => false
+        },
+        _ => false
+    }
+}
+
+priv fn json_list_eq(a: std.json.Value, b: std.json.Value) -> bool {
+    match a {
+        .List { items: ia } => match b {
+            .List { items: ib } => {
+                let n: u64 = std.buf.len(ia)
+                if n != std.buf.len(ib) {
+                    return false
+                }
+                let i: u64 = 0u64
+                while i < n {
+                    if !json_value_eq(std.buf.get(ia, i).clone(), std.buf.get(ib, i).clone()) {
+                        return false
+                    }
+                    i += 1u64
+                }
+                true
+            },
+            _ => false
+        },
+        _ => false
+    }
+}
+
+priv fn json_obj_eq(a: std.json.Value, b: std.json.Value) -> bool {
+    match a {
+        .Object { keys: ka, values: va } => match b {
+            .Object { keys: kb, values: vb } => {
+                let n: u64 = std.buf.len(ka)
+                if n != std.buf.len(kb) {
+                    return false
+                }
+                let i: u64 = 0u64
+                while i < n {
+                    let k: str = std.buf.get(ka, i).clone()
+                    let av: std.json.Value = std.buf.get(va, i).clone()
+                    let found: bool = false
+                    let j: u64 = 0u64
+                    while j < n {
+                        if std.buf.get(kb, j) == k {
+                            if !json_value_eq(av, std.buf.get(vb, j).clone()) {
+                                return false
+                            }
+                            found = true
+                            break
+                        }
+                        j += 1u64
+                    }
+                    if !found {
+                        return false
+                    }
+                    i += 1u64
+                }
+                true
+            },
+            _ => false
+        },
+        _ => false
+    }
+}
+
+priv fn json_value_eq(a: std.json.Value, b: std.json.Value) -> bool {
+    match a {
+        .Null => match b { .Null => true, _ => false },
+        .Bool { value: va } => match b { .Bool { value: vb } => va == vb, _ => false },
+        .Str { value: va } => match b { .Str { value: vb } => va == vb, _ => false },
+        .Number { value: _ } => json_num_eq(a, b),
+        .List { items: _ } => json_list_eq(a, b),
+        .Object { keys: _, values: _ } => json_obj_eq(a, b)
+    }
+}
+
+priv fn cmd_parity_check(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { kit.ToolError } {
+    if args.len() != 3u64 {
+        fail kit.tool_err("parity-check requires <golden_dir> <candidate_dir>")
+    }
+    let golden_dir: str = args[1].clone()
+    let cand_dir: str = args[2].clone()
+    let g_files: Vec<str> = kit.walk_files_sorted(golden_dir)?
+    let c_files: Vec<str> = kit.walk_files_sorted(cand_dir)?
+    let g_set: Set<str> = Set.new<str>()
+    let c_set: Set<str> = Set.new<str>()
+    let g_rels: Vec<str> = Vec.new<str>()
+    for f in g_files {
+        match kit.path_rel(golden_dir, f) {
+            .Some(rel) => {
+                g_set.insert(rel.clone())
+                g_rels.push(rel)
+            },
+            .None => {}
+        }
+    }
+    let c_rels: Vec<str> = Vec.new<str>()
+    for f in c_files {
+        match kit.path_rel(cand_dir, f) {
+            .Some(rel) => {
+                c_set.insert(rel.clone())
+                c_rels.push(rel)
+            },
+            .None => {}
+        }
+    }
+    let errors: u64 = 0u64
+    let png_ok: u64 = 0u64
+    let json_ok: u64 = 0u64
+    let bin_ok: u64 = 0u64
+    for rel in g_rels {
+        if !c_set.contains(rel.clone()) {
+            kit.eprint_line("MISSING in candidate: $rel")
+            errors += 1u64
+        }
+    }
+    for rel in c_rels {
+        if !g_set.contains(rel.clone()) {
+            // Candidate may also include catalog/techarium-pack.json copy
+            if rel != "assets/techarium/catalog/techarium-pack.json" {
+                kit.eprint_line("EXTRA in candidate: $rel")
+                errors += 1u64
+            }
+        }
+    }
+    for rel in g_rels {
+        if !c_set.contains(rel.clone()) {
+            continue
+        }
+        let gp: str = kit.path_join(golden_dir, rel)
+        let cp: str = kit.path_join(cand_dir, rel)
+        let ext: str = kit.path_ext(rel)
+        if ext == ".png" {
+            let gi: kit.Image = kit.read_png(gp)?
+            let ci: kit.Image = kit.read_png(cp)?
+            if gi.width != ci.width || gi.height != ci.height || !std.bytes.eq(gi.pixels.view_of(), ci.pixels.view_of()) {
+                kit.eprint_line("PNG PIXEL DIFF: $rel")
+                errors += 1u64
+            } else {
+                png_ok += 1u64
+            }
+        } else if ext == ".json" {
+            let gv: std.json.Value = kit.parse_json_file(gp)?
+            let cv: std.json.Value = kit.parse_json_file(cp)?
+            if !json_value_eq(gv, cv) {
+                kit.eprint_line("JSON DIFF: $rel")
+                errors += 1u64
+            } else {
+                json_ok += 1u64
+            }
+        } else {
+            let gb: Vec<u8> = kit.read_bytes(gp)?
+            let cb: Vec<u8> = kit.read_bytes(cp)?
+            if !std.bytes.eq(gb.view_of(), cb.view_of()) {
+                kit.eprint_line("BYTE DIFF: $rel (golden=${gb.len()} cand=${cb.len()})")
+                errors += 1u64
+            } else {
+                bin_ok += 1u64
+            }
+        }
+    }
+    let summary: str = "parity: png=$png_ok json=$json_ok bin=$bin_ok errors=$errors"
+    kit.print_line(summary)
+    if errors > 0u64 { 1u8 } else { 0u8 }
+}
+
+priv fn cmd_distribute(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { kit.ToolError } {
+    let root_dir: str = default_root()
+    let out_dir: str = ""
+    let native: bool = false
+    let layers: bool = false
+    let pack_dir: Option<str> = .None
+    let pack_name: Option<str> = .None
+    let build_dir: Option<str> = .None
+    let i: u64 = 1u64
+    while i < args.len() {
+        let a: str = args[i].clone()
+        if a == "--root" {
+            root_dir = next_arg(args, i, a)?
+            i += 2u64
+        } else if a == "--out" {
+            out_dir = next_arg(args, i, a)?
+            i += 2u64
+        } else if a == "--native" {
+            native = true
+            i += 1u64
+        } else if a == "--layers" {
+            layers = true
+            i += 1u64
+        } else if a == "--pack" {
+            pack_dir = .Some(next_arg(args, i, a)?)
+            i += 2u64
+        } else if a == "--name" {
+            pack_name = .Some(next_arg(args, i, a)?)
+            i += 2u64
+        } else if a == "--build" {
+            build_dir = .Some(next_arg(args, i, a)?)
+            i += 2u64
+        } else {
+            fail kit.tool_err("unknown distribute argument: $a")
+        }
+    }
+    if out_dir.len() == 0u64 {
+        out_dir = kit.path_join(root_dir, "dist")
+    }
+    let opts: release.DistributeOpts = release.DistributeOpts {
+        root_dir: root_dir,
+        out_dir: out_dir,
+        native: native,
+        layers: layers,
+        pack_dir: pack_dir,
+        pack_name: pack_name,
+        build_dir: build_dir,
+    }
+    release.distribute(opts)?
+    0u8
+}

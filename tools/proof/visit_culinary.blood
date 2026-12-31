@@ -1,0 +1,325 @@
+namespace proof
+
+// Live culinary proof phase: physically place Wok Range, Bamboo Steamer,
+// and a Crafting Table on Sunfield, cook on both new stations, craft a
+// custom sandwich with live tooltip & bottle remainder, eat both dishes
+// to prove World Tasting Log + persisted diets, and promote a crop strain.
+
+priv fn cul_wok_pos() -> Pos3 {
+    pos_of(3i64, -60i64, 1i64)
+}
+
+priv fn cul_steamer_pos() -> Pos3 {
+    pos_of(4i64, -60i64, 1i64)
+}
+
+priv fn cul_bench_pos() -> Pos3 {
+    pos_of(5i64, -60i64, 1i64)
+}
+
+priv fn cul_probes() -> Vec<Pos3> {
+    let out: Vec<Pos3> = Vec.new<Pos3>()
+    out.push(cul_wok_pos())
+    out.push(cul_steamer_pos())
+    out.push(cul_bench_pos())
+    out
+}
+
+priv fn cul_give_wait(mut live: Live, item: str, want: i64) needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { kit.ToolError } {
+    let before: i64 = live_obs_count(mut live, item)?
+    live_cmd(mut live, "give @p $item $want")?
+    let deadline: u64 = poll_deadline(10u64)
+    loop {
+        if live_obs_count(mut live, item)? >= before + want {
+            break
+        }
+        if poll_expired(deadline) {
+            fail kit.tool_err("Received $want x $item: timed out")
+        }
+        poll_tick()
+    }
+    let _ = live_wait_ticks(mut live, 2i64)?
+}
+
+priv fn cul_store(mut live: Live, item: str, count: i64) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { kit.ToolError } {
+    let before_pantry: i64 = stock_of(mut live, "pantry", item)?
+    cul_give_wait(mut live, item, count)?
+    mkt_select(mut live, .Some(item.clone()))?
+    let before_inv: i64 = live_obs_count(mut live, item)?
+    visit_command(mut live, "put $count", .Some("Stored $count $item"))?
+    let deadline: u64 = poll_deadline(10u64)
+    loop {
+        if live_obs_count(mut live, item)? <= before_inv - count {
+            break
+        }
+        if poll_expired(deadline) {
+            fail kit.tool_err("Stored $count $item into pantry: timed out")
+        }
+        poll_tick()
+    }
+    live_wait_ticks(mut live, 3i64)?
+    if stock_of(mut live, "pantry", item)? != before_pantry + count {
+        fail kit.tool_err("Pantry balance mismatch after storing $item")
+    }
+}
+
+priv fn cul_slot_of(mut live: Live, item: str) -> i64 needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { kit.ToolError } {
+    let player: std.json.Value = stl_player(mut live)?
+    let stacks: std.json.Value = stl_player_stacks(player)?
+    let n: u64 = jlist_len(stacks)
+    let i: u64 = 0u64
+    while i < n {
+        let s: std.json.Value = jlist_at(stacks, i)?
+        let slot: i64 = ji64_field(s, "slot")?
+        if jstr_field(s, "id")? == item && slot >= 0i64 && slot <= 7i64 {
+            return slot
+        }
+        i += 1u64
+    }
+    fail kit.tool_err("Hotbar missing $item")
+}
+
+priv fn cul_gui_move(mut live: Live, x: i64, y: i64) needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { kit.ToolError } {
+    let payload: str = "{\"type\": \"mouse_move\", \"x\": $x, \"y\": $y, \"space\": \"gui\"}"
+    let _ = live_act(mut live, payload)?
+    let _ = live_wait_frames(mut live, 4i64)?
+}
+
+priv fn cul_gui_click(mut live: Live, x: i64, y: i64) needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { kit.ToolError } {
+    let payload: str = "{\"type\": \"click\", \"x\": $x, \"y\": $y, \"space\": \"gui\", \"button\": \"left\", \"action\": \"tap\"}"
+    let _ = live_act(mut live, payload)?
+    let _ = live_wait_frames(mut live, 6i64)?
+}
+
+priv fn cul_open_menu_item(mut live: Live, slot_index: i64) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { kit.ToolError } {
+    let player: std.json.Value = stl_player(mut live)?
+    let menu: std.json.Value = jfield(player, "open_menu")?
+    match kit.json_obj_get(menu, "slots") {
+        .Some(slots) => {
+            let n: u64 = jlist_len(slots)
+            let i: u64 = 0u64
+            while i < n {
+                let s: std.json.Value = jlist_at(slots, i)?
+                if ji64_field(s, "index")? == slot_index {
+                    return jstr_field(s, "item")?
+                }
+                i += 1u64
+            }
+            ""
+        },
+        .None => "",
+    }
+}
+
+priv fn cul_gui_size(mut live: Live) -> (i64, i64) needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { kit.ToolError } {
+    let reply: std.json.Value = live_drive_raw(mut live, "tree", Vec.new<str>(), 20000u64)?
+    let gs: std.json.Value = jfield(reply, "gui_size")?
+    let w: i64 = match kit.json_as_i64(jlist_at(gs, 0u64)?) {
+        .Some(v) => v,
+        .None => fail kit.tool_err("tree gui_size[0] is not an integer"),
+    }
+    let h: i64 = match kit.json_as_i64(jlist_at(gs, 1u64)?) {
+        .Some(v) => v,
+        .None => fail kit.tool_err("tree gui_size[1] is not an integer"),
+    }
+    (w, h)
+}
+
+priv fn cul_move_hotbar_to_grid(mut live: Live, left: i64, top: i64, hotbar_slot: i64, col: i64, row: i64) needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { kit.ToolError } {
+    let hx: i64 = left + 16i64 + hotbar_slot * 18i64
+    let hy: i64 = top + 150i64
+    let gx: i64 = left + 38i64 + col * 18i64
+    let gy: i64 = top + 25i64 + row * 18i64
+    cul_gui_move(mut live, hx, hy)?
+    cul_gui_click(mut live, hx, hy)?
+    cul_gui_move(mut live, gx, gy)?
+    cul_gui_click(mut live, gx, gy)?
+    let _ = live_wait_ticks(mut live, 2i64)?
+}
+
+priv fn cul_craft_sandwich(mut live: Live) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { kit.ToolError } {
+    live_teleport(mut live, 5.5, -60.0, 2.5, 180.0, 24.0)?
+    let mantou_slot: i64 = cul_slot_of(mut live, "techarium:mantou")?
+    let beef_slot: i64 = cul_slot_of(mut live, "minecraft:cooked_beef")?
+    let tomato_slot: i64 = cul_slot_of(mut live, "techarium:tomato_slices")?
+    let honey_slot: i64 = cul_slot_of(mut live, "minecraft:honey_bottle")?
+    live_slot(mut live, 7i64)?
+    live_interact(mut live, cul_bench_pos().x, cul_bench_pos().y, cul_bench_pos().z, "up")?
+    let open_deadline: u64 = poll_deadline(10u64)
+    loop {
+        let player: std.json.Value = stl_player(mut live)?
+        match kit.json_obj_get(player, "open_menu") {
+            .Some(menu) => match kit.json_obj_get(menu, "type") {
+                .Some(t) => match kit.json_as_str(t) {
+                    .Some(s) => if s == "minecraft:crafting" { break },
+                    .None => {},
+                },
+                .None => {},
+            },
+            .None => {},
+        }
+        if poll_expired(open_deadline) {
+            fail kit.tool_err("Crafting table menu opened: timed out")
+        }
+        poll_tick()
+    }
+    live_wait_frames(mut live, 6i64)?
+    let gs: (i64, i64) = cul_gui_size(mut live)?
+    let left: i64 = (gs.0 - 176i64) / 2i64
+    let top: i64 = (gs.1 - 166i64) / 2i64
+    cul_move_hotbar_to_grid(mut live, left, top, mantou_slot, 0i64, 0i64)?
+    cul_move_hotbar_to_grid(mut live, left, top, beef_slot, 1i64, 0i64)?
+    cul_move_hotbar_to_grid(mut live, left, top, tomato_slot, 2i64, 0i64)?
+    cul_move_hotbar_to_grid(mut live, left, top, honey_slot, 0i64, 1i64)?
+    let out_deadline: u64 = poll_deadline(10u64)
+    loop {
+        if cul_open_menu_item(mut live, 0i64)? == "techarium:custom_sandwich" {
+            break
+        }
+        if poll_expired(out_deadline) {
+            fail kit.tool_err("Custom sandwich did not appear in crafting result slot")
+        }
+        poll_tick()
+    }
+    let rx: i64 = left + 132i64
+    let ry: i64 = top + 43i64
+    cul_gui_move(mut live, rx, ry)?
+    live_wait_frames(mut live, 10i64)?
+    live_shot(mut live, "custom-sandwich")?
+    cul_gui_click(mut live, rx, ry)?
+    let dst_x: i64 = left + 16i64 + mantou_slot * 18i64
+    let dst_y: i64 = top + 150i64
+    cul_gui_move(mut live, dst_x, dst_y)?
+    cul_gui_click(mut live, dst_x, dst_y)?
+    live_wait_ticks(mut live, 3i64)?
+    live_key(mut live, "escape")?
+    live_wait_ticks(mut live, 6i64)?
+    let sw_deadline: u64 = poll_deadline(10u64)
+    loop {
+        let have_sw: i64 = live_obs_count(mut live, "techarium:custom_sandwich")?
+        let have_bot: i64 = live_obs_count(mut live, "minecraft:glass_bottle")?
+        if have_sw == 1i64 && have_bot >= 1i64 {
+            break
+        }
+        if poll_expired(sw_deadline) {
+            fail kit.tool_err("Crafted custom sandwich and glass_bottle remainder missing after close")
+        }
+        poll_tick()
+    }
+    "custom-sandwich.png"
+}
+
+priv fn cul_drain_hunger(mut live: Live) needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { kit.ToolError } {
+    live_cmd(mut live, "difficulty easy")?
+    live_cmd(mut live, "effect give @p minecraft:hunger 10 255")?
+    let deadline: u64 = poll_deadline(15u64)
+    loop {
+        let food: i64 = ji64_field(stl_player(mut live)?, "food")?
+        if food < 20i64 {
+            break
+        }
+        if poll_expired(deadline) {
+            fail kit.tool_err("Hunger did not drop below 20 before eating")
+        }
+        poll_tick()
+    }
+    live_cmd(mut live, "effect clear @p")?
+    let _ = live_wait_ticks(mut live, 4i64)?
+}
+
+priv fn cul_eat_item(mut live: Live, item: str) needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { kit.ToolError } {
+    cul_drain_hunger(mut live)?
+    live_teleport(mut live, 4.5, -60.0, 2.5, 180.0, -30.0)?
+    mkt_select(mut live, .Some(item.clone()))?
+    let before: i64 = live_obs_count(mut live, item)?
+    if before <= 0i64 {
+        fail kit.tool_err("Missing $item to eat")
+    }
+    let _ = live_act(mut live, "{\"type\": \"use_item\", \"hold_ticks\": 44, \"timeout_ticks\": 90}")?
+    let deadline: u64 = poll_deadline(10u64)
+    loop {
+        if live_obs_count(mut live, item)? <= before - 1i64 {
+            break
+        }
+        if poll_expired(deadline) {
+            fail kit.tool_err("Eating $item did not consume the item")
+        }
+        poll_tick()
+    }
+    let _ = live_wait_ticks(mut live, 6i64)?
+}
+
+priv fn phase_culinary(mut live: Live) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { kit.ToolError } {
+    live_cmd(mut live, "clear @p")?
+    live_cmd(mut live, "gamemode survival @p")?
+    live_teleport(mut live, 4.5, -60.0, 2.5, 180.0, 24.0)?
+    cul_give_wait(mut live, "techarium:wok", 1i64)?
+    cul_give_wait(mut live, "techarium:steamer", 1i64)?
+    cul_give_wait(mut live, "minecraft:crafting_table", 1i64)?
+    mkt_select(mut live, .Some("techarium:wok"))?
+    stl_place(mut live, cul_wok_pos(), "techarium:wok")?
+    mkt_select(mut live, .Some("techarium:steamer"))?
+    stl_place(mut live, cul_steamer_pos(), "techarium:steamer")?
+    mkt_select(mut live, .Some("minecraft:crafting_table"))?
+    stl_place(mut live, cul_bench_pos(), "minecraft:crafting_table")?
+    live_wait_ticks(mut live, 8i64)?
+    live_slot(mut live, 7i64)?
+    live_teleport(mut live, 5.8, -60.0, 3.1, 134.0, 18.0)?
+    live_key(mut live, "f1")?
+    live_wait_frames(mut live, 8i64)?
+    live_shot(mut live, "world-kitchen")?
+    live_key(mut live, "f1")?
+
+    // Cook Mantou on the Bamboo Steamer and Tomato Egg Stir Fry on the Wok Range.
+    cul_store(mut live, "techarium:dough", 1i64)?
+    cul_store(mut live, "minecraft:sugar", 2i64)?
+    cul_store(mut live, "techarium:tomato", 2i64)?
+    cul_store(mut live, "minecraft:egg", 2i64)?
+    cul_store(mut live, "techarium:scallion", 1i64)?
+    let steamed: std.json.Value = kit.parse_json_str(cook_dish(mut live, "mantou", "techarium:mantou", 2i64)?)?
+    let wokked: std.json.Value = kit.parse_json_str(cook_dish(mut live, "tomato_egg_stir_fry", "techarium:tomato_egg_stir_fry", 1i64)?)?
+
+    // Assemble a custom sandwich on the real Crafting Table with live tooltip & bottle remainder.
+    live_cmd(mut live, "clear @p")?
+    live_wait_ticks(mut live, 3i64)?
+    cul_give_wait(mut live, "techarium:mantou", 1i64)?
+    cul_give_wait(mut live, "minecraft:cooked_beef", 1i64)?
+    cul_give_wait(mut live, "techarium:tomato_slices", 1i64)?
+    cul_give_wait(mut live, "minecraft:honey_bottle", 1i64)?
+    cul_give_wait(mut live, "techarium:tomato_egg_stir_fry", 1i64)?
+    let sandwich_shot: str = cul_craft_sandwich(mut live)?
+
+    // Eat both the custom sandwich and the Chinese wok dish to prove live diet & World Tasting Log.
+    cul_eat_item(mut live, "techarium:custom_sandwich")?
+    cul_eat_item(mut live, "techarium:tomato_egg_stir_fry")?
+    let diet_after: str = visit_command(mut live, "diet", .Some("Tasted 1/637 dishes"))?
+    let diet_cn_after: str = visit_command(mut live, "diet chinese", .Some("Tasted 1/71 chinese"))?
+    live_cmd(mut live, "difficulty peaceful")?
+    live_cmd(mut live, "effect clear @p")?
+
+    // Promote Potato into a Vigorous Selected strain and verify live strain report.
+    live_cmd(mut live, "clear @p")?
+    live_wait_ticks(mut live, 3i64)?
+    cul_store(mut live, "minecraft:potato", 4i64)?
+    let selected: str = visit_command(mut live, "select potato vigorous", .Some("Selected Selected Vigorous Potato"))?
+    let strain: str = visit_command(mut live, "strain potato", .Some("Vigorous"))?
+
+    // Leave Wok Range and Bamboo Steamer standing; clear only the temporary crafting table.
+    live_cmd(mut live, "setblock ${cul_bench_pos().x} ${cul_bench_pos().y} ${cul_bench_pos().z} minecraft:air")?
+    live_wait_ticks(mut live, 4i64)?
+
+    let shots: Vec<std.json.Value> = Vec.new<std.json.Value>()
+    shots.push(kit.json_str("world-kitchen.png"))
+    shots.push(kit.json_str(sandwich_shot))
+    let o: std.json.ObjectBuilder = obj_new()
+    o.push("steamer", steamed)
+    o.push("wok", wokked)
+    o.push("custom_sandwich", kit.json_str("techarium:custom_sandwich"))
+    o.push("remainder", kit.json_str("minecraft:glass_bottle"))
+    o.push("diet_after", kit.json_str(diet_after))
+    o.push("diet_chinese_after", kit.json_str(diet_cn_after))
+    o.push("strain_select", kit.json_str(selected))
+    o.push("strain_report", kit.json_str(strain))
+    o.push("captures", kit.json_list(move shots))
+    obj_finish(move o)
+}

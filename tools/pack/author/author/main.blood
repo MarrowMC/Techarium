@@ -1,0 +1,28 @@
+namespace author
+
+@derive(std.Json)
+priv struct Contribution {
+    crops: Vec<farm.Crop>
+}
+
+priv fn contribution() -> Result<str, str> {
+    let catalog = farm.CropCatalog.new()
+    addon.register(mut catalog)?
+    let text = std.json.encode(Contribution { crops: move catalog.crops })
+    // Check the final values too. A pack can tune the returned slot after registration.
+    let _ = farm.decode_crops(text)?
+    .Ok(move text)
+}
+
+fn main() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
+    match contribution() {
+        .Ok(text) => {
+            std.sys.Stdio.write_out(std.bytes.of_str(text))?
+            0
+        }
+        .Err(reason) => {
+            std.sys.Stdio.eprintln("Techarium crop registration failed: $reason")
+            1
+        }
+    }
+}

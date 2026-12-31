@@ -1,0 +1,176 @@
+namespace farm
+
+// Coordinates are local to the northwest corner. The same row list cuts
+// beds into the foundation and supplies endpoints to the real row tool.
+priv struct ExampleRow {
+    first: Tile
+    last: Tile
+    crop: str
+}
+
+priv fn example_rows() -> Vec<ExampleRow> {
+    let rows = Vec.new<ExampleRow>()
+    for x in [2i32, 4, 6] {
+        rows.push(ExampleRow {
+            first: Tile { x, z: 3 }, last: Tile { x, z: 13 }, crop: "techarium:potato"
+        })
+    }
+    // Three open bays. Each canopy cutting spans a bed and its neighbour
+    // overhead, leaving a continuous passage below the fruit at x = 11.
+    for z in [3i32, 7, 11] {
+        rows.push(ExampleRow {
+            first: Tile { x: 10, z }, last: Tile { x: 10, z: z + 2 }, crop: "techarium:kiwi"
+        })
+        let fruit = match z {
+            3 => "techarium:kiwi",
+            7 => "techarium:grape",
+            _ => "techarium:gourd",
+        }
+        rows.push(ExampleRow {
+            first: Tile { x: 12, z }, last: Tile { x: 12, z: z + 2 }, crop: move fruit
+        })
+    }
+    // Wave 2 Sunfield: the upright tomato vine sits on the central walkway
+    // edge, two living orchard trees stand in the southeast lane, and the
+    // east wall splits into wheat (north) and barley (south) clear of both
+    // crowns. Order keeps row 2, row 3, row 4 and row 10 stable.
+    rows.push(ExampleRow {
+        first: Tile { x: 9, z: 6 }, last: Tile { x: 9, z: 6 }, crop: "techarium:tomato"
+    })
+    rows.push(ExampleRow {
+        first: Tile { x: 16, z: 8 }, last: Tile { x: 16, z: 8 }, crop: "techarium:apple"
+    })
+    rows.push(ExampleRow {
+        first: Tile { x: 16, z: 13 }, last: Tile { x: 16, z: 13 }, crop: "techarium:pear"
+    })
+    rows.push(ExampleRow {
+        first: Tile { x: 19, z: 6 }, last: Tile { x: 19, z: 9 }, crop: "techarium:wheat"
+    })
+    rows.push(ExampleRow {
+        first: Tile { x: 19, z: 10 }, last: Tile { x: 19, z: 13 }, crop: "techarium:barley"
+    })
+    rows.push(ExampleRow {
+        first: Tile { x: 15, z: 2 }, last: Tile { x: 18, z: 2 }, crop: "techarium:strawberry"
+    })
+    rows.push(ExampleRow {
+        first: Tile { x: 15, z: 4 }, last: Tile { x: 18, z: 4 }, crop: "techarium:blueberry"
+    })
+    move rows
+}
+
+priv fn foundation(x: i32, z: i32, bed: bool) -> str {
+    if bed { return "techarium:soil_bed" }
+    if (x == 1 && z == 8) || (x == 7 && z == 6) { return "techarium:water_bed" }
+    if z == 15 && x >= 1 && x <= 7 { return "minecraft:spruce_planks" }
+    if z == 3 && x >= 14 && x <= 18 { return "minecraft:polished_andesite" }
+    if x == 8 {
+        if z % 4 == 0 { return "minecraft:mud_bricks" }
+        return "minecraft:packed_mud"
+    }
+    if ((x == 3 || x == 5 || x == 11) && z >= 2 && z <= 14)
+        || ((z == 2 || z == 14) && x >= 1 && x <= 13) {
+        return "minecraft:coarse_dirt"
+    }
+    "minecraft:grass_block"
+}
+
+priv fn fixture(mut blocks: Vec<Piece>, at: Tile, height: i32, block: str) {
+    blocks.push(Piece { spot: Spot { at, height }, block: block.clone() })
+}
+
+// Glass walls carry a complete roof. The gate leaves two blocks of clearance
+// beneath a lintel and opens onto the central bench aisle.
+priv fn glasshouse(mut blocks: Vec<Piece>, at: Tile, x: i32, z: i32) {
+    let pane = "techarium:greenhouse_glass"
+    if x == 14 && z == 3 {
+        fixture(mut blocks, at, 0, "techarium:gate")
+        fixture(mut blocks, at, 2, pane)
+    } else if x == 14 || x == 19 || z == 1 || z == 5 {
+        for h in 0i32..3 { fixture(mut blocks, at, h, pane) }
+    } else if x == 16 && z == 3 {
+        fixture(mut blocks, at, 2, "minecraft:lantern")
+    }
+    fixture(mut blocks, at, 3, pane)
+}
+
+priv fn arbor(mut blocks: Vec<Piece>, at: Tile, x: i32, z: i32) {
+    if (x == 10 || x == 13) && (z == 1 || z == 6 || z == 10 || z == 15) {
+        for h in 0i32..3 { fixture(mut blocks, at, h, "techarium:trellis") }
+    }
+    if x == 11 && (z == 1 || z == 15) { fixture(mut blocks, at, 2, "minecraft:lantern") }
+    // Reach the entire glasshouse from beside its wall. The last tile of
+    // its aisle is the only working position for the two eastern berries.
+    if x == 13 && z == 12 { fixture(mut blocks, at, 0, "techarium:apiary") }
+    fixture(mut blocks, at, 3, "techarium:trellis_beam")
+}
+
+priv fn border_flower(x: i32, z: i32) -> str {
+    match (x * 3 + z) % 5 {
+        0 => "minecraft:dandelion",
+        1 => "minecraft:poppy",
+        2 => "minecraft:orange_tulip",
+        3 => "minecraft:white_tulip",
+        _ => "minecraft:red_tulip",
+    }
+}
+
+priv fn furnishings(mut blocks: Vec<Piece>, at: Tile, x: i32, z: i32, market: bool) {
+    if x == 0 || z == 0 || x == 20 || z == 16 {
+        let block = if x == 8 && z == 0 { "techarium:gate" } else { "techarium:hedge" }
+        fixture(mut blocks, at, 0, block)
+    } else if x >= 14 && x <= 19 && z <= 5 {
+        glasshouse(mut blocks, at, x, z)
+    } else if x >= 10 && x <= 13 {
+        arbor(mut blocks, at, x, z)
+    } else if x == 9 && (z == 5 || z == 7) {
+        fixture(mut blocks, at, 0, "techarium:trellis")
+        fixture(mut blocks, at, 1, "techarium:trellis")
+        fixture(mut blocks, at, 2, "techarium:trellis_beam")
+    } else if x == 9 && z == 6 {
+        fixture(mut blocks, at, 2, "techarium:trellis_beam")
+    } else if z == 15 && x <= 6 {
+        let bench = [
+            "techarium:dock", "techarium:crate", "techarium:counter",
+            "techarium:mill", "techarium:oven", "techarium:press"
+        ]
+        fixture(mut blocks, at, 0, bench[(x - 1).to_u64()])
+    } else if (x == 7 || x == 9) && (z == 1 || z == 15) {
+        fixture(mut blocks, at, 0, "minecraft:mossy_stone_bricks")
+        fixture(mut blocks, at, 1, "minecraft:lantern")
+    } else if (x == 7 && z >= 3 && z <= 13 && z != 6) || (x == 1 && z >= 6 && z <= 10 && z != 8) {
+        let head = if x == 7 { z % 4 == 0 } else { z == 6 || z == 10 }
+        fixture(mut blocks, at, 0, if head { "techarium:sprinkler" } else { "techarium:channel" })
+    } else if market && x == 9 && z == 13 {
+        fixture(mut blocks, at, 0, "techarium:seed_market")
+    } else if x == 9 && z == 8 {
+        fixture(mut blocks, at, 0, "techarium:apiary")
+    } else if (x == 1 && (z == 1 || (z >= 3 && z <= 5) || (z >= 11 && z <= 13)))
+        || (x == 9 && (z == 3 || z == 4 || z == 10 || z == 11 || z == 13))
+        || (x == 14 && (z == 7 || z == 9 || z == 12 || z == 15))
+        || (x == 18 && z == 15) {
+        // Leave x = 18 beside the wheat row clear through the south turn.
+        fixture(mut blocks, at, 0, border_flower(x, z))
+    }
+}
+
+/// Creative construction pass. Place in an authorized empty volume, then
+/// survey the result before claiming the gate and calling populate.
+pub fn showcase(origin: Tile, market: bool = true) -> Vec<Piece> {
+    if origin.x > std.i32.MAX - 20 || origin.z > std.i32.MAX - 16 { return [] }
+    let beds = Set.new<Tile>()
+    for row in example_rows() {
+        for z in row.first.z..=row.last.z {
+            for x in row.first.x..=row.last.x { beds.insert(Tile { x, z }) }
+        }
+    }
+    let blocks = Vec.with_capacity<Piece>(700)
+    for z in 0i32..=16 {
+        for x in 0i32..=20 {
+            let at = origin.offset(x, z)
+            let floor = foundation(x, z, beds.contains(Tile { x, z }))
+            fixture(mut blocks, at, -1, floor)
+            furnishings(mut blocks, at, x, z, market)
+        }
+    }
+    move blocks
+}

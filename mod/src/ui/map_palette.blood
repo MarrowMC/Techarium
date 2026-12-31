@@ -1,0 +1,56 @@
+namespace techarium
+
+// Top-down cartography inks: a 1:1 mirror of the MAP_INK tokens in
+// design/base/ui.py for the surveyed field. MAP_* names the ground truth on
+// the map; chrome COL tokens (oak, cloth, paper, buttons) live in ui/kit.blood.
+
+priv const MAP_HEDGE: u32 = 0x355D34FF
+priv const MAP_HEDGE_HI: u32 = 0x4E7C44FF
+priv const MAP_HEDGE_SH: u32 = 0x234124FF
+priv const MAP_LANE: u32 = 0xE3DAC6FF
+priv const MAP_LANE_STEP: u32 = 0xC4B699FF
+priv const MAP_CANOPY_AISLE: u32 = 0xC0CF9EFF
+priv const MAP_GRASS: u32 = 0x98AE70FF
+priv const MAP_FLOWER: u32 = 0xE8D468FF
+priv const MAP_SOIL: u32 = 0x825A3CFF
+priv const MAP_SOIL_DARK: u32 = 0x66452CFF
+priv const MAP_PLANTED: u32 = 0x4D883FFF
+priv const MAP_PLANT_HI: u32 = 0x6FA94EFF
+priv const MAP_RIPE_FILL: u32 = 0xF4C23AFF
+priv const MAP_RIPE_RIM: u32 = 0x8C5616FF
+priv const MAP_RIPE_HI: u32 = 0xFFF1B8FF
+priv const MAP_NORTH_RED: u32 = 0x9A2C31FF
+priv const MAP_WATER: u32 = 0x5B94B8FF
+priv const MAP_WATER_HI: u32 = 0x93C5DEFF
+priv const MAP_WATER_DEEP: u32 = 0x346F99FF
+priv const MAP_STONE_CH: u32 = 0x63666BFF
+priv const MAP_GLASS_RIM: u32 = 0x3D7569FF
+priv const MAP_GLASS_PANE: u32 = 0xC8E0DEFF
+priv const MAP_OAK: u32 = 0x9B6E3BFF
+priv const MAP_OAK_DARK: u32 = 0x4A2E18FF
+priv const MAP_GATE: u32 = 0xA67B43FF
+priv const MAP_COPPER: u32 = 0xD17746FF
+priv const MAP_MARKET_EM: u32 = 0x326846FF
+priv const MAP_MARKET_LN: u32 = 0xEBE1C4FF
+priv const MAP_HIVE: u32 = 0xCFA044FF
+priv const MAP_STATION: u32 = 0xA65541FF
+priv const MAP_SLATE: u32 = 0x4B4D52FF
+priv const MAP_DOCK_LED: u32 = 0x59C28AFF
+priv const MAP_HAT: u32 = 0xE3B856FF
+priv const MAP_VISOR: u32 = 0x78E8BEFF
+priv const MAP_PLAYER_DOT: u32 = 0xC23232FF
+
+priv const MAP_QUIET_LANE: u32 = 0xDAD2C0FF
+priv const MAP_QUIET_BED: u32 = 0x9E8E7AFF
+priv const MAP_QUIET_HDG: u32 = 0x687862FF
+priv const MAP_WET_LANE: u32 = 0x78B8DBFF
+priv const MAP_WET_BED: u32 = 0x4D8FB5FF
+priv const MAP_DRY_BED: u32 = 0xB57B52FF
+priv const MAP_SEAL_LANE: u32 = 0x82C4A8FF
+priv const MAP_SEAL_BED: u32 = 0x549E80FF
+priv const MAP_LEAK_FILL: u32 = 0xD95A48FF
+priv const MAP_BEE_LANE: u32 = 0xEBD178FF
+priv const MAP_BEE_BED: u32 = 0xCCA442FF
+priv const MAP_BEE_FLW: u32 = 0xD9624AFF
+priv const MAP_SEALED_LANE: u32 = 0xD6DFD8FF
+priv const MAP_PARCHMENT_RIM: u32 = 0x8F754FFF

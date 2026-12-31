@@ -1,0 +1,158 @@
+namespace release
+
+// Exercises bundle() on a small synthetic fixture: the zip must open with
+// kit.open_zip, every entry must read back, excluded files must stay out,
+// and the embedded SHA256SUMS.txt manifest must match entry contents.
+
+test "bundle packs a fixture into a readable zip with SHA256SUMS" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        kit.write_text_file("/fixture/README.md", "# Techarium\n")?
+        kit.write_text_file("/fixture/AGENTS.md", "# Agents\n")?
+        kit.write_text_file("/fixture/ARCHITECTURE.md", "# Map\n")?
+        kit.write_text_file("/fixture/workspace.blood", "Workspace {}\n")?
+        kit.write_text_file("/fixture/docs/guide.md", "# Guide\n")?
+        kit.write_text_file("/fixture/mod/demo/package.blood", "Package {}\n")?
+        kit.write_text_file("/fixture/tools/demo/run.blood", "Package {}\n")?
+        kit.write_text_file("/fixture/tools/skip.pyc", "junk")?
+        kit.write_text_file("/fixture/tools/__pycache__/skip.pyc", "junk")?
+        kit.write_text_file("/fixture/docs/.secret/hide.md", "hidden\n")?
+        kit.write_text_file("/fixture/design/notes.md", "notes\n")?
+        kit.write_text_file("/fixture/examples/mini/x.md", "x\n")?
+        kit.write_text_file("/fixture/dist/techarium-source.zip", "fake-zip-bytes")?
+        kit.write_text_file("/fixture/work/log.md", "log\n")?
+        bundle("/fixture", "/fixture/out/test_bundle.zip", false)?
+        let raw: Vec<u8> = kit.read_bytes("/fixture/out/test_bundle.zip")?
+        let arch: kit.ZipArchive = kit.open_zip(raw.view_of())?
+        assert arch.entries.len() == 12u64
+        let names: Vec<str> = kit.list_zip_names(raw.view_of(), arch)
+        assert names.len() == 12u64
+        let k: u64 = 0u64
+        while k + 1u64 < names.len() {
+            assert std.text.cmp(names[k].clone(), names[k + 1u64].clone()) != .Greater
+            k += 1u64
+        }
+        let .Some(readme_idx) = kit.find_zip_entry(raw.view_of(), arch, "Techarium/README.md") else {
+            assert false
+            return
+        }
+        let got: Vec<u8> = kit.read_zip_entry(raw.view_of(), arch.entries[readme_idx])?
+        assert std.text.from_utf8_lossy(got.view_of()) == "# Techarium\n"
+        assert kit.find_zip_entry(raw.view_of(), arch, "Techarium/tools/skip.pyc") is .None
+        assert kit.find_zip_entry(raw.view_of(), arch, "Techarium/tools/__pycache__/skip.pyc") is .None
+        assert kit.find_zip_entry(raw.view_of(), arch, "Techarium/docs/.secret/hide.md") is .None
+        let .Some(sums_idx) = kit.find_zip_entry(raw.view_of(), arch, "SHA256SUMS.txt") else {
+            assert false
+            return
+        }
+        let sums_raw: Vec<u8> = kit.read_zip_entry(raw.view_of(), arch.entries[sums_idx])?
+        let sums_text: str = std.text.from_utf8_lossy(sums_raw.view_of())
+        let lines: Vec<str> = kit.str_lines(sums_text)
+        assert lines.len() == 11u64
+        for line in lines {
+            assert line.len() > 67u64
+            let hex: str = kit.slice_str(line, 0u64, 64u64)
+            assert kit.slice_str(line, 64u64, 66u64) == "  "
+            let entry: str = kit.slice_str(line, 66u64, line.len())
+            assert entry != "SHA256SUMS.txt"
+            let ok: bool = match kit.find_zip_entry(raw.view_of(), arch, entry) {
+                .Some(ei) => {
+                    let bytes: Vec<u8> = kit.read_zip_entry(raw.view_of(), arch.entries[ei])?
+                    kit.sha256_hex(bytes.view_of()) == hex
+                },
+                .None => false
+            }
+            assert ok
+        }
+    }
+}
+
+test "bundle walk rejects symlinks" {
+    provide { std.sys.Host } {
+        let root: str = kit.make_temp_dir("/tmp", "test-bun-")?
+        kit.write_text_file(kit.path_join(root, "README.md"), "# T\n")?
+        match try std.sys.Fs.symlink(kit.path_join(root, "README.md"), kit.path_join(root, "link.md")) {
+            .Ok { .. } => {},
+            .Err { .. } => assert false,
+        }
+        assert !bun_is_plain_file(kit.path_join(root, "link.md"))
+        assert (try bun_walk(root, root)).is_err()
+        kit.remove_tree_if_exists(root)?
+    }
+}
+
+test "bundle archive rejects duplicate entries" {
+    provide { std.sys.Host } {
+        let root: str = kit.make_temp_dir("/tmp", "test-bun-dup-")?
+        kit.write_text_file(kit.path_join(root, "a.md"), "a\n")?
+        let items: Vec<BunItem> = Vec.new<BunItem>()
+        items.push(BunItem { arc: "Techarium/a.md", src: kit.path_join(root, "a.md") })
+        items.push(BunItem { arc: "Techarium/a.md", src: kit.path_join(root, "a.md") })
+        assert (try bun_write_archive(items, kit.path_join(root, "out.zip"))).is_err()
+        kit.remove_tree_if_exists(root)?
+        let w: kit.ZipWriter = kit.ZipWriter.new()
+        let data: [u8] = std.bytes.of_str("x")
+        let first = try w.add_file("dup.txt", data, false)
+        assert match first { .Ok { .. } => true, .Err { .. } => false }
+        assert (try w.add_file("dup.txt", data, false)).is_err()
+    }
+}
+
+test "bundle rejects escaping SHA256SUMS entries" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        kit.write_text_file("/esc/README.md", "# Techarium\n")?
+        kit.write_text_file("/esc/AGENTS.md", "# Agents\n")?
+        kit.write_text_file("/esc/workspace.blood", "Workspace {}\n")?
+        kit.write_text_file("/esc/docs/guide.md", "# Guide\n")?
+        kit.write_text_file("/esc/mod/demo/package.blood", "Package {}\n")?
+        kit.write_text_file("/esc/tools/demo/run.blood", "Package {}\n")?
+        kit.write_text_file("/esc/design/notes.md", "notes\n")?
+        kit.write_text_file("/esc/examples/mini/x.md", "x\n")?
+        kit.write_text_file("/esc/work/log.md", "log\n")?
+        kit.write_text_file("/tmp/planted.txt", "secret\n")?
+        kit.write_text_file("/esc/dist/techarium-layers/SHA256SUMS", "0000000000000000000000000000000000000000000000000000000000000000  /tmp/planted.txt\n")?
+        assert (try bundle("/esc", "/esc/out/a.zip", false)).is_err()
+        kit.write_text_file("/esc/dist/techarium-layers/SHA256SUMS", "0000000000000000000000000000000000000000000000000000000000000000  ../escape.txt\n")?
+        assert (try bundle("/esc", "/esc/out/b.zip", false)).is_err()
+    }
+}
+
+test "stage mod id reads manifest id when folder name differs" {
+    provide { std.sys.MemFs } {
+        kit.write_text_file("/stage/perf_terrain/marrow.blood", "Mod {\n    id: \"perf-terrain\"\n    name: \"Perf Terrain\"\n}\n")?
+        assert dist_stage_mod_id("/stage/perf_terrain", "perf_terrain") == "perf-terrain"
+        assert dist_stage_mod_id("/stage/fallback_mod", "fallback_mod") == "fallback_mod"
+    }
+}
+
+// A half-written proof receipt set must stay out of the bundle: only a full
+// visit receipt pair travels, never a lone results file.
+test "bundle skips proof when captures receipt is absent" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        kit.write_text_file("/part/README.md", "# Techarium\n")?
+        kit.write_text_file("/part/AGENTS.md", "# Agents\n")?
+        kit.write_text_file("/part/ARCHITECTURE.md", "# Map\n")?
+        kit.write_text_file("/part/workspace.blood", "Workspace {}\n")?
+        kit.write_text_file("/part/proof/results.json", "{\"pack_sha256\": \"aa\"}")?
+        kit.write_text_file("/part/dist/techarium-linux-aarch64.zip", "x")?
+        bundle("/part", "/part/out.zip", true)?
+        let raw: Vec<u8> = kit.read_bytes("/part/out.zip")?
+        let arch: kit.ZipArchive = kit.open_zip(raw.view_of())?
+        assert kit.find_zip_entry(raw.view_of(), arch, "Techarium/proof/results.json") is .None
+        assert kit.find_zip_entry(raw.view_of(), arch, "Techarium/proof/captures.json") is .None
+    }
+}
+
+// Every name the layer gate requires must be inside the archive.
+test "layer check rejects a missing required entry" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        kit.ensure_dir("/layers")?
+        let w: kit.ZipWriter = kit.ZipWriter.new()
+        let data: [u8] = std.bytes.of_str("x")
+        w.add_file("present.txt", data, true)?
+        let raw: Vec<u8> = w.finish()
+        kit.write_bytes("/layers/test-assets-1.zip", raw.view_of())?
+        let req: Vec<str> = ["present.txt", "absent.txt"]
+        assert (try dist_check_layer("/layers", "test-", ".zip", req, false)).is_err()
+        assert (try dist_check_layer("/layers", "test-", ".zip", ["present.txt"], false)).is_ok()
+    }
+}

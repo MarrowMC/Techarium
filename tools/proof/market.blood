@@ -1,0 +1,460 @@
+namespace proof
+
+// Follow the first potato with a stall, a mixed planting and a second crop.
+// Fixture commands supply materials and build the bed extensions. All selection,
+// payment, planting, harvesting and screen input use the public player paths.
+
+priv fn mkt_stall() -> Pos3 {
+    pos_of(-10i64, -60i64, 5i64)
+}
+
+priv fn mkt_market() -> str {
+    "techarium:seed_market"
+}
+
+priv fn mkt_wheat() -> str {
+    "minecraft:wheat"
+}
+
+priv fn mkt_emerald() -> str {
+    "minecraft:emerald"
+}
+
+priv fn mkt_beets() -> str {
+    "minecraft:beetroot_seeds"
+}
+
+priv fn mkt_rice() -> str {
+    "techarium:rice_seeds"
+}
+
+priv fn mkt_berry() -> str {
+    "techarium:blueberry_cutting"
+}
+
+priv fn mkt_potato() -> str {
+    "minecraft:potato"
+}
+
+priv fn mkt_root() -> Pos3 {
+    pos_of(-10i64, -61i64, 3i64)
+}
+
+priv fn mkt_beet() -> Pos3 {
+    pos_of(-10i64, -61i64, 2i64)
+}
+
+priv fn mkt_second() -> Pos3 {
+    pos_of(-10i64, -61i64, 4i64)
+}
+
+priv fn mkt_paddy() -> (Pos3, Pos3) {
+    (pos_of(-8i64, -61i64, 3i64), pos_of(-8i64, -61i64, 4i64))
+}
+
+priv fn mkt_bushes() -> (Pos3, Pos3) {
+    (pos_of(-8i64, -61i64, 1i64), pos_of(-7i64, -61i64, 1i64))
+}
+
+priv fn mkt_hive() -> Pos3 {
+    pos_of(-11i64, -60i64, 2i64)
+}
+
+priv fn mkt_flower() -> Pos3 {
+    pos_of(-11i64, -60i64, 3i64)
+}
+
+priv fn mkt_above(bed: Pos3) -> Pos3 {
+    pos_of(bed.x, bed.y + 1i64, bed.z)
+}
+
+priv fn mkt_probes() -> Vec<Pos3> {
+    let out: Vec<Pos3> = Vec.new<Pos3>()
+    out.push(mkt_stall())
+    let paddy: (Pos3, Pos3) = mkt_paddy()
+    out.push(paddy.0)
+    out.push(paddy.1)
+    let bushes: (Pos3, Pos3) = mkt_bushes()
+    out.push(bushes.0)
+    out.push(bushes.1)
+    out.push(mkt_hive())
+    out.push(mkt_flower())
+    out.push(mkt_above(mkt_beet()))
+    out.push(mkt_above(mkt_second()))
+    out.push(mkt_above(paddy.0))
+    out.push(mkt_above(bushes.0))
+    out
+}
+
+priv fn mkt_select(mut live: Live, item: Option<str>) needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { kit.ToolError } {
+    let want: str = match item {
+        .Some(name) => name.clone(),
+        .None => "",
+    }
+    let deadline: u64 = poll_deadline(8u64)
+    let slots: Map<str, i64> = loop {
+        let player: std.json.Value = jfield(jfield(live_state(mut live)?, "server")?, "player")?
+        let stacks: std.json.Value = jfield(player, "inventory")?
+        let found: Map<str, i64> = Map.new<str, i64>()
+        let n: u64 = jlist_len(stacks)
+        let i: u64 = 0u64
+        while i < n {
+            let s: std.json.Value = jlist_at(stacks, i)?
+            if ji64_field(s, "slot")? < 7i64 {
+                found.insert(jstr_field(s, "id")?, ji64_field(s, "slot")?)
+            }
+            i += 1u64
+        }
+        if want.len() == 0u64 || found.contains(want) {
+            break found
+        }
+        if poll_expired(deadline) {
+            fail kit.tool_err("Hotbar contains $want: timed out")
+        }
+        poll_tick()
+    }
+    stl_hold(mut live, slots, item)?
+}
+
+priv fn mkt_close(mut live: Live) needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { kit.ToolError } {
+    if live_screen_open(mut live)? {
+        live_key(mut live, "escape")?
+    }
+    wait_screen(mut live, false, 6u64, "Desk closed after trade or inspection")?
+}
+
+priv fn mkt_find_row(tree: Map<str, str>, prefix: str) -> Option<(u64, str)> {
+    let i: u64 = 0u64
+    while i < 5u64 {
+        let key: str = "desk.line."
+        key.push_u64(i)
+        match tree.lookup(key) {
+            .Some(line) => {
+                if std.text.starts_with(line, prefix) {
+                    return .Some((i, line.clone()))
+                }
+            },
+            .None => {},
+        }
+        i += 1u64
+    }
+    .None
+}
+
+priv fn mkt_at_stall(mut live: Live) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { kit.ToolError } {
+    live_interact(mut live, mkt_stall().x, mkt_stall().y, mkt_stall().z, "north")?
+    wait_screen(mut live, true, 8u64, "Stall opened the Seed Market")?
+    let o: std.json.ObjectBuilder = obj_new()
+    let first_line: str = run_tree_line(mut live, "desk.line.0", 8u64, "First Seed Market page populated")?
+    let page_tree: Map<str, str> = live_tree(mut live)?
+    match mkt_find_row(page_tree, "Apple") {
+        .Some(_) => {},
+        .None => fail kit.tool_err("Apple listed on the first page: timed out"),
+    }
+    let beet_row: u64 = 0u64
+    let beet: str = ""
+    let found_beet: bool = false
+    let page_step: u64 = 0u64
+    let prev_first: str = first_line
+    while page_step < 4u64 {
+        match mkt_find_row(page_tree, "Beetroot") {
+            .Some(hit) => {
+                beet_row = hit.0
+                beet = hit.1
+                found_beet = true
+                break
+            },
+            .None => {},
+        }
+        live_key(mut live, "page_down")?
+        let page_deadline: u64 = poll_deadline(8u64)
+        loop {
+            let next_tree: Map<str, str> = live_tree(mut live)?
+            match next_tree.lookup("desk.line.0") {
+                .Some(line) => {
+                    if line.len() > 0u64 && line != prev_first {
+                        prev_first = line.clone()
+                        page_tree = next_tree
+                        break
+                    }
+                },
+                .None => {},
+            }
+            if poll_expired(page_deadline) {
+                fail kit.tool_err("Seed Market paged forward: timed out")
+            }
+            poll_tick()
+        }
+        page_step += 1u64
+    }
+    if !found_beet {
+        fail kit.tool_err("Beetroot listed in Seed Market: timed out")
+    }
+    let cmd_key: str = "desk.cmd."
+    cmd_key.push_u64(beet_row)
+    cmd_key.push(".0")
+    match page_tree.lookup(cmd_key) {
+        .Some(offer) => {
+            if offer != "Buy 2" {
+                fail kit.tool_err("No two-start offer for held wheat")
+            }
+        },
+        .None => fail kit.tool_err("No two-start offer for held wheat"),
+    }
+    let step: u64 = 0u64
+    while step < beet_row {
+        live_key(mut live, "down")?
+        step += 1u64
+    }
+    live_shot(mut live, "market")?
+    let before: Map<str, i64> = live_obs_inventory(mut live)?
+    live_key(mut live, "enter")?
+    let deadline: u64 = poll_deadline(10u64)
+    let after: Map<str, i64> = loop {
+        let current: Map<str, i64> = live_obs_inventory(mut live)?
+        if mkt_inv_matches(current, before, mkt_wheat(), 4i64, .Some(mkt_beets())) {
+            break current
+        }
+        if poll_expired(deadline) {
+            fail kit.tool_err("Exactly four wheat for two beetroot seeds: timed out")
+        }
+        poll_tick()
+    }
+    live_wait_frames(mut live, 10i64)?
+    live_shot(mut live, "market-receipt")?
+    o.push("item", kit.json_str(beet))
+    o.push("before", kit.json_str(mkt_inv_text(before)))
+    o.push("after", kit.json_str(mkt_inv_text(after)))
+    let done: str = obj_finish(move o)
+    mkt_close(mut live)?
+    done
+}
+
+priv fn trade(mut live: Live) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { kit.ToolError } {
+    live_teleport(mut live, -8.5, -60.0, 3.5, 32.0, 31.0)?
+    if live_obs_count(mut live, "minecraft:baked_potato")? > 0i64 {
+        live_cmd(mut live, "clear @p minecraft:baked_potato")?
+    }
+    if live_obs_count(mut live, mkt_surveyor_name())? > 0i64 {
+        live_cmd(mut live, "clear @p ${mkt_surveyor_name()}")?
+    }
+    live_cmd(mut live, "give @p ${mkt_market()} 1")?
+    mkt_select(mut live, .Some(mkt_market()))?
+    let missing: str = visit_command(mut live, "buy rice", .Some("Place a Seed Market"))?
+    stl_place(mut live, mkt_stall(), mkt_market())?
+    let stall_deadline: u64 = poll_deadline(6u64)
+    loop {
+        if live_obs_count(mut live, mkt_market())? == 0i64 {
+            break
+        }
+        if poll_expired(stall_deadline) {
+            fail kit.tool_err("Survival placement consumed the stall: timed out")
+        }
+        poll_tick()
+    }
+    live_cmd(mut live, "give @p ${mkt_wheat()} 8")?
+    live_cmd(mut live, "give @p ${mkt_emerald()} 1")?
+    mkt_select(mut live, .Some(mkt_wheat()))?
+    let before: Map<str, i64> = live_obs_inventory(mut live)?
+    let unavailable: str = visit_command(mut live, "buy cocoa", .Some("No enabled crop"))?
+    let same: Map<str, i64> = live_obs_inventory(mut live)?
+    if !mkt_inv_matches(same, before, "", 0i64, .None) {
+        fail kit.tool_err("A refused purchase changed the inventory")
+    }
+    let receipt: str = mkt_at_stall(mut live)?
+    let orders: Vec<std.json.Value> = Vec.new<std.json.Value>()
+    mkt_buy(mut live, "rice", mkt_rice(), mkt_wheat(), 4i64, mut orders)?
+    mkt_buy(mut live, "blueberry", mkt_berry(), mkt_emerald(), 1i64, mut orders)?
+    mkt_select(mut live, .None)?
+    let o: std.json.ObjectBuilder = obj_new()
+    o.push("without_stall", kit.json_str(missing))
+    o.push("restricted", kit.json_str(unavailable))
+    o.push("right_click", kit.parse_json_str(receipt)?)
+    o.push("orders", kit.json_list(move orders))
+    o.push("placement", kit.json_str("[-10,-60,5]"))
+    obj_finish(move o)
+}
+
+priv fn mkt_surveyor_name() -> str {
+    "techarium:surveyor"
+}
+
+priv fn mkt_buy(mut live: Live, crop: str, item: str, currency: str, cost: i64, mut orders: Vec<std.json.Value>) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { kit.ToolError } {
+    mkt_select(mut live, .Some(currency.clone()))?
+    let before: Map<str, i64> = live_obs_inventory(mut live)?
+    let message: str = visit_command(mut live, "buy $crop", .Some("Bought 2"))?
+    let deadline: u64 = poll_deadline(8u64)
+    let after: Map<str, i64> = loop {
+        let current: Map<str, i64> = live_obs_inventory(mut live)?
+        if mkt_inv_matches(current, before, currency, cost, .Some(item.clone())) {
+            break current
+        }
+        if poll_expired(deadline) {
+            fail kit.tool_err("Exact payment and delivery for $crop: timed out")
+        }
+        poll_tick()
+    }
+    live_wait_ticks(mut live, 5i64)?
+    let o: std.json.ObjectBuilder = obj_new()
+    o.push("receipt", kit.json_str(message))
+    o.push("before", kit.json_str(mkt_inv_text(before)))
+    o.push("after", kit.json_str(mkt_inv_text(after)))
+    orders.push(o.finish())
+}
+
+priv fn mkt_plant(mut live: Live, at: Pos3, seed: str, crop: str) -> i64 needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { kit.ToolError } {
+    mkt_select(mut live, .Some(seed.clone()))?
+    let before: Map<str, i64> = live_obs_inventory(mut live)?
+    let tick: i64 = ji64_field(jfield(live_state(mut live)?, "server")?, "tick")?
+    stl_use(mut live, at, "Planted $crop")?
+    let deadline: u64 = poll_deadline(8u64)
+    loop {
+        let current: Map<str, i64> = live_obs_inventory(mut live)?
+        if mkt_inv_matches(current, before, seed, 1i64, .None) {
+            break
+        }
+        if poll_expired(deadline) {
+            fail kit.tool_err("Paid for one $crop planting: timed out")
+        }
+        poll_tick()
+    }
+    let sprout: Pos3 = mkt_above(at)
+    let low: str = crop.lower()
+    let want: str = "techarium:crop_${low}_0"
+    wait_block_eq(mut live, sprout.x, sprout.y, sprout.z, want, 8u64, "Real $crop sprout at ${pos_key(at)}")?
+    live_wait_ticks(mut live, 4i64)?
+    tick
+}
+
+priv fn mkt_field_sheet(mut live: Live, name: str) needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { kit.ToolError } {
+    live_cmd(mut live, "execute as @p at @s run techarium desk")?
+    let map_deadline: u64 = poll_deadline(8u64)
+    loop {
+        if live_screen_open(mut live)? {
+            let tree: Map<str, str> = live_tree(mut live)?
+            if tree.contains("desk.layer.3") {
+                break
+            }
+        }
+        if poll_expired(map_deadline) {
+            fail kit.tool_err("Small farm map: timed out")
+        }
+        poll_tick()
+    }
+    live_wait_frames(mut live, 6i64)?
+    live_shot(mut live, "$name-map")?
+    live_key(mut live, "2")?
+    run_tree_line(mut live, "desk.line.2", 8u64, "All three row records")?
+    live_shot(mut live, "$name-rows")?
+    mkt_close(mut live)?
+}
+
+priv fn cultivate(mut live: Live, open_ticks: i64, open_potatoes: i64) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { kit.ToolError } {
+    let paddy: (Pos3, Pos3) = mkt_paddy()
+    let bushes: (Pos3, Pos3) = mkt_bushes()
+    mkt_fill_bed(mut live, paddy.0, paddy.1, "water_bed")?
+    mkt_fill_bed(mut live, bushes.0, bushes.1, "soil_bed")?
+    mkt_select(mut live, .Some("techarium:row_marker"))?
+    live_teleport(mut live, -8.5, -60.0, paddy.0.z.to_f64() + 0.5, -90.0, 45.0)?
+    stl_use(mut live, paddy.0, "First bed marked")?
+    stl_use(mut live, paddy.1, "Row 2 marked")?
+    live_teleport(mut live, -8.5, -60.0, bushes.0.z.to_f64() + 0.5, -90.0, 45.0)?
+    stl_use(mut live, bushes.0, "First bed marked")?
+    stl_use(mut live, bushes.1, "Row 3 marked")?
+    live_teleport(mut live, -8.5, -60.0, 3.5, 90.0, 45.0)?
+    mkt_plant(mut live, mkt_beet(), mkt_beets(), "Beetroot")?
+    mkt_plant(mut live, mkt_second(), mkt_potato(), "Potato")?
+    let first: str = visit_command(mut live, "progress", .Some("Open field"))?
+    if !std.text.contains(first, "2 varieties") || !std.text.contains(first, "1 planted row") {
+        fail kit.tool_err("A mixed row should count two crops but only one row")
+    }
+    mkt_plant(mut live, paddy.0, mkt_rice(), "Rice")?
+    let second: str = visit_command(mut live, "progress", .Some("Mixed garden"))?
+    mkt_field_sheet(mut live, "mixed")?
+    live_teleport(mut live, -8.5, -60.0, 1.5, -90.0, 50.0)?
+    mkt_plant(mut live, bushes.0, mkt_berry(), "Blueberry")?
+    let before_hive: str = visit_command(mut live, "progress", .Some("Mixed garden"))?
+    live_cmd(mut live, "setblock -11 -60 2 techarium:apiary")?
+    live_cmd(mut live, "setblock -11 -60 3 minecraft:dandelion")?
+    let hive_deadline: u64 = poll_deadline(6u64)
+    loop {
+        if live_obs_block(mut live, mkt_hive().x, mkt_hive().y, mkt_hive().z)? == "techarium:apiary" && live_obs_block(mut live, mkt_flower().x, mkt_flower().y, mkt_flower().z)? == "minecraft:dandelion" {
+            break
+        }
+        if poll_expired(hive_deadline) {
+            fail kit.tool_err("Working apiary and flower: timed out")
+        }
+        poll_tick()
+    }
+    let third: str = visit_command(mut live, "progress", .Some("Thriving farm"))?
+    if !std.text.contains(third, "4 varieties") || !std.text.contains(third, "3 planted rows") {
+        fail kit.tool_err("Healthy crop and row counts do not match the field")
+    }
+    mkt_field_sheet(mut live, "thriving")?
+    live_teleport(mut live, -8.5, -60.0, 3.5, 90.0, 46.0)?
+    let start: i64 = mkt_plant(mut live, mkt_root(), mkt_potato(), "Potato")?
+    mkt_select(mut live, .None)?
+    live_teleport(mut live, -6.65, -60.0, 5.45, 133.0, 25.0)?
+    live_wait_ticks(mut live, 10i64)?
+    live_shot(mut live, "market-garden")?
+    live_teleport(mut live, -8.5, -60.0, 3.5, 90.0, 46.0)?
+    live_wait_ticks(mut live, 525i64)?
+    let above: Pos3 = mkt_above(mkt_root())
+    wait_block_eq(mut live, above.x, above.y, above.z, "techarium:crop_potato_3", 65u64, "Second ripe potato")?
+    let end: i64 = ji64_field(jfield(live_state(mut live)?, "server")?, "tick")?
+    live_shot(mut live, "fuller-harvest")?
+    let harvest: HarvestInfo = harvest_ripe(mut live, mkt_above(mkt_root()), mkt_potato(), -8.5, -60.0, 3.5, 90.0, 46.0, "minecraft:air", 2i64, 5i64)?
+    if end - start >= open_ticks || harvest.picked <= open_potatoes {
+        fail kit.tool_err("Expected a faster and larger harvest at the same bed")
+    }
+    let o: std.json.ObjectBuilder = obj_new()
+    let progress: Vec<std.json.Value> = Vec.new<std.json.Value>()
+    progress.push(kit.json_str(first))
+    progress.push(kit.json_str(second))
+    progress.push(kit.json_str(before_hive))
+    progress.push(kit.json_str(third))
+    o.push("progress", kit.json_list(move progress))
+    o.push("open_ticks", kit.json_i64(open_ticks))
+    o.push("open_potatoes", kit.json_i64(open_potatoes))
+    o.push("thriving_ticks", kit.json_i64(end - start))
+    o.push("thriving_potatoes", kit.json_i64(harvest.picked))
+    o.push("bed", kit.json_str(pos_key(mkt_root())))
+    o.push("planting_tick", kit.json_i64(start))
+    o.push("ripe_tick", kit.json_i64(end))
+    o.push("harvest", kit.parse_json_str(harvest.evidence)?)
+    obj_finish(move o)
+}
+
+priv fn mkt_fill_bed(mut live: Live, first: Pos3, last: Pos3, bed: str) needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { kit.ToolError } {
+    live_cmd(mut live, "fill ${first.x} ${first.y} ${first.z} ${last.x} ${last.y} ${last.z} techarium:$bed")?
+    let deadline: u64 = poll_deadline(6u64)
+    let want: str = "techarium:$bed"
+    let pair: Vec<Pos3> = Vec.new<Pos3>()
+    pair.push(first)
+    pair.push(last)
+    loop {
+        let blocks: Map<str, str> = live_obs_blocks(mut live, pair)?
+        let ok: bool = true
+        let i: u64 = 0u64
+        while i < pair.len() {
+            match blocks.lookup(pos_key(pair[i])) {
+                .Some(b) => {
+                    if b != want {
+                        ok = false
+                    }
+                },
+                .None => {
+                    ok = false
+                },
+            }
+            i += 1u64
+        }
+        if ok {
+            break
+        }
+        if poll_expired(deadline) {
+            fail kit.tool_err("Two extra beds in place: timed out")
+        }
+        poll_tick()
+    }
+}

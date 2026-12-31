@@ -1,0 +1,77 @@
+namespace techarium
+
+const DESK_CHANNEL: str = "techarium:desk_1"
+priv const DESK_LIMIT: u64 = 16384
+
+// A viewer gets a single numbered page on request. Keep commands and item
+// binding keys on the server. A client needs only captions and button order.
+fn send_desk(mut desk: DeskOffer, pid: u32) needs { marrow.Core, marrow.Net } {
+    // Only an active page can remain pending; an empty slot has nothing to retry.
+    let .Some(page) = desk.shown else { desk.pending = false; return }
+    let view_page = page.clone()
+    for i in 0..view_page.entries.len() {
+        view_page.entries[i].key = ""
+        for j in 0..view_page.entries[i].choices.len() { view_page.entries[i].choices[j].command = "" }
+    }
+    let body = std.json.encode(view_page)
+    let bytes: [u8] = body
+    if bytes.len() > DESK_LIMIT {
+        marrow.Core.log(.Warn, "Techarium desk page ${bytes.len()} bytes exceeds the $DESK_LIMIT byte limit.")
+        let map_ok = page.tab == DESK_MAP && valid_desk_map(page.map)
+        let clean = DeskPage {
+            dim: page.dim, serial: page.serial, title: page.title.clone(), tick: page.tick,
+            tab: if page.tab == DESK_MAP && !map_ok { DESK_ROWS } else { page.tab },
+            page: 0, pages: 1,
+            map: if map_ok { page.map.clone() } else { DeskMap {} },
+            message: "This page is too large to display. Reopen the desk."
+        }
+        let fallback_json = std.json.encode(clean)
+        let fallback_bytes: [u8] = fallback_json
+        let sent = if fallback_bytes.len() > DESK_LIMIT {
+            let minimal = DeskPage {
+                dim: page.dim, serial: page.serial, title: page.title.clone(), tick: page.tick,
+                tab: DESK_ROWS, page: 0, pages: 1,
+                message: "This page is too large to display. Reopen the desk."
+            }
+            let minimal_json = std.json.encode(minimal)
+            let minimal_bytes: [u8] = minimal_json
+            marrow.Net.send_player(pid, marrow.channel_hash(DESK_CHANNEL), minimal_bytes)
+        } else {
+            marrow.Net.send_player(pid, marrow.channel_hash(DESK_CHANNEL), fallback_bytes)
+        }
+        // Leave pending set on send failure so feedback retries next tick instead of silently dropping.
+        if sent { desk.pending = false }
+        return
+    }
+    if marrow.Net.send_player(pid, marrow.channel_hash(DESK_CHANNEL), bytes) { desk.pending = false }
+}
+
+priv fn desk_decode(bytes: [u8], dim: i32) -> Option<DeskPage> {
+    let .Ok(text) = try std.text.from_utf8_slice(bytes) else { return .None }
+    let .Ok(page) = try std.json.decode<DeskPage>(text) else { return .None }
+    if page.dim != dim || page.tab >= DESK_TABS || page.entries.len() > DESK_LINES
+        || page.serial == 0 || page.page >= page.pages || page.pages > 1_000_000 { return .None }
+    for entry in page.entries {
+        if entry.choices.len() > 3 || (!entry.icon.is_empty() && !farm.hand_item_valid(entry.icon)) { return .None }
+    }
+    if page.tab == DESK_MAP && !valid_desk_map(page.map) { return .None }
+    .Some(move page)
+}
+
+fn receive_desk(world: marrow.WorldIdentity) -> Option<DeskPage> needs { marrow.Net } {
+    let received: Option<DeskPage> = .None
+    let channel = marrow.channel_hash(DESK_CHANNEL)
+    let probe = [0u8; 1]
+    for _ in 0..4 {
+        let .Some(meta) = marrow.Net.peek(channel, mut probe) else { break }
+        let size = meta.payload_len.to_u64()
+        if size == 0 || size > DESK_LIMIT || !marrow.world_identity_is_connected(world) {
+            let _ = marrow.Net.recv_seq(channel, meta.seq, mut probe)
+            continue
+        }
+        let bytes = Vec.filled<u8>(size, 0u8)
+        if marrow.Net.recv_seq(channel, meta.seq, mut bytes.view_of_mut()).is_none() { continue }
+        if desk_decode(bytes.view_of(), world.dim) is .Some(page) { received = .Some(move page) }
+    }
+    move received
+}
