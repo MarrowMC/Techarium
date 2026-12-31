@@ -156,7 +156,8 @@ priv fn live_obs_receipt(mut live: Live, cursor: u64, text: str, timeout_s: u64)
         fail kit.tool_err("A log cursor and non-empty message fragment are required")
     }
     let deadline: u64 = poll_deadline(timeout_s)
-    live_until_begin(mut live, timeout_s)
+    live_until_begin(mut live, timeout_s + 2u64)
+    defer live_until_end(mut live)
     let cur: u64 = cursor
     let result: str = loop {
         let page: std.json.Value = live_logs(mut live, cur)?
@@ -218,6 +219,13 @@ priv fn live_photo(mut live: Live, name: str, x: f64, y: f64, z: f64, yaw: f64, 
     live_shot(mut live, name)?
 }
 
+priv fn obs_readonly_cmd(args: str) -> bool {
+    args == "estate" || args == "status" || args == "progress" || args == "diet"
+        || std.text.starts_with(args, "stock ") || std.text.starts_with(args, "strain ")
+        || std.text.starts_with(args, "diet ") || std.text.starts_with(args, "orders")
+        || std.text.starts_with(args, "recipe ")
+}
+
 priv fn visit_command(mut live: Live, args: str, expected: Option<str>) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { kit.ToolError } {
     let refused_a: str = "Wait for the last field change to finish."
     let refused_b: str = "Finishing the last edit. Check /techarium status."
@@ -225,7 +233,17 @@ priv fn visit_command(mut live: Live, args: str, expected: Option<str>) -> str n
     while attempt < 4i64 {
         let cursor: u64 = live_obs_mark(mut live)?
         live_cmd(mut live, "execute as @p at @s run techarium $args")?
-        let message: str = live_obs_receipt(mut live, cursor, "Techarium player ", 10u64)?
+        let message: str = match try live_obs_receipt(mut live, cursor, "Techarium player ", 10u64) {
+            .Ok { value } => move value,
+            .Err { error } => {
+                if obs_readonly_cmd(args) && attempt < 3i64 {
+                    let _ = live_wait_ticks(mut live, 4i64)?
+                    attempt += 1i64
+                    continue
+                }
+                fail error
+            },
+        }
         if !std.text.ends_with(message, refused_a) && !std.text.ends_with(message, refused_b) {
             match expected {
                 .Some(want) => {

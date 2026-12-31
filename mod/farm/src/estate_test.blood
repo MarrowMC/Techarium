@@ -1,0 +1,172 @@
+namespace farm
+
+// Contract tests for Wave 3 Living Estate care: livestock pens, scarce-ration
+// rotation, apiary honey bottling, fishery catches, nursery grafting, reclaim,
+// and fail-closed save validation.
+
+priv fn test_estate_pantry(cap: u32 = 256) -> Stock {
+    Stock { capacity: cap, locked: false }
+}
+
+test "tend_estate collects milk compost wool eggs honey and cod with exact debits" {
+    let estate = Estate { rules: EstateRules {} }
+    let pantry = test_estate_pantry(256)
+    assert stock_add(mut pantry, "techarium:animal_feed", 6)
+    assert stock_add(mut pantry, "minecraft:bucket", 2)
+    assert stock_add(mut pantry, "minecraft:glass_bottle", 2)
+    assert stock_add(mut pantry, "techarium:fish_feed", 3)
+    let seen = EstateInputs {
+        cows: 2, sheep: 1, chickens: 3, flowers: 2, bees: 2, water: 2, fish: 3,
+        troughs: 1, apiaries: 2, fisheries: 1, nurseries: 1
+    }
+    let news = tend_estate(mut estate, mut pantry, seen, 100)
+    assert !news.is_empty()
+    assert stock_available(pantry, "minecraft:milk_bucket") == 2
+    assert stock_available(pantry, "techarium:compost") == 2
+    assert stock_available(pantry, "minecraft:bucket") == 0
+    assert stock_available(pantry, "minecraft:white_wool") == 1
+    assert stock_available(pantry, "minecraft:egg") == 3
+    assert stock_available(pantry, "techarium:animal_feed") == 0
+    assert stock_available(pantry, "minecraft:honey_bottle") == 2
+    assert stock_available(pantry, "minecraft:honeycomb") == 2
+    assert stock_available(pantry, "minecraft:glass_bottle") == 0
+    assert stock_available(pantry, "minecraft:cod") == 3
+    assert stock_available(pantry, "techarium:fish_feed") == 0
+    assert estate.milked == .Some(100u64)
+    assert estate.shorn == .Some(100u64)
+    assert estate.laid == .Some(100u64)
+    assert estate.bottled == .Some(100u64)
+    assert estate.caught == .Some(100u64)
+    // Cooldown boundary: one tick before egg_ticks (600) pays nothing; exact boundary pays eggs only.
+    assert stock_add(mut pantry, "techarium:animal_feed", 3)
+    assert tend_estate(mut estate, mut pantry, seen, 699).is_empty()
+    assert stock_available(pantry, "minecraft:egg") == 3
+    let eggs_again = tend_estate(mut estate, mut pantry, seen, 700)
+    assert eggs_again == "Eggs × 3"
+    assert stock_available(pantry, "minecraft:egg") == 6
+    assert estate.laid == .Some(700u64)
+    // Replay boundary: a clock equal to or earlier than last collection is ignored.
+    assert tend_estate(mut estate, mut pantry, seen, 700).is_empty()
+}
+
+test "tend_estate rotates first_pen under scarce feed and honors allow_plain_feed" {
+    let strict = Estate { rules: EstateRules { allow_plain_feed: false } }
+    let pantry = test_estate_pantry(64)
+    assert stock_add(mut pantry, "minecraft:wheat", 4)
+    assert stock_add(mut pantry, "minecraft:wheat_seeds", 4)
+    assert stock_add(mut pantry, "minecraft:bucket", 2)
+    let seen = EstateInputs { cows: 1, sheep: 1, chickens: 1, water: 1, troughs: 1 }
+    // Plain wheat and seeds are refused when allow_plain_feed is false.
+    assert tend_estate(mut strict, mut pantry, seen, 20).is_empty()
+    assert stock_available(pantry, "minecraft:milk_bucket") == 0
+    assert stock_available(pantry, "minecraft:white_wool") == 0
+    assert stock_available(pantry, "minecraft:egg") == 0
+
+    // With plain feed enabled and only 1 wheat at a time, first_pen rotates cows -> sheep -> cows.
+    let shared = Estate { rules: EstateRules { allow_plain_feed: true, egg_ticks: 0, milk_ticks: 100, wool_ticks: 100 } }
+    let rationed = test_estate_pantry(64)
+    assert stock_add(mut rationed, "minecraft:wheat", 1)
+    assert stock_add(mut rationed, "minecraft:bucket", 2)
+    let r1 = tend_estate(mut shared, mut rationed, seen, 200)
+    assert r1 == "Milk buckets × 1, compost × 1"
+    assert shared.first_pen == 1u32
+    assert stock_add(mut rationed, "minecraft:wheat", 1)
+    let r2 = tend_estate(mut shared, mut rationed, seen, 300)
+    assert r2 == "White wool × 1"
+    assert shared.first_pen == 2u32
+    // Locked pantry changes nothing.
+    rationed.locked = true
+    assert stock_add(mut rationed, "minecraft:wheat", 1) == false
+    assert tend_estate(mut shared, mut rationed, seen, 500).is_empty()
+}
+
+test "nursery graft validates inputs pays compost reclaims and promotes strain" {
+    let potato = Crop { id: "techarium:potato", name: "Potato", habit: "root", planting_item: "minecraft:potato", produce: "minecraft:potato", growth_ticks: 1200, min_yield: 2, max_yield: 4 }
+    let carrot = Crop { id: "techarium:carrot", name: "Carrot", habit: "root", planting_item: "minecraft:carrot", produce: "minecraft:carrot", growth_ticks: 800, min_yield: 2, max_yield: 6 }
+    let wheat = Crop { id: "techarium:wheat", name: "Wheat", habit: "field", planting_item: "minecraft:wheat_seeds", produce: "minecraft:wheat", growth_ticks: 1000, min_yield: 2, max_yield: 4 }
+    let estate = Estate { rules: EstateRules { graft_ticks: 1200, graft_needs_bees: true } }
+    let pantry = test_estate_pantry(64)
+    assert stock_add(mut pantry, "minecraft:potato", 2)
+    assert stock_add(mut pantry, "minecraft:carrot", 2)
+    assert stock_add(mut pantry, "techarium:compost", 2)
+    // Missing nursery, missing water, missing bees, and mismatched habits all fail cleanly.
+    assert graft(mut estate, mut pantry, EstateInputs {}, potato, carrot, 100).is_err()
+    assert graft(mut estate, mut pantry, EstateInputs { nurseries: 1 }, potato, carrot, 100).is_err()
+    assert graft(mut estate, mut pantry, EstateInputs { nurseries: 1, water: 1 }, potato, carrot, 100).is_err()
+    let ready = EstateInputs { nurseries: 1, water: 1, apiaries: 1, bees: 1, flowers: 1 }
+    assert graft(mut estate, mut pantry, ready, potato, wheat, 100).is_err()
+    assert graft(mut estate, mut pantry, ready, potato, potato, 100).is_err()
+    // Valid graft charges one root, one donor, and compost.
+    assert graft(mut estate, mut pantry, ready, potato, carrot, 100).is_ok()
+    assert estate.nursery.is_some()
+    assert stock_available(pantry, "minecraft:potato") == 1
+    assert stock_available(pantry, "minecraft:carrot") == 1
+    assert stock_available(pantry, "techarium:compost") == 1
+    // Second graft while one is waiting fails.
+    assert graft(mut estate, mut pantry, ready, potato, carrot, 2000).is_err()
+    // Reclaim restores rootstock only and empties the nursery slot.
+    assert reclaim_graft(mut estate, mut pantry).is_ok()
+    assert estate.nursery.is_none()
+    assert stock_available(pantry, "minecraft:potato") == 2
+    assert stock_available(pantry, "minecraft:carrot") == 1
+    // Cooldown prevents immediate re-graft until 100 + 1200 = 1300.
+    assert graft(mut estate, mut pantry, ready, potato, carrot, 1299).is_err()
+    assert graft(mut estate, mut pantry, ready, potato, carrot, 1300).is_ok()
+    // Sow consumes the graft and gives a positive head start.
+    let sown = match sow_graft(mut estate, potato, Bed { watered: true }) {
+        .Ok(p) => move p,
+        .Err(_) => assert false,
+    }
+    assert sown.progress > 0u32
+    assert estate.nursery.is_none()
+    // Strain promotion advances Wild root toward Prime donor by one grade and adopts donor focus.
+    let agro = AgronomyRules { allow_grades: true, grade_max: 3 }
+    let boosted = graft_promoted_strain(Strain { grade: 0, focus: .Balanced }, Strain { grade: 2, focus: .Vigorous }, agro)
+    assert boosted.grade == 1u8
+    assert boosted.focus is .Vigorous
+}
+
+test "validate_estate rejects bad pen index clock drift and malformed nursery" {
+    assert validate_estate(Estate { first_pen: 3 }, 100).is_err()
+    assert validate_estate(Estate { milked: .Some(101u64) }, 100).is_err()
+    assert validate_estate(Estate { grafted: .Some(101u64) }, 100).is_err()
+    assert validate_estate(Estate {
+        grafted: .None,
+        nursery: .Some(Graft {
+            root: "techarium:potato", donor: "techarium:carrot", habit: "root",
+            planting_item: "minecraft:potato", donor_ticks: 800, donor_yield: 4
+        })
+    }, 100).is_err()
+    assert validate_estate(Estate {
+        grafted: .Some(50u64),
+        nursery: .Some(Graft {
+            root: "techarium:potato", donor: "techarium:potato", habit: "root",
+            planting_item: "minecraft:potato", donor_ticks: 800, donor_yield: 4
+        })
+    }, 100).is_err()
+    assert validate_estate(Estate {
+        grafted: .Some(50u64),
+        nursery: .Some(Graft {
+            root: "techarium:potato", donor: "techarium:carrot", habit: "root",
+            planting_item: "minecraft:potato", donor_ticks: 800, donor_yield: 4
+        })
+    }, 100).is_ok()
+    // Populated Estate timestamps and waiting graft must round-trip through JSON cleanly.
+    let populated = Estate {
+        rules: EstateRules {},
+        milked: .Some(20u64), shorn: .Some(20u64), laid: .Some(20u64),
+        bottled: .Some(20u64), caught: .Some(20u64), grafted: .Some(40u64),
+        first_pen: 1,
+        nursery: .Some(Graft {
+            root: "techarium:carrot", donor: "techarium:potato", habit: "root",
+            planting_item: "minecraft:carrot", donor_ticks: 1200, donor_yield: 5
+        })
+    }
+    let encoded: str = std.json.encode(populated)
+    let decoded: Estate = match try std.json.decode<Estate>(encoded) {
+        .Ok { value } => move value,
+        .Err { .. } => assert false,
+    }
+    assert decoded == populated
+    assert validate_estate(decoded, 100).is_ok()
+}

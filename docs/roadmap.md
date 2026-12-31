@@ -1,6 +1,6 @@
 # Techarium roadmap and later waves
 
-Techarium ships in focused waves so each crop, block, and system gets full art and gameplay craft instead of rushed filler. Iteration 1, Wave 2 orchards, configurable agronomy with named crop strains, and the World Culinary expansion ship together today. They cover 102 crops across 8 habits, standing orchards, optional ecological rules, automation, the 10-station world kitchen, custom sandwiches, dietary nutrition, and the modpack API.
+Techarium ships in focused waves so each crop, block, and system gets full art and gameplay craft instead of rushed filler. Iteration 1, Wave 2 orchards, configurable agronomy, the World Culinary expansion, and Wave 3 Living Estate ship together today. They cover 102 crops across 8 habits, standing orchards, living livestock and pond care, and nursery grafting. They also include automation, the 10-station world kitchen, custom sandwiches, dietary nutrition, and the modpack API.
 
 Everything below is already accounted for in the Blood engine (`mod/farm/src/`) or preserved in [Techarium-Design-Plan.pdf](../Techarium-Design-Plan.pdf). Modpacks can already opt into trees, specialty crops, estate rules, or miniaturization using [docs/modpack-api.md](modpack-api.md).
 
@@ -13,8 +13,8 @@ The table below lists each planned wave, its main content, and what already exis
 | Iteration 1 (shipped) | 30 non-tree crops, 14 farm blocks, 7 kitchen stations, Linen and Copper Farmer, new Marrow UI. | Shipped and verified live in Minecraft 26.4.1. |
 | Wave 2: Orchards (shipped) | 7 fruit trees (`apple`, `pear`, `peach`, `olive`, `orange`, `lemon`, `cherry`), standing canopy blocks, and 6 orchard kitchen recipes. | Shipped in base catalog, Sunfield showcase, Field Desk Map, and live proof visit. |
 | Agronomy and named strains (shipped) | Opt-in `rules.agronomy` (18 knobs), named crop strains (`Wild` to `Heirloom`, 5 focuses), weeds, mulch, soil fertility, Farmer `weed` job, and [examples/agronomy/README.md](../examples/agronomy/README.md). | Shipped in pack schema, base defaults, handbook, and showcase preset. |
-| World Culinary expansion (shipped) | 102 active crops (22 orchard trees), 10 active kitchen stations (`fryer`, `wok`, `steamer` added), 732 recipes across 12 cuisines, 4 Creative Tabs, custom sandwiches, `rules.diet` nutrition, and `techarium-quests.json`. | Shipped across modular catalogs, Jappa art, Marrow `MITX`/`MTTP` tooltips, and runtime hooks. |
-| Wave 3: Living Estate (next) | Livestock `trough`, pond `fishery`, `nursery` grafting, and honey bottling at the `apiary`. | `farm.Estate`, `farm.EstateRules`, and `graft` / `reclaim` commands exist in engine. |
+| World Culinary expansion (shipped) | 102 active crops (22 orchard trees), 10 active kitchen stations (`fryer`, `wok`, `steamer` added), 732 culinary recipes across 12 cuisines, 4 Creative Tabs, custom sandwiches, `rules.diet` nutrition, and `techarium-quests.json`. | Shipped across modular catalogs, Jappa art, Marrow `MITX`/`MTTP` tooltips, and runtime hooks. |
+| Wave 3: Living Estate (shipped) | Livestock `trough`, pond `fishery`, `nursery` grafting, honey bottling at the `apiary`, `animal_feed` and `fish_feed` recipes (734 total), `/techarium estate`, and live block status cards. | Shipped in base rules, recipes, server UX, Field Almanac, and live proof visit. |
 | Wave 4: Specialty and climate | `cocoa`, `rubber`, `grow_light`, `climate_controller`, and optional extra kitchen stations (`brewer`, `dryer`, `mixer`). | `specialty` habit, climate service protocol, and expert rules exist. |
 | Advanced packs: Miniaturization | Opt-in plot compression and off-chunk paid simulation for technology modpacks. | Full custody protocol and Heliograph example live in [docs/miniaturization.md](miniaturization.md). |
 
@@ -35,7 +35,7 @@ Base Techarium stays forgiving while modpacks opt into stricter agronomy through
 - **Configurable agronomy (`rules.agronomy`)**: 8 boolean toggles and 10 bounded integers covering botanical pollination, legume nitrogen, soil depletion, rotation penalty, weeds, mulch suppression, drought stress, lethal stress, and overripe rot.
 - **Preset showcase**: [examples/agronomy/README.md](../examples/agronomy/README.md) enables the full suite without altering base catalog defaults.
 
-## Wave 3: Estate care, livestock, and nursery grafting
+## Wave 3: Estate care, livestock, and nursery grafting (shipped)
 
 Wave 3 adds living farm systems around the edges of a plot without turning Techarium into a magic-box animal grinder. Every estate activity reads real loaded counts inside the authorized plot (`farm.EstateInputs`: cows, sheep, chickens, flowers, bees, water, fish, troughs, apiaries, fisheries, and nurseries).
 

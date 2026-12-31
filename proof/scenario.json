@@ -590,6 +590,24 @@
       "block": "minecraft:air"
     },
     {
+      "type": "block_state",
+      "pos": [
+        2,
+        -60,
+        1
+      ],
+      "block": "minecraft:air"
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        6,
+        -60,
+        1
+      ],
+      "block": "minecraft:air"
+    },
+    {
       "type": "wait_state",
       "field": "client.player.selected_slot",
       "poll_ms": 200,

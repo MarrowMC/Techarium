@@ -123,7 +123,8 @@ priv fn animals(v: Volume, mut inputs: farm.EstateInputs) needs { marrow.WorldRe
         else if h == std.hash.xxh64("minecraft:sheep", 0) { inputs.sheep += 1 }
         else if h == std.hash.xxh64("minecraft:chicken", 0) { inputs.chickens += 1 }
         else if h == std.hash.xxh64("minecraft:bee", 0) { inputs.bees += 1 }
-        else if h == std.hash.xxh64("minecraft:cod", 0) || h == std.hash.xxh64("minecraft:salmon", 0) { inputs.fish += 1 }
+        else if h == std.hash.xxh64("minecraft:cod", 0) || h == std.hash.xxh64("minecraft:salmon", 0)
+            || h == std.hash.xxh64("minecraft:tropical_fish", 0) { inputs.fish += 1 }
     }
 }
 

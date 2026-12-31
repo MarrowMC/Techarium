@@ -55,6 +55,12 @@ priv fn run_probes() -> Vec<Pos3> {
         out.push(cul[m])
         m += 1u64
     }
+    let est: Vec<Pos3> = est_probes()
+    let e: u64 = 0u64
+    while e < est.len() {
+        out.push(est[e])
+        e += 1u64
+    }
     out
 }
 priv struct Visit {
@@ -203,6 +209,8 @@ priv fn play_visit(mut visit: Visit) needs { std.sys.Fs, std.sys.Process, std.sy
             run_note(mut visit, "kitchen-screens", r_kitchen)?
             let r_culinary: Result<str, kit.ToolError> = try phase_culinary(mut visit.live)
             run_note(mut visit, "culinary", r_culinary)?
+            let r_estate: Result<str, kit.ToolError> = try phase_estate(mut visit.live)
+            run_note(mut visit, "estate", r_estate)?
         }
     }
     let r_starter: Result<StarterDone, kit.ToolError> = try starter_garden(mut visit.live)
@@ -368,6 +376,13 @@ priv fn run_visit_guarded(sdk: str, clot: str, out_dir: str, scenario: str, run_
     let final_text: str = kit.read_text_file(kit.path_join(out_dir, "results.json"))?
     kit.print_line(final_text)
     if visit.errs.len() > 0u64 {
+        let log_src: str = kit.path_join(visit.live.game_dir, "logs/latest.log")
+        if kit.is_file(log_src) {
+            match try kit.copy_file_ensure(log_src, kit.path_join(out_dir, "error-latest.log")) {
+                .Ok { .. } => {},
+                .Err { error } => kit.eprint_line("warning: could not save error-latest.log: ${error.message}"),
+            }
+        }
         1u8
     } else {
         0u8

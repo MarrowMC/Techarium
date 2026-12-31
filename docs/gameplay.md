@@ -2,7 +2,7 @@
 
 Techarium turns farming into a physical layout problem instead of a seed-stat grind. You claim a fenced plot, mix crops from day one, and add water or shelter for field bonuses. When harvests outgrow hand picking, assign a Farmer robot to the row.
 
-This guide covers the active Techarium release, combining Iteration 1, Wave 2 orchards, configurable agronomy, and the World Culinary expansion. Plot claiming, mixed-row upgrades, orchards, named strains, dietary nutrition, custom sandwiches, and the Seed Market run in [mod/src/](../mod/src/) and [mod/farm/src/](../mod/farm/src/). Farmer jobs, 732 kitchen recipes, and inventory receipts live there too.
+This guide covers the active Techarium release, combining Iteration 1, Wave 2 orchards, configurable agronomy, the World Culinary expansion, and Wave 3 Living Estate. Plot claiming, mixed-row upgrades, orchards, living estate care, named strains, dietary nutrition, custom sandwiches, and the Seed Market run in [mod/src/](../mod/src/) and [mod/farm/src/](../mod/farm/src/). Farmer jobs, 734 kitchen recipes, and inventory receipts live there too.
 
 ## Complete player loop
 
@@ -104,20 +104,31 @@ The market draws its stock automatically from reachable starter crops in the ass
 
 ## Farm blocks and kitchen stations
 
-Active gameplay keeps every placed block focused on one clear job on the farm. Base Techarium pairs 16 farm blocks with 10 active kitchen stations supporting all 732 recipes across 12 world cuisines.
+Active gameplay keeps every placed block focused on one clear job on the farm. Base Techarium pairs 19 farm blocks with 10 active kitchen stations supporting all 734 recipes across 12 world cuisines.
 
-The table below summarizes the 16 active farm blocks and 10 active kitchen stations.
+The table below summarizes the 19 active farm blocks and 10 active kitchen stations.
 
 | Category | Blocks | Role on the plot |
 | --- | --- | --- |
 | Plot boundary | `survey_stake`, `hedge`, `gate` | Claim corners, enclose the field, open map and gate recovery. |
 | Beds and supports | `soil_bed`, `water_bed`, `trellis`, `trellis_beam` | Grow roots, field crops, paddies, upright vines, and overhead canopies. |
 | Orchards | `orchard_trunk`, `orchard_bough` | Form standing tree trunks and cutout leafy crowns above hanging fruit. |
-| Care services | `channel`, `sprinkler`, `greenhouse_glass`, `apiary` | Supply Water, Glass, and Pollen map layers for growth and tier bonuses. |
+| Care services | `channel`, `sprinkler`, `greenhouse_glass`, `apiary` | Supply Water, Glass, and Pollen map layers plus bottled honey and comb. |
+| Living estate | `trough`, `fishery`, `nursery` | Feed livestock, run pond catches, and prepare same-habit crop grafts. |
 | Logistics and trade | `crate`, `dock`, `seed_market` | Store harvest stock, house a Farmer, and trade wheat or emeralds for starts. |
 | Kitchen processing | `oven`, `counter`, `mill`, `press`, `vat`, `fermenter`, `loom`, `fryer`, `wok`, `steamer` | Bake, slice, grind, press, simmer, ferment, weave, fry, stir-fry, and steam across 12 cuisines. |
 
-The `counter` absorbs the old separate cutting `board`. Deferred blocks (`trough`, `fishery`, `nursery`, `grow_light`, `climate_controller`, `brewer`, `dryer`, `mixer`) remain out of the base loop until Waves 3 and 4. Items organize cleanly across four Creative Tabs: Farm and Seeds, Pantry and Spices, World Kitchen, and Sandwiches and Drinks.
+The `counter` absorbs the old separate cutting `board`. Deferred Wave 4 blocks (`grow_light`, `climate_controller`, `brewer`, `dryer`, `mixer`) remain out of the base loop. Items organize cleanly across four Creative Tabs: Farm and Seeds, Pantry and Spices, World Kitchen, and Sandwiches and Drinks.
+
+## Living estate and nursery grafting
+
+Wave 3 adds livestock troughs, pond fisheries, apiary honey bottling, and a plant nursery around the edges of a plot. Every estate cycle counts real loaded mobs, water blocks, flowers, and placed stations inside the claimed plot.
+
+- **Trough (`trough`)**: Feeds nearby cows, sheep, and chickens using pantry grain or `techarium:animal_feed` (crafted at a Mill). Collects milk (with empty buckets), compost, wool, and eggs into the pantry.
+- **Fishery (`fishery`)**: Needs nearby water blocks, loaded fish (cod, salmon, or tropical fish), and `techarium:fish_feed` (crafted at a Counter) to add periodic catches to the pantry.
+- **Apiary (`apiary`)**: Combines flowers, bees, and empty glass bottles in the pantry to collect honey bottles and honeycomb alongside its Pollen map layer.
+- **Plant Nursery (`nursery`)**: Run `/techarium graft <root> <donor>` with water and compost to pair two same-habit crops. Plant the waiting graft onto a suitable bed with a Farm Wrench for a one-time growth head start and donor strain carryover, or cancel it with `/techarium reclaim`.
+- **Live inspection**: Right-click any estate block (or aim at it for the crosshair card) to read counts and timers, or run `/techarium estate` for the full plot summary.
 
 ## Automate rows with Farmers
 
@@ -139,7 +150,7 @@ Recipes support ingredient substitutes, container reuse (returning empty bottles
 
 ## World cuisines, custom sandwiches, and diet
 
-Base Techarium ships 732 recipes: 79 farmstead staples, 119 pantry multipliers, and 534 world dishes. They produce 637 unique edible foods across 12 traditions: Chinese, Indian, Japanese, Korean, Southeast Asian, Italian, Mediterranean, Mexican and Latin, European, African, Sandwiches, and Farmhouse. Every dish shows its cuisine and nutrient groups on its item tooltip. Signature dishes also carry gentle effects (`warmth`, `nourish`, `focus`, `vitality`, `zest`).
+Base Techarium ships 734 recipes: 81 farmstead staples (including `animal_feed` and `fish_feed`), 119 pantry multipliers, and 534 world dishes. They produce 637 unique edible foods across 12 traditions: Chinese, Indian, Japanese, Korean, Southeast Asian, Italian, Mediterranean, Mexican and Latin, European, African, Sandwiches, and Farmhouse. Every dish shows its cuisine and nutrient groups on its item tooltip. Signature dishes also carry gentle effects (`warmth`, `nourish`, `focus`, `vitality`, `zest`).
 
 - **Custom sandwiches**: Combine 1 bread, 1 to 4 fillings, and up to 2 sauces in any Minecraft crafting table to craft a `techarium:custom_sandwich`. Its name, hunger, saturation, ingredient tooltip, and nutrient mask calculate from your chosen items while returning empty jars or bottles.
 - **Reward-first diet**: Finishing any edible meal (in main hand or offhand) updates six nutrient groups (`Grain`, `Protein`, `Vegetable`, `Fruit`, `Dairy & Oil`, `Spice & Ferment`) and logs the dish in your World Tasting Log. Keeping 4, 5, or 6 balanced groups grants ambient Haste, Speed, Regeneration, and Absorption buffs.

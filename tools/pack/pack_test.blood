@@ -173,7 +173,7 @@ test "synthetic pack assembles with one crop and one recipe" {
     }
 }
 
-test "base pack assembles 102 of 106 crops and 732 of 732 recipes" {
+test "base pack assembles 102 of 106 crops and 734 of 734 recipes" {
     provide { std.sys.Host } {
     let out: str = kit.make_temp_dir("/tmp", "test-pack-")?
     let staged: Result<(), kit.ToolError> = try pack_test_stage(out)
@@ -183,8 +183,8 @@ test "base pack assembles 102 of 106 crops and 732 of 732 recipes" {
         .Ok { value } => {
             assert value.enabled_crops == 102u64
             assert value.total_crops == 106u64
-            assert value.active_recipes == 732u64
-            assert value.total_recipes == 732u64
+            assert value.active_recipes == 734u64
+            assert value.total_recipes == 734u64
             assert std.text.join(value.stations, ",") == "counter,fermenter,fryer,loom,mill,oven,press,steamer,vat,wok"
             assert std.text.join(value.habits, ",") == "bush,canopy,field,fungus,root,tree,vine,wet"
         },
@@ -217,8 +217,8 @@ test "orchard and expert packs assemble with exact counts" {
         .Ok { value } => {
             assert value.enabled_crops == 103u64
             assert value.total_crops == 107u64
-            assert value.active_recipes == 732u64
-            assert value.total_recipes == 732u64
+            assert value.active_recipes == 734u64
+            assert value.total_recipes == 734u64
         },
         .Err { .. } => assert false
     }
@@ -233,8 +233,8 @@ test "orchard and expert packs assemble with exact counts" {
         .Ok { value } => {
             assert value.enabled_crops == 103u64
             assert value.total_crops == 106u64
-            assert value.active_recipes == 733u64
-            assert value.total_recipes == 733u64
+            assert value.active_recipes == 735u64
+            assert value.total_recipes == 735u64
         },
         .Err { .. } => assert false
     }
@@ -428,8 +428,8 @@ test "agronomy example pack assembles cleanly" {
         .Ok { value } => {
             assert value.enabled_crops == 102u64
             assert value.total_crops == 106u64
-            assert value.active_recipes == 732u64
-            assert value.total_recipes == 732u64
+            assert value.active_recipes == 734u64
+            assert value.total_recipes == 734u64
         },
         .Err { .. } => assert false
     }

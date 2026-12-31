@@ -137,6 +137,7 @@ priv fn session_wait_prepared(mut child: std.sys.IoChild, out_dir: str, run_dir:
 priv fn session_ready(mut live: Live) needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { kit.ToolError } {
     let deadline: u64 = poll_deadline(30u64)
     live_until_begin(mut live, 30u64)
+    defer live_until_end(mut live)
     loop {
         let state: std.json.Value = live_state(mut live)?
         let ok: bool = ses_is_ready(state)

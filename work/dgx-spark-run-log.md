@@ -4,7 +4,7 @@ Reproducible build, verification, and headless Minecraft 26.4.1 visit commands f
 
 ## Toolchain setup (one-time)
 
-The host build compiles Blood `0.0.26`, Marrow `v0.3.25`, Echo `main`, Vessel `v0.0.3`, and Java 25 bridge jars against the local Prism 26.4.1 installation.
+The host build compiles Blood `0.0.28`, Marrow `v0.3.25`, Echo `main`, Vessel `v0.0.3`, and Java 25 bridge jars against the local Prism 26.4.1 installation.
 
 ```bash
 git clone --quiet --depth 1 --branch v0.3.25 https://github.com/MarrowMC/marrow.git .toolchain/marrow
@@ -60,9 +60,9 @@ cp dist/techarium.json proof/marrow-inspect.json
 .toolchain/techarium-tools proof-album proof
 ```
 
-## Latest verified World Culinary build (2026-12-30 UTC)
+## Latest verified Wave 3 Living Estate build (2026-12-31 UTC)
 
-- **Compiled image**: `dist/techarium.clot` (`7,495,296 B`, SHA-256 `b31b0560b0c0f07473f8aabbdcbcd6d950a3bbb54735d70cf813ca60d595befe`, Blood `0.0.26`, Marrow `0.3.25`, Echo `0.4.0`, Vessel `0.0.3`, 13 modules, 4,777 assets, 1,421 content entries, 223 crafting recipes, 1,874 models, 4,730 localization entries).
+- **Compiled image**: `dist/techarium.clot` (`7,404,160 B`, SHA-256 `b1f7954db8e699f49d416f5b2ca28079dc990d8064863147c3d7a5df6a20108d`, Blood `0.0.28`, Marrow `0.3.25`, Echo `0.4.0`, Vessel `0.0.3`, 13 modules, 4,783 assets, 1,421 content entries, 226 crafting recipes, 1,874 models, 4,734 localization entries).
 - **Asset and doc checks**: `bash tools/check.sh --stage --source --strict` passed with 0 errors and 0 warnings (`1,457` textures, `1,415` models, `459` blockstates, `farmer.bin` 21 parts / 944 quads / 188,772 bytes, `almanac.png` 256x256 RGBA).
-- **Headless visit (`proof/`)**: 69/69 driver checks passed (`relaunch=false`, exit code `0`, `clean_exit: true`), tick `4,684`, frame `14,141`, 0 traps, 0 quarantines, 0 dropped commands, 0 busy-refusal retries. Live actions verified `techarium:wok` (`tomato_egg_stir_fry`), `techarium:steamer` (`mantou`), real Crafting Table `Cooked Beef Mantou Sandwich` with dynamic tooltip and `minecraft:glass_bottle` remainder (featuring the new bespoke hero sprite and OKLCH layered world-dish sprites), Survival eating updating `/techarium diet` to `4/6 Tier 1 Tasted 1/637 dishes` (`1/71` Chinese), `/techarium select potato vigorous` strain promotion, standing apple and pear orchards, and dynamic Seed Market paging. Open field (`1,203` ticks, `2` potatoes) advanced to Thriving farm (`802` ticks, `4` potatoes). Committed saves verified the 4-key `Ledger` (`schema`, `serial`, `plots`, `diets: 1`), `Sunfield` (16 rows, 95 sites, 1 Farmer, 0 pending), and `Plot 2` (3 rows, 5 sites, 0 pending).
+- **Headless visit (`proof/`)**: 71/71 driver checks passed (`relaunch=false`, exit code `0`, `clean_exit: true`), tick `5,097`, frame `15,250`, 0 traps, 0 quarantines, 0 dropped commands, 0 busy-refusal retries. Live actions verified Wave 3 Living Estate (`techarium:trough`, `techarium:fishery`, `techarium:nursery`, `techarium:apiary` honey bottling, `techarium:animal_feed`, `techarium:fish_feed`, `/techarium estate`, all four live block status cards, all five pantry payouts, and a Carrot x Potato graft planted with the Farm Wrench into `Selected Vigorous Carrot`). The same session also verified `techarium:wok`, `techarium:steamer`, a Crafting Table `Cooked Beef Mantou Sandwich` with dynamic tooltip, `/techarium diet`, standing orchards, and Seed Market paging. Open field (`1,203` ticks, `2` potatoes) advanced to Thriving farm (`802` ticks, `4` potatoes). Committed saves verified the 4-key `Ledger` (`schema`, `serial`, `plots`, `diets: 1`), `Sunfield` (16 rows, 95 sites, 1 Farmer, 0 pending), and `Plot 2` (3 rows, 5 sites, 0 pending).
 - **Distribution checksums**: verify locally with `(cd dist && sha256sum -c techarium.sha256 techarium-linux-aarch64.zip.sha256 techarium-source.zip.sha256)` and assemble a portable handoff archive on demand via `.toolchain/techarium-tools bundle`.
