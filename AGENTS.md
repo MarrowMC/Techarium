@@ -1,7 +1,5 @@
 # Techarium
 
-For work that benefits from subagents, use **Muse Code** with **Muse Spark 1.3** at **xhigh** reasoning. In T3 the provider is `muse`, the model is `muse-spark-1.3` and the option is `reasoningEffort=xhigh`. If unavailable, tell the user before using a different provider.
-
 Keep compilation and the headless Minecraft visit with one driver on the Spark. See [work/dgx-spark-run-log.md](work/dgx-spark-run-log.md) for the reproducible commands. The photo album in `proof/` contains original game frames tied to the pack loaded for that visit.
 
 Mixed planting works on the first plot. Base progression rewards the field and its working infrastructure. Keep individual seed traits, climate providers and expert progression optional for other mods and packs.

@@ -11,7 +11,7 @@ Each cultivar has an ID and fixed growing times. The player picks a line by savi
 
 ## Build the layer
 
-From the project root with Blood v0.0.26 installed, run
+From the project root with Blood v0.0.28 installed, run
 
 ```bash
 bash tools/pack/blood-addon.sh examples/cultivars/crop.blood build/example/cultivars-crops.json
