@@ -52,9 +52,14 @@ jobs:
         env:
           RAW_TAG: ${{ github.event.inputs.tag || github.ref_name }}
           EVENT_NAME: ${{ github.event_name }}
+          GIT_REF: ${{ github.ref }}
           INPUT_PUBLISH: ${{ github.event.inputs.publish }}
         run: |
           set -euo pipefail
+          if [[ "$EVENT_NAME" == "workflow_dispatch" && "$GIT_REF" != "refs/heads/main" && "$GIT_REF" != refs/tags/v* ]]; then
+            echo "::error::workflow_dispatch is only allowed from main or a v* tag (got '$GIT_REF')."
+            exit 1
+          fi
           tag="$RAW_TAG"
           if [[ ! "$tag" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)(-[0-9A-Za-z.-]+)?$ ]]; then
             echo "::error::Tag '$tag' is not valid SemVer (expected vMAJOR.MINOR.PATCH[-pre])."
@@ -149,20 +154,24 @@ jobs:
           prism="$RUNNER_TEMP/prism"
           mc_jar="$prism/libraries/com/mojang/minecraft/${MC_VERSION}/minecraft-${MC_VERSION}-client.jar"
           mkdir -p "$(dirname "$mc_jar")"
+          ver_url="$(curl -fsSL --retry 3 https://piston-meta.mojang.com/mc/game/version_manifest_v2.json \
+            | jq -er --arg v "$MC_VERSION" '.versions[] | select(.id == $v) | .url')"
+          ver_json="$(curl -fsSL --retry 3 "$ver_url")"
+          client_url="$(printf '%s' "$ver_json" | jq -er '.downloads.client.url')"
+          client_sha1="$(printf '%s' "$ver_json" | jq -er '.downloads.client.sha1')"
           if [[ ! -f "$dl/minecraft-${MC_VERSION}-client.jar" ]]; then
-            ver_url="$(curl -fsSL --retry 3 https://piston-meta.mojang.com/mc/game/version_manifest_v2.json \
-              | jq -er --arg v "$MC_VERSION" '.versions[] | select(.id == $v) | .url')"
-            ver_json="$(curl -fsSL --retry 3 "$ver_url")"
-            client_url="$(printf '%s' "$ver_json" | jq -er '.downloads.client.url')"
-            client_sha1="$(printf '%s' "$ver_json" | jq -er '.downloads.client.sha1')"
             curl -fsSL --retry 3 -o "$dl/minecraft-${MC_VERSION}-client.jar" "$client_url"
-            echo "${client_sha1}  $dl/minecraft-${MC_VERSION}-client.jar" | sha1sum -c -
           fi
+          echo "${client_sha1}  $dl/minecraft-${MC_VERSION}-client.jar" | sha1sum -c -
           cp "$dl/minecraft-${MC_VERSION}-client.jar" "$mc_jar"
 
           {
             echo "MARROW_BLOOD=$RUNNER_TEMP/blood/blood"
-            echo "BLOOD_STD_STORE=$RUNNER_TEMP/blood/std-store"
+            if [[ -d "$RUNNER_TEMP/blood/std-store" ]]; then
+              echo "BLOOD_STD_STORE=$RUNNER_TEMP/blood/std-store"
+            elif [[ -d "$RUNNER_TEMP/blood/share/blood/std-store" ]]; then
+              echo "BLOOD_STD_STORE=$RUNNER_TEMP/blood/share/blood/std-store"
+            fi
             echo "MARROW_SDK=$RUNNER_TEMP/marrow-sdk"
             echo "MARROW_PRISM_DIR=$prism"
           } >> "$GITHUB_ENV"
@@ -250,7 +259,12 @@ jobs:
             > "$notes"
 
           if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
-            echo "Updating existing release for $TAG"
+            is_draft="$(gh release view "$TAG" --repo "$REPO" --json isDraft --jq '.isDraft')"
+            if [[ "$is_draft" != "true" ]]; then
+              echo "::error::Release '$TAG' is already published; refusing to overwrite its assets."
+              exit 1
+            fi
+            echo "Updating existing draft release for $TAG"
             gh release upload "$TAG" --repo "$REPO" --clobber \
               techarium-source.zip \
               techarium-source.zip.sha256 \
