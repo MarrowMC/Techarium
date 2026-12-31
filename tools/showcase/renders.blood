@@ -1,0 +1,439 @@
+namespace showcase
+
+// Hero item/block/farmer showcase sheets plus the package entry point.
+//
+// Palette ramps come from kit.master_ramp_names/master_ramp, hero sprites
+// from items.hero_sprites, block sheets from farm_art.showcase_blocks,
+// farmer sheets from farmer_art.build_farmer_textures, and every UI plate
+// from ui.blood. Vanilla item icons load from the Prism 26.4.1 JAR through
+// font_icon_from_jar, with no third-party packages and zero duplicated art.
+//
+// pub fn build renders the full design/base/renders set into out_dir and
+// fails when the WCAG contrast audit or the Gridlines centering/margin
+// audit reports any issue.
+
+priv fn rnd_title(mut img: kit.Image, font: Font, text: str, x: i32, y: i32) {
+    let _ = font_draw(mut img, font, text, x, y, kit.hex_rgba("#eae8e0"), kit.TRANSPARENT, false, 0u64, false)
+}
+
+priv fn rnd_caption(mut img: kit.Image, font: Font, text: str, x: i32, y: i32) {
+    let _ = font_draw(mut img, font, text, x, y, kit.hex_rgba("#b6bcc2"), kit.TRANSPARENT, false, 0u64, false)
+}
+
+priv fn rnd_palette_sheet(font: Font) -> kit.Image {
+    let label_w: i32 = 120i32
+    let w: i32 = 16i32 + label_w + 7i32 * 22i32 + 16i32
+    let h: i32 = 16i32 + 20i32 + 9i32 * 26i32 + 16i32
+    let sheet: kit.Image = kit.Image.new(w.to_u32(), h.to_u32())
+    sheet.fill_rect(0i32, 0i32, w, h, kit.hex_rgba("#1e2023"))
+    rnd_title(mut sheet, font, "Base daylight ramps (9 x 7)", 16i32, 14i32)
+    let names: Vec<str> = kit.master_ramp_names()
+    let i: u64 = 0u64
+    while i < names.len() {
+        let ramp: Vec<str> = kit.master_ramp(names[i].clone())
+        let y: i32 = 40i32 + i.to_i32() * 26i32
+        font_draw(mut sheet, font, names[i].clone(), 16i32, y + 4i32, kit.hex_rgba("#b6bcc2"), kit.TRANSPARENT, false, 0u64, false)
+        let j: u64 = 0u64
+        while j < ramp.len() {
+            let sx: i32 = 16i32 + label_w + j.to_i32() * 22i32
+            sheet.fill_rect(sx, y, sx + 20i32, y + 18i32, kit.hex_rgba(ramp[j].clone()))
+            j += 1u64
+        }
+        i += 1u64
+    }
+    sheet
+}
+
+priv fn rnd_items_sheet(font: Font, sprites: Map<str, kit.Image>) -> kit.Image {
+    let keys: Vec<str> = ["techarium:tomato", "techarium:kiwi", "techarium:barley_seeds", "techarium:pruning_shears", "techarium:surveyor", "techarium:apple_pie", "minecraft:apple", "minecraft:potato", "minecraft:wheat"]
+    let names: Vec<str> = ["tomato", "kiwi", "seeds", "shears", "surveyor", "pie", "apple", "potato", "wheat"]
+    let w: i32 = 32i32 + 5i32 * 96i32
+    let h: i32 = 36i32 + 2i32 * 72i32 + 16i32
+    let sheet: kit.Image = kit.Image.new(w.to_u32(), h.to_u32())
+    sheet.fill_rect(0i32, 0i32, w, h, kit.hex_rgba("#1e2023"))
+    rnd_title(mut sheet, font, "Hero items at hotbar scale (3x)", 16i32, 12i32)
+    let i: u64 = 0u64
+    while i < keys.len() {
+        let col: i32 = (i - (i / 5u64) * 5u64).to_i32()
+        let row: i32 = (i / 5u64).to_i32()
+        let ox: i32 = 16i32 + col * 96i32 + 24i32
+        let oy: i32 = 36i32 + row * 72i32
+        match sprites.lookup(keys[i].clone()) {
+            .Some(sp) => sheet.composite(sp.scale_nearest(3u32), ox, oy),
+            .None => rnd_caption(mut sheet, font, "missing", ox, oy),
+        }
+        font_draw(mut sheet, font, names[i].clone(), 16i32 + col * 96i32, oy + 52i32, kit.hex_rgba("#b6bcc2"), kit.TRANSPARENT, false, 0u64, false)
+        i += 1u64
+    }
+    sheet
+}
+
+priv fn rnd_block_keys(texs: Map<str, kit.Image>) -> Vec<str> {
+    let keys: Vec<str> = texs.keys()
+    keys.sort()
+    keys
+}
+
+priv fn rnd_blocks_sheet(font: Font, blocks: Vec<farm_art.ShowcaseBlock>) -> kit.Image {
+    let n: u64 = blocks.len()
+    let w: i32 = 520i32
+    let h: i32 = 40i32 + n.to_i32() * 44i32 + 16i32
+    let sheet: kit.Image = kit.Image.new(w.to_u32(), h.to_u32())
+    sheet.fill_rect(0i32, 0i32, w, h, kit.hex_rgba("#1e2023"))
+    rnd_title(mut sheet, font, "Sunfield blocks (first textures, 2x)", 16i32, 12i32)
+    let y: i32 = 40i32
+    for b in blocks {
+        font_draw(mut sheet, font, b.id, 16i32, y + 8i32, kit.hex_rgba("#b6bcc2"), kit.TRANSPARENT, false, 0u64, false)
+        let keys: Vec<str> = rnd_block_keys(b.textures)
+        let xi: i32 = 190i32
+        let shown: u64 = 0u64
+        for k in keys {
+            if shown >= 8u64 {
+                break
+            }
+            match b.textures.lookup(k.clone()) {
+                .Some(im) => sheet.composite(im.scale_nearest(2u32), xi, y + 4i32),
+                .None => {},
+            }
+            xi += 36i32
+            shown += 1u64
+        }
+        y += 44i32
+    }
+    sheet
+}
+
+priv fn rnd_harvest_sheet(font: Font, sprites: Map<str, kit.Image>, blocks: Vec<farm_art.ShowcaseBlock>) -> kit.Image {
+    let w: i32 = 560i32
+    let h: i32 = 40i32 + 7i32 * 76i32 + 16i32
+    let sheet: kit.Image = kit.Image.new(w.to_u32(), h.to_u32())
+    sheet.fill_rect(0i32, 0i32, w, h, kit.hex_rgba("#1e2023"))
+    rnd_title(mut sheet, font, "Harvest: ripe crops and produce (4x)", 16i32, 12i32)
+    let y: i32 = 40i32
+    for b in blocks {
+        if b.id == "crop_kiwi_3" || b.id == "crop_tomato_3" || b.id == "crop_barley_3" || b.id == "crop_apple_3" {
+            font_draw(mut sheet, font, b.id, 16i32, y + 24i32, kit.hex_rgba("#b6bcc2"), kit.TRANSPARENT, false, 0u64, false)
+            let keys: Vec<str> = rnd_block_keys(b.textures)
+            let xi: i32 = 190i32
+            for k in keys {
+                match b.textures.lookup(k.clone()) {
+                    .Some(im) => {
+                        sheet.composite(im.scale_nearest(4u32), xi, y + 4i32)
+                        xi += im.width.to_i32() * 4i32 + 8i32
+                    },
+                    .None => {},
+                }
+            }
+            y += 76i32
+        }
+    }
+    let produce: Vec<str> = ["techarium:tomato", "techarium:kiwi", "techarium:apple_pie"]
+    let pi: u64 = 0u64
+    while pi < produce.len() {
+        let key: str = produce[pi].clone()
+        font_draw(mut sheet, font, key, 16i32, y + 24i32, kit.hex_rgba("#b6bcc2"), kit.TRANSPARENT, false, 0u64, false)
+        match sprites.lookup(key) {
+            .Some(sp) => sheet.composite(sp.scale_nearest(4u32), 190i32, y + 4i32),
+            .None => rnd_caption(mut sheet, font, "missing", 190i32, y + 4i32),
+        }
+        y += 76i32
+        pi += 1u64
+    }
+    sheet
+}
+
+priv fn rnd_living_sheet(font: Font, blocks: Vec<farm_art.ShowcaseBlock>) -> kit.Image {
+    let total: u64 = 0u64
+    for b in blocks {
+        total += 1u64 + b.textures.keys().len() / 8u64 + 1u64
+    }
+    let w: i32 = 16i32 + 8i32 * 40i32 + 16i32
+    let h: i32 = 40i32 + total.to_i32() * 44i32 + 16i32
+    let sheet: kit.Image = kit.Image.new(w.to_u32(), h.to_u32())
+    sheet.fill_rect(0i32, 0i32, w, h, kit.hex_rgba("#1e2023"))
+    rnd_title(mut sheet, font, "Living farm: every block texture (2x)", 16i32, 12i32)
+    let y: i32 = 40i32
+    for b in blocks {
+        font_draw(mut sheet, font, b.id, 16i32, y, kit.hex_rgba("#eae8e0"), kit.TRANSPARENT, false, 0u64, false)
+        y += 20i32
+        let keys: Vec<str> = rnd_block_keys(b.textures)
+        let xi: i32 = 16i32
+        for k in keys {
+            match b.textures.lookup(k.clone()) {
+                .Some(im) => {
+                    sheet.composite(im.scale_nearest(2u32), xi, y)
+                    xi += 40i32
+                    if xi + 32i32 > w - 16i32 {
+                        xi = 16i32
+                        y += 40i32
+                    }
+                },
+                .None => {},
+            }
+        }
+        y += 44i32
+    }
+    sheet
+}
+
+priv fn rnd_farmer_keys(texs: Map<str, kit.Image>) -> Vec<str> {
+    let keys: Vec<str> = texs.keys()
+    keys.sort()
+    keys
+}
+
+priv fn rnd_farmer_scale(font: Font) -> kit.Image {
+    let texs: Map<str, kit.Image> = farmer_art.build_farmer_textures()
+    let keys: Vec<str> = rnd_farmer_keys(texs)
+    let w: i32 = 480i32
+    let h: i32 = 40i32 + keys.len().to_i32() * 56i32 + 48i32
+    let sheet: kit.Image = kit.Image.new(w.to_u32(), h.to_u32())
+    sheet.fill_rect(0i32, 0i32, w, h, kit.hex_rgba("#1e2023"))
+    rnd_title(mut sheet, font, "Farmer scale: linen and copper kit (2x)", 16i32, 12i32)
+    let y: i32 = 40i32
+    for k in keys {
+        match texs.lookup(k.clone()) {
+            .Some(im) => {
+                font_draw(mut sheet, font, k, 16i32, y + 16i32, kit.hex_rgba("#b6bcc2"), kit.TRANSPARENT, false, 0u64, false)
+                sheet.composite(im.scale_nearest(2u32), 190i32, y + 4i32)
+            },
+            .None => {},
+        }
+        y += 56i32
+    }
+    sheet.fill_rect(190i32, y + 8i32, 190i32 + 36i32, y + 8i32 + 4i32, kit.hex_rgba("#e6b45e"))
+    rnd_caption(mut sheet, font, "18 px per block", 232i32, y + 4i32)
+    sheet
+}
+
+priv fn rnd_farmer_turntable(font: Font) -> kit.Image {
+    let texs: Map<str, kit.Image> = farmer_art.build_farmer_textures()
+    let keys: Vec<str> = rnd_farmer_keys(texs)
+    let w: i32 = 640i32
+    let h: i32 = 40i32 + keys.len().to_i32() * 64i32 + 16i32
+    let sheet: kit.Image = kit.Image.new(w.to_u32(), h.to_u32())
+    sheet.fill_rect(0i32, 0i32, w, h, kit.hex_rgba("#1e2023"))
+    rnd_title(mut sheet, font, "Farmer turntable: front, side, mirrored (2x)", 16i32, 12i32)
+    let y: i32 = 40i32
+    for k in keys {
+        match texs.lookup(k.clone()) {
+            .Some(im) => {
+                font_draw(mut sheet, font, k, 16i32, y + 20i32, kit.hex_rgba("#b6bcc2"), kit.TRANSPARENT, false, 0u64, false)
+                let big: kit.Image = im.scale_nearest(2u32)
+                sheet.composite(big, 220i32, y + 4i32)
+                let flipped: kit.Image = im.flip_h()
+                sheet.composite(flipped.scale_nearest(2u32), 220i32 + big.width.to_i32() + 12i32, y + 4i32)
+            },
+            .None => {},
+        }
+        y += 64i32
+    }
+    sheet
+}
+
+priv fn rnd_mc_slot(mut sheet: kit.Image, x: i32, y: i32, size: i32) {
+    sheet.fill_rect(x, y, x + size, y + size, kit.hex_rgba("#373737"))
+    sheet.fill_rect(x + 2i32, y + 2i32, x + size, y + size, kit.hex_rgba("#d4d4d4"))
+    sheet.fill_rect(x + 2i32, y + 2i32, x + size - 2i32, y + size - 2i32, kit.hex_rgba("#8b8b8b"))
+}
+
+priv fn rnd_world_culinary_sheet(root_dir: str, font: Font, blocks: Vec<farm_art.ShowcaseBlock>) -> kit.Image needs { std.sys.Fs } fails { kit.ToolError } {
+    let heroes: Map<str, kit.Image> = items.culinary_hero_sprites(root_dir)?
+    let keys: Vec<str> = [
+        "custom_sandwich", "club_sandwich", "caprese_panini", "classic_cheeseburger", "banh_mi", "avocado_toast",
+        "pizza", "margherita_pizza", "tacos_al_pastor", "classic_lasagna", "greek_salad", "bavarian_pretzel",
+        "shoyu_ramen", "beef_pho", "mapo_tofu", "butter_chicken", "masala_dosa", "potato_samosa",
+        "tomato_egg_stir_fry", "mantou", "jollof_rice", "salmon_nigiri", "avocado_maki", "salmon_onigiri",
+        "yakitori_skewers", "pearl_milk_tea", "buttermilk_pancakes", "black_forest_cake", "glazed_donut", "strawberry_ice_cream",
+    ]
+    let labels: Vec<str> = [
+        "custom sw", "club sw", "panini", "burger", "banh mi", "avo toast",
+        "pizza", "margherita", "taco", "lasagna", "salad", "pretzel",
+        "ramen", "beef pho", "mapo tofu", "butter chkn", "dosa", "samosa",
+        "stir fry", "mantou", "jollof", "nigiri", "maki", "onigiri",
+        "yakitori", "boba tea", "pancakes", "cake", "donut", "ice cream",
+    ]
+    let w: i32 = 32i32 + 6i32 * 104i32
+    let h: i32 = 40i32 + 5i32 * 96i32 + 24i32 + 4i32 * 60i32 + 16i32
+    let sheet: kit.Image = kit.Image.new(w.to_u32(), h.to_u32())
+    sheet.fill_rect(0i32, 0i32, w, h, kit.hex_rgba("#1e2023"))
+    rnd_title(mut sheet, font, "World Culinary: 30 dishes on MC slots (4x), wok, steamer, orchards (3x)", 16i32, 12i32)
+    let i: u64 = 0u64
+    while i < keys.len() {
+        let col: i32 = (i - (i / 6u64) * 6u64).to_i32()
+        let row: i32 = (i / 6u64).to_i32()
+        let sx: i32 = 16i32 + col * 104i32 + 14i32
+        let sy: i32 = 40i32 + row * 96i32
+        rnd_mc_slot(mut sheet, sx, sy, 72i32)
+        match heroes.lookup(keys[i].clone()) {
+            .Some(sp) => sheet.composite(sp.scale_nearest(4u32), sx + 4i32, sy + 4i32),
+            .None => rnd_caption(mut sheet, font, "missing", sx + 4i32, sy + 24i32),
+        }
+        font_draw(mut sheet, font, labels[i].clone(), 16i32 + col * 104i32 + 14i32, sy + 76i32, kit.hex_rgba("#b6bcc2"), kit.TRANSPARENT, false, 0u64, false)
+        i += 1u64
+    }
+    let y: i32 = 40i32 + 5i32 * 96i32 + 18i32
+    for b in blocks {
+        if b.id == "wok" || b.id == "steamer" || b.id == "crop_mango_3" || b.id == "crop_coconut_3" {
+            font_draw(mut sheet, font, b.id, 16i32, y + 18i32, kit.hex_rgba("#eae8e0"), kit.TRANSPARENT, false, 0u64, false)
+            let xi: i32 = 160i32
+            let shown: u64 = 0u64
+            for k in rnd_block_keys(b.textures) {
+                if shown >= 7u64 {
+                    break
+                }
+                match b.textures.lookup(k.clone()) {
+                    .Some(im) => sheet.composite(im.scale_nearest(3u32), xi, y + 2i32),
+                    .None => {},
+                }
+                xi += 54i32
+                shown += 1u64
+            }
+            y += 60i32
+        }
+    }
+    sheet
+}
+
+priv fn rnd_vanilla_keys() -> Vec<str> {
+    [
+        "minecraft:apple", "minecraft:wheat", "minecraft:potato", "minecraft:emerald",
+        "minecraft:carrot", "minecraft:beetroot_seeds", "minecraft:sweet_berries", "minecraft:glow_berries",
+        "minecraft:wheat_seeds", "minecraft:pumpkin_seeds", "minecraft:melon_seeds", "minecraft:cocoa_beans",
+        "minecraft:sugar_cane", "minecraft:bamboo", "minecraft:kelp", "minecraft:oak_sapling",
+        "minecraft:birch_sapling", "minecraft:spruce_sapling", "minecraft:cherry_sapling", "minecraft:brown_mushroom",
+        "minecraft:red_mushroom",
+    ]
+}
+
+priv fn rnd_vanilla_paths() -> Vec<str> {
+    [
+        "assets/minecraft/textures/item/apple.png", "assets/minecraft/textures/item/wheat.png",
+        "assets/minecraft/textures/item/potato.png", "assets/minecraft/textures/item/emerald.png",
+        "assets/minecraft/textures/item/carrot.png", "assets/minecraft/textures/item/beetroot_seeds.png",
+        "assets/minecraft/textures/item/sweet_berries.png", "assets/minecraft/textures/item/glow_berries.png",
+        "assets/minecraft/textures/item/wheat_seeds.png", "assets/minecraft/textures/item/pumpkin_seeds.png",
+        "assets/minecraft/textures/item/melon_seeds.png", "assets/minecraft/textures/item/cocoa_beans.png",
+        "assets/minecraft/textures/item/sugar_cane.png", "assets/minecraft/textures/item/bamboo.png",
+        "assets/minecraft/textures/item/kelp.png", "assets/minecraft/textures/block/oak_sapling.png",
+        "assets/minecraft/textures/block/birch_sapling.png", "assets/minecraft/textures/block/spruce_sapling.png",
+        "assets/minecraft/textures/block/cherry_sapling.png", "assets/minecraft/textures/block/brown_mushroom.png",
+        "assets/minecraft/textures/block/red_mushroom.png",
+    ]
+}
+
+priv fn rnd_build_sprites(root_dir: str, entries: Map<str, Vec<u8>>) -> Map<str, kit.Image> needs { std.sys.Fs } fails { kit.ToolError } {
+    let sprites: Map<str, kit.Image> = Map.new<str, kit.Image>()
+    let heroes: Map<str, kit.Image> = items.hero_sprites(root_dir)?
+    for k in heroes.keys() {
+        match heroes.lookup(k.clone()) {
+            .Some(im) => sprites.insert("techarium:$k", im.crop(0u32, 0u32, im.width, im.height)),
+            .None => {},
+        }
+    }
+    let keys: Vec<str> = rnd_vanilla_keys()
+    let paths: Vec<str> = rnd_vanilla_paths()
+    let i: u64 = 0u64
+    while i < keys.len() {
+        match entries.lookup(paths[i].clone()) {
+            .Some(raw) => match try font_icon_from_raw(raw.view_of()) {
+                .Ok { value } => sprites.insert(keys[i].clone(), value),
+                .Err { .. } => {},
+            },
+            .None => {},
+        }
+        i += 1u64
+    }
+    sprites
+}
+
+priv fn rnd_collect(mut issues: Vec<str>, tag: str, ui: Ui) {
+    let i: u64 = 0u64
+    while i < ui.audit.len() {
+        let m: str = "$tag: "
+        m.push(ui.audit[i].clone())
+        issues.push(m)
+        i += 1u64
+    }
+}
+
+pub fn build(root_dir: str, out_dir: str, quiet: bool) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { kit.ToolError } {
+    kit.ensure_dir(out_dir)?
+    let want: Vec<str> = rnd_vanilla_paths()
+    want.push("assets/minecraft/textures/font/ascii.png")
+    want.push("assets/minecraft/font/include/default.json")
+    let entries: Map<str, Vec<u8>> = kit.read_zip_entries_file(font_jar_path(root_dir), want)?
+    let font: Font = font_from_entries(entries)?
+    let sprites: Map<str, kit.Image> = rnd_build_sprites(root_dir, entries)?
+    let map0: Ui = ui_render_desk_map(font, sprites, 0u64)
+    let map1: Ui = ui_render_desk_map(font, sprites, 1u64)
+    let map2: Ui = ui_render_desk_map(font, sprites, 2u64)
+    let map3: Ui = ui_render_desk_map(font, sprites, 3u64)
+    let market: Ui = ui_render_desk_market(font, sprites)
+    let orders: Ui = ui_render_desk_orders(font, sprites)
+    let guide: Ui = ui_render_almanac(font, sprites)
+    let hud: Ui = ui_render_hud(font, sprites)
+    let widgets: Ui = ui_render_widgets(font, sprites)
+    let issues: Vec<str> = Vec.new<str>()
+    rnd_collect(mut issues, "ui_desk_map", map0)
+    rnd_collect(mut issues, "ui_desk_market", market)
+    rnd_collect(mut issues, "ui_desk_orders", orders)
+    rnd_collect(mut issues, "ui_guide", guide)
+    rnd_collect(mut issues, "ui_hud", hud)
+    rnd_collect(mut issues, "ui_widgets", widgets)
+    let contrasts: Vec<UiContrast> = ui_audit_contrast()
+    if contrasts.len() != 7u64 {
+        fail kit.tool_err("WCAG audit must cover 7 pairs")
+    }
+    let ci: u64 = 0u64
+    while ci < contrasts.len() {
+        let c: UiContrast = contrasts[ci].clone()
+        if !c.ok {
+            let m: str = "WCAG FAIL "
+            m.push(c.label)
+            issues.push(m)
+        }
+        ci += 1u64
+    }
+    if issues.len() > 0u64 {
+        let first: str = issues[0].clone()
+        let n: str = ""
+        n.push_u64(issues.len())
+        fail kit.tool_err("showcase audit: $n issues, first: $first")
+    }
+    let blocks: Vec<farm_art.ShowcaseBlock> = farm_art.showcase_blocks(root_dir)?
+    kit.write_png(kit.path_join(out_dir, "palette.png"), rnd_palette_sheet(font))?
+    kit.write_png(kit.path_join(out_dir, "items_hotbar.png"), rnd_items_sheet(font, sprites))?
+    kit.write_png(kit.path_join(out_dir, "world_culinary.png"), rnd_world_culinary_sheet(root_dir, font, blocks)?)?
+    kit.write_png(kit.path_join(out_dir, "sunfield_blocks.png"), rnd_blocks_sheet(font, blocks))?
+    kit.write_png(kit.path_join(out_dir, "sunfield_harvest.png"), rnd_harvest_sheet(font, sprites, blocks))?
+    kit.write_png(kit.path_join(out_dir, "sunfield_living.png"), rnd_living_sheet(font, blocks))?
+    kit.write_png(kit.path_join(out_dir, "farmer_scale.png"), rnd_farmer_scale(font))?
+    kit.write_png(kit.path_join(out_dir, "farmer_turntable.png"), rnd_farmer_turntable(font))?
+    kit.write_png(kit.path_join(out_dir, "ui_atlas.png"), ui_atlas_sheet(font, ui_art.build_ui_atlas()))?
+    kit.write_png(kit.path_join(out_dir, "ui_desk_map.png"), ui_composite_world(map0))?
+    kit.write_png(kit.path_join(out_dir, "ui_desk_market.png"), ui_composite_world(market))?
+    kit.write_png(kit.path_join(out_dir, "ui_desk_orders.png"), ui_composite_world(orders))?
+    kit.write_png(kit.path_join(out_dir, "ui_guide.png"), ui_composite_world(guide))?
+    kit.write_png(kit.path_join(out_dir, "ui_widgets.png"), ui_widgets_sheet(font, sprites, hud, widgets))?
+    kit.write_png(kit.path_join(out_dir, "ui_map_layers.png"), ui_layers_sheet(map0, map1, map2, map3))?
+    kit.write_png(kit.path_join(out_dir, "ui_audit.png"), ui_audit_sheet(font, map0, contrasts))?
+    if !quiet {
+        kit.print_line(kit.path_join(out_dir, "palette.png"))
+        kit.print_line(kit.path_join(out_dir, "items_hotbar.png"))
+        kit.print_line(kit.path_join(out_dir, "world_culinary.png"))
+        kit.print_line(kit.path_join(out_dir, "sunfield_blocks.png"))
+        kit.print_line(kit.path_join(out_dir, "sunfield_harvest.png"))
+        kit.print_line(kit.path_join(out_dir, "sunfield_living.png"))
+        kit.print_line(kit.path_join(out_dir, "farmer_scale.png"))
+        kit.print_line(kit.path_join(out_dir, "farmer_turntable.png"))
+        kit.print_line(kit.path_join(out_dir, "ui_atlas.png"))
+        kit.print_line(kit.path_join(out_dir, "ui_desk_map.png"))
+        kit.print_line(kit.path_join(out_dir, "ui_desk_market.png"))
+        kit.print_line(kit.path_join(out_dir, "ui_desk_orders.png"))
+        kit.print_line(kit.path_join(out_dir, "ui_guide.png"))
+        kit.print_line(kit.path_join(out_dir, "ui_widgets.png"))
+        kit.print_line(kit.path_join(out_dir, "ui_map_layers.png"))
+        kit.print_line(kit.path_join(out_dir, "ui_audit.png"))
+    }
+}

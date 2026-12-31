@@ -1,0 +1,88 @@
+namespace techarium
+
+fn display_name(id: str) -> str {
+    if id.starts_with("minecraft:") || id.starts_with("techarium:") {
+        return farm.short_name(id).replace("_", " ")
+    }
+    id.clone()
+}
+
+// dispatch/ owns CLI parsing and text reports; server/ owns world mutations and session state.
+
+// Parse before subtracting a one-based index or narrowing a count. A typo
+// must never silently select another worker or start a standing order.
+fn command_number(text: str, label: str, zero: bool = false) -> Result<u64, str> {
+    let parsed: Option<u64> = try std.num.parse_u64(text)
+    let .Some(n) = parsed else { return .Err("Use a whole number for $label.") }
+    if n == 0 && !zero { return .Err("Choose a positive $label.") }
+    .Ok(n)
+}
+
+fn command_index(text: str, label: str, count: u64) -> Result<u64, str> {
+    let n = command_number(text, label)?
+    if n > count { return .Err("No $label numbered $n.") }
+    .Ok(n - 1)
+}
+
+fn parse_coord(text: str) -> Option<i32> {
+    let parsed: Option<i32> = try std.num.parse_i32(text)
+    parsed
+}
+
+fn command_tile(x: str, z: str) -> Result<farm.Tile, str> {
+    let (.Some(tx), .Some(tz)) = (parse_coord(x), parse_coord(z)) else {
+        return .Err("Use whole world X and Z coordinates.")
+    }
+    .Ok(farm.Tile { x: tx, z: tz })
+}
+
+fn command_xyz(x: str, y: str, z: str) -> Result<(i32, i32, i32), str> {
+    let (.Some(tx), .Some(ty), .Some(tz)) = (parse_coord(x), parse_coord(y), parse_coord(z)) else {
+        return .Err("Use whole world coordinates.")
+    }
+    .Ok((tx, ty, tz))
+}
+
+fn valid_plain_name(text: str, max_len: u64) -> bool {
+    farm.valid_plain_name(text, max_len)
+}
+
+fn command_key(text: str) -> str {
+    if text.contains(":") { text.clone() } else { "techarium:$text" }
+}
+
+// Bare item names prefer the Techarium stock entry, then the vanilla one.
+// A missing entry keeps the Techarium key so the error names one candidate.
+fn resolve_stock_key(stock: farm.Stock, name: str) -> str {
+    if name.contains(":") { return name.clone() }
+    let tech = "techarium:$name"
+    if farm.stock_count(stock, tech) > 0 { return tech }
+    let vanilla = "minecraft:$name"
+    if farm.stock_count(stock, vanilla) > 0 { return vanilla }
+    move tech
+}
+
+// Bare recipe names prefer the Techarium catalog entry, then a vanilla one.
+fn resolve_recipe_key(recipes: farm.RecipeBook, name: str) -> str {
+    if name.contains(":") { return name.clone() }
+    let tech = "techarium:$name"
+    if farm.recipe_index(recipes, tech).is_some() { return tech }
+    let vanilla = "minecraft:$name"
+    if farm.recipe_index(recipes, vanilla).is_some() { return vanilla }
+    move tech
+}
+
+fn command_crop(almanac: farm.Almanac, name: str) -> Result<u64, str> {
+    let key = command_key(name)
+    let .Some(i) = farm.crop_index(almanac.crops, key) else { return .Err("No enabled crop named $key.") }
+    .Ok(i)
+}
+
+// Keep replies short enough to read at the gate. Items and orders retain
+// their original identifiers across pages.
+fn command_page(page: str, count: u64) -> Result<(u64, u64, str), str> {
+    let pages = if count == 0 { 1u64 } else { (count - 1) / 4 + 1 }
+    let i = command_index(page, "page", pages)?
+    let start = i * 4
+    .Ok((start, std.num.min(start + 4, count), "${i + 1}/$pages"))
+}

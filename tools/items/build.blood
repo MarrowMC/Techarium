@@ -1,0 +1,384 @@
+namespace items
+
+// Compile Techarium inventory resources, registration data and survival recipes.
+// Staged catalogs in, item PNGs, item models, client definitions, crafting
+// recipes, unlock advancements, locale strings and the item catalog out.
+
+priv struct BuildText {
+    pub path: str
+    pub body: str
+}
+
+priv struct BuildRaw {
+    pub path: str
+    pub body: Vec<u8>
+}
+
+priv fn equipment_handheld() -> Vec<str> {
+    ["pruning_shears", "row_marker", "pollen_brush", "wrench"]
+}
+
+priv fn build_encoded(document: std.json.Value) -> str {
+    kit.json_encode_pretty(document)
+}
+
+priv fn build_guide_text(name: str, document: std.json.Value) -> str fails { kit.ToolError } {
+    let pretty: str = kit.json_encode_pretty(document)
+    let limit: u64 = 4194304u64
+    if std.bytes.of_str(pretty).len() <= limit {
+        return pretty
+    }
+    let compact: str = kit.json_encode_compact(document)
+    if std.bytes.of_str(compact).len() > limit {
+        fail kit.tool_err("Generated guide/$name.json exceeds the 4 MiB reader limit. Reduce the selected catalog.")
+    }
+    compact
+}
+
+priv fn build_model_ref(move model: std.json.Value) -> str fails { kit.ToolError } {
+    match model {
+        .Object { keys, values } => {
+            let i: u64 = 0u64
+            while i < std.buf.len(keys) {
+                if std.buf.get(keys, i) == "model" {
+                    match kit.json_as_str(std.buf.get(values, i).clone()) {
+                        .Some(s) => return s,
+                        .None => fail kit.tool_err("Invalid client item definition")
+                    }
+                }
+                i += 1u64
+            }
+            fail kit.tool_err("Invalid client item definition")
+        },
+        _ => fail kit.tool_err("Invalid client item definition")
+    }
+}
+
+priv fn build_model_textures(move model: std.json.Value) -> Vec<str> {
+    match kit.json_obj_get(model, "textures") {
+        .Some(t) => match t {
+            .Object { keys, values } => {
+                let out: Vec<str> = []
+                let i: u64 = 0u64
+                while i < std.buf.len(keys) {
+                    match kit.json_as_str(std.buf.get(values, i).clone()) {
+                        .Some(s) => out.push(s),
+                        .None => {}
+                    }
+                    i += 1u64
+                }
+                move out
+            },
+            _ => []
+        },
+        .None => []
+    }
+}
+
+priv fn build_guide_value(guide: GuideDoc) -> std.json.Value {
+    let labels: std.json.ObjectBuilder = std.json.object()
+    let keys: Vec<str> = guide.labels.keys()
+    keys.sort()
+    for k in keys {
+        match guide.labels.lookup(k.clone()) {
+            .Some(v) => labels.push(k, kit.json_str(v)),
+            .None => assert false
+        }
+    }
+    let articles: Vec<std.json.Value> = []
+    for a in guide.articles {
+        let ao: std.json.ObjectBuilder = std.json.object()
+        ao.push("body", kit.json_str(a.body))
+        ao.push("chapter", kit.json_str(a.chapter))
+        if a.cues.len() > 0u64 {
+            let cues: Vec<std.json.Value> = []
+            for c in a.cues {
+                cues.push(kit.json_str(c))
+            }
+            ao.push("cues", kit.json_list(move cues))
+        }
+        ao.push("id", kit.json_str(a.id))
+        if a.kit.len() > 0u64 {
+            let ko: std.json.ObjectBuilder = std.json.object()
+            for e in a.kit {
+                ko.push(e.item, kit.json_u64(e.qty))
+            }
+            ao.push("kit", ko.finish())
+        }
+        let links: Vec<std.json.Value> = []
+        for l in a.links {
+            links.push(kit.json_str(l))
+        }
+        ao.push("links", kit.json_list(move links))
+        let tags: Vec<std.json.Value> = []
+        for t in a.tags {
+            tags.push(kit.json_str(t))
+        }
+        ao.push("tags", kit.json_list(move tags))
+        ao.push("title", kit.json_str(a.title))
+        articles.push(ao.finish())
+    }
+    let out: std.json.ObjectBuilder = std.json.object()
+    out.push("articles", kit.json_list(move articles))
+    out.push("labels", labels.finish())
+    out.finish()
+}
+
+priv fn build_record_files(root: str, rec: CatRecord, is_block: bool, atlas: Map<str, kit.Image>, mut texts: Vec<BuildText>, mut raws: Vec<BuildRaw>) -> () needs { std.sys.Fs } fails { kit.ToolError } {
+    let name: str = cat_local_path(rec.id)?
+    let model: str = "${root}/models/item/$name.json"
+    let definition: str = "${root}/items/$name.json"
+    let reference: str = "techarium:item/$name"
+    if kit.path_exists(definition) {
+        let selected: std.json.Value = kit.parse_json_file(definition)?
+        match kit.json_obj_get(selected, "model") {
+            .Some(m) => if build_model_ref(move m)? != reference {
+                return
+            },
+            .None => fail kit.tool_err("Invalid client item definition $definition")
+        }
+    } else {
+        let mo: std.json.ObjectBuilder = std.json.object()
+        mo.push("model", kit.json_str(reference))
+        mo.push("type", kit.json_str("minecraft:model"))
+        let def: std.json.ObjectBuilder = std.json.object()
+        def.push("model", mo.finish())
+        texts.push(BuildText { path: move definition, body: build_encoded(def.finish()) })
+    }
+    if kit.path_exists(model) {
+        let current: std.json.Value = kit.parse_json_file(model)?
+        if !build_model_textures(move current).contains(reference.clone()) {
+            return
+        }
+    } else if is_block {
+        let bo: std.json.ObjectBuilder = std.json.object()
+        bo.push("parent", kit.json_str("techarium:block/$name"))
+        texts.push(BuildText { path: move model, body: build_encoded(bo.finish()) })
+        return
+    } else {
+        let parent: str = if equipment_handheld().contains(name.clone()) { "handheld" } else { "generated" }
+        let go: std.json.ObjectBuilder = std.json.object()
+        go.push("parent", kit.json_str("minecraft:item/$parent"))
+        let gt: std.json.ObjectBuilder = std.json.object()
+        gt.push("layer0", kit.json_str(reference))
+        go.push("textures", gt.finish())
+        texts.push(BuildText { path: move model, body: build_encoded(go.finish()) })
+    }
+    let texture: str = "${root}/textures/item/$name.png"
+    if kit.path_exists(texture) {
+        return
+    }
+    match atlas.lookup(name.clone()) {
+        .Some(img) => raws.push(BuildRaw { path: move texture, body: kit.encode_png(img) }),
+        .None => fail kit.tool_err("Missing art for ${rec.id}. Supply $texture or point the model at existing art.")
+    }
+}
+
+priv fn build_manifest_value(manifest: CatManifest) -> std.json.Value {
+    let out: std.json.ObjectBuilder = std.json.object()
+    let blocks: Vec<std.json.Value> = []
+    for rec in manifest.blocks {
+        blocks.push(cat_record_value(rec, true))
+    }
+    out.push("blocks", kit.json_list(move blocks))
+    let items: Vec<std.json.Value> = []
+    for rec in manifest.items {
+        items.push(cat_record_value(rec, false))
+    }
+    out.push("items", kit.json_list(move items))
+    out.finish()
+}
+
+pub fn build_with_source(source_dir: str, out_dir: str, quiet: bool) -> () needs { std.sys.Fs } fails { kit.ToolError } {
+    let base_dir: str = if source_dir.len() > 0u64 { source_dir.clone() } else { out_dir.clone() }
+    let crops: Vec<catalog.CropDef> = catalog.decode_crops(kit.read_text_file(cat_selected(out_dir, "catalog/crops.json")?)?)?
+    let kitchen: Vec<catalog.KitchenDef> = catalog.decode_kitchen(kit.read_text_file(cat_selected(out_dir, "catalog/recipes.json")?)?)?
+    let external: Set<str> = cat_read_external(out_dir)?
+    let base_crops: Vec<catalog.CropDef> = catalog.decode_crops(kit.read_text_file(cat_staged_path(base_dir, "catalog/crops.json"))?)?
+    let base_recipes: Vec<catalog.KitchenDef> = catalog.decode_kitchen(kit.read_text_file(cat_staged_path(base_dir, "catalog/recipes.json"))?)?
+    let rules_path: str = "${out_dir}/assets/techarium/catalog/rules.json"
+    let rules: std.json.Value = if kit.path_exists(rules_path) {
+        kit.parse_json_file(rules_path)?
+    } else {
+        .Null
+    }
+    let root: str = "${out_dir}/assets/techarium"
+    let locale_path: str = "${root}/lang/en_us.json"
+    let overrides: Map<str, str> = Map.new<str, str>()
+    if kit.path_exists(locale_path) {
+        match kit.parse_json_file(locale_path)? {
+            .Object { keys, values } => {
+                let i: u64 = 0u64
+                while i < std.buf.len(keys) {
+                    let k: str = std.buf.get(keys, i).clone()
+                    match kit.json_as_str(std.buf.get(values, i).clone()) {
+                        .Some(s) => overrides.insert(k, s),
+                        .None => {}
+                    }
+                    i += 1u64
+                }
+            },
+            _ => {}
+        }
+    }
+    let routes: catalog.SurvivalRoutes = catalog.survival_routes(crops, kitchen, external, rules, base_crops, base_recipes)?
+    let manifest: CatManifest = cat_compile(crops, kitchen, external, rules, overrides, routes, base_crops)?
+    let atlas: Map<str, kit.Image> = build_drawings(base_dir, out_dir, crops, kitchen, manifest.items)?
+    let recipes: Vec<catalog.KitchenDef> = catalog.active_recipes(kitchen, rules)
+    let handbook_text: str = kit.read_text_file(cat_staged_path(out_dir, "guide/handbook.json"))?
+    let handbook: GuideDoc = cat_decode_guide(handbook_text)?
+    let table: std.OrderedMap<str, catalog.CraftRec> = routes.table
+    let market: Vec<str> = catalog.seed_market(crops, kitchen, external, table, rules, base_crops)
+    let guide: GuideDoc = cat_select_handbook(move handbook, crops, recipes, manifest, rules, market)
+    let bench: CatBench = cat_workbench(crops, manifest, table, guide.articles, recipes, market)
+    let subjects: Set<str> = Set.new<str>()
+    for a in guide.articles {
+        subjects.insert(a.id.clone())
+    }
+    for c in crops {
+        if c.enabled {
+            subjects.insert("${c.id}#crop")
+        }
+    }
+    for item in bench.equipment {
+        subjects.insert("$item#craft")
+    }
+    for item in bench.recipes {
+        subjects.insert("$item#recipe")
+    }
+    let gi: u64 = 0u64
+    while gi < guide.articles.len() {
+        let kept: Vec<str> = []
+        for link in guide.articles[gi].links {
+            if subjects.contains(link.clone()) {
+                kept.push(link.clone())
+            }
+        }
+        guide.articles[gi].links = move kept
+        gi += 1u64
+    }
+    let texts: Vec<BuildText> = []
+    let raws: Vec<BuildRaw> = []
+    for rec in manifest.blocks {
+        build_record_files(root, rec, true, atlas, mut texts, mut raws)?
+    }
+    for rec in manifest.items {
+        build_record_files(root, rec, false, atlas, mut texts, mut raws)?
+    }
+    let data: str = "${out_dir}/data/techarium"
+    for e in table.entries() {
+        let recipe: catalog.CraftRec = e.1
+        texts.push(BuildText {
+            path: "${data}/recipe/${e.0}.json",
+            body: build_encoded(catalog.craft_doc(recipe))
+        })
+        texts.push(BuildText {
+            path: "${data}/advancement/recipes/${recipe.category}/${e.0}.json",
+            body: build_encoded(catalog.craft_advancement(e.0, recipe))
+        })
+    }
+    if catalog.rules_flag(rules, "allow_kitchen", true) {
+        let cs: std.json.ObjectBuilder = std.json.object()
+        cs.push("category", kit.json_str("misc"))
+        cs.push("id", kit.json_str("techarium:custom_sandwich"))
+        cs.push("type", kit.json_str("marrow:custom_crafting"))
+        texts.push(BuildText {
+            path: "${data}/recipe/custom_sandwich.json",
+            body: build_encoded(cs.finish())
+        })
+    }
+    texts.push(BuildText {
+        path: "${root}/guide/handbook.json",
+        body: build_guide_text("handbook", build_guide_value(guide))?
+    })
+    texts.push(BuildText {
+        path: "${root}/guide/workbench.json",
+        body: build_guide_text("workbench", bench.value)?
+    })
+    let lang: Map<str, str> = cat_translations(manifest, crops, kitchen, .Some(guide))
+    for k in overrides.keys() {
+        match overrides.lookup(k.clone()) {
+            .Some(v) => lang.insert(k.clone(), v),
+            .None => assert false
+        }
+    }
+    let lang_keys: Vec<str> = lang.keys()
+    lang_keys.sort()
+    let lang_out: std.json.ObjectBuilder = std.json.object()
+    for k in lang_keys {
+        match lang.lookup(k.clone()) {
+            .Some(v) => lang_out.push(k, kit.json_str(v)),
+            .None => assert false
+        }
+    }
+    texts.push(BuildText { path: "${root}/lang/en_us.json", body: build_encoded(lang_out.finish()) })
+    texts.push(BuildText {
+        path: "${out_dir}/techarium-items.json",
+        body: build_encoded(build_manifest_value(manifest))
+    })
+    let market_out: std.json.ObjectBuilder = std.json.object()
+    market_out.push("crops", cat_json_strs(market))
+    texts.push(BuildText { path: "${root}/catalog/market.json", body: build_encoded(market_out.finish()) })
+    for f in texts {
+        match kit.path_rel(out_dir, f.path) {
+            .Some(_) => {},
+            .None => fail kit.tool_err("Resource escapes staging directory: ${f.path}")
+        }
+    }
+    for f in raws {
+        match kit.path_rel(out_dir, f.path) {
+            .Some(_) => {},
+            .None => fail kit.tool_err("Resource escapes staging directory: ${f.path}")
+        }
+    }
+    let ensured: Set<str> = Set.new<str>()
+    for f in texts {
+        let dir: str = kit.path_parent(f.path)
+        if dir.len() > 0u64 && !ensured.contains(dir.clone()) {
+            kit.ensure_dir(dir)?
+            ensured.insert(dir)
+        }
+        kit.write_staged_text(f.path, f.body)?
+    }
+    for f in raws {
+        let dir: str = kit.path_parent(f.path)
+        if dir.len() > 0u64 && !ensured.contains(dir.clone()) {
+            kit.ensure_dir(dir)?
+            ensured.insert(dir)
+        }
+        kit.write_staged_bytes(f.path, f.body.view_of())?
+    }
+}
+
+@derive(std.Json)
+priv struct PackDoc {
+    pub external_inputs: Vec<str> = []
+}
+
+priv fn cat_staged_path(out_dir: str, path: str) -> str {
+    "${out_dir}/assets/techarium/$path"
+}
+
+priv fn cat_selected(out_dir: str, path: str) -> str needs { std.sys.Fs } fails { kit.ToolError } {
+    let staged: str = cat_staged_path(out_dir, path)
+    if kit.path_exists(staged) {
+        staged
+    } else {
+        fail kit.tool_err("Missing staged input $staged. Stage the pack before building items.")
+    }
+}
+
+priv fn cat_read_external(out_dir: str) -> Set<str> needs { std.sys.Fs } fails { kit.ToolError } {
+    let pack_path: str = "${out_dir}/techarium-pack.json"
+    let external: Set<str> = Set.new<str>()
+    if kit.path_exists(pack_path) {
+        let pack: PackDoc = match try std.json.decode<PackDoc>(kit.read_text_file(pack_path)?) {
+            .Ok { value } => move value,
+            .Err { .. } => fail kit.tool_err("Invalid techarium-pack.json")
+        }
+        for item in pack.external_inputs {
+            external.insert(item.clone())
+        }
+    }
+    external
+}

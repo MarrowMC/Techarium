@@ -1,0 +1,133 @@
+namespace techarium
+
+// dispatch/ owns CLI parsing and text reports; server/ owns world mutations and session state.
+// Strain, mulch and weed commands move pantry stock and bed flags only, never world cells.
+
+// A bare word names a catalog crop in either namespace; a display name works too.
+priv fn resolve_strain_crop(almanac: farm.Almanac, name: str) -> Result<u64, str> {
+    let key = command_key(name)
+    if farm.crop_index(almanac.crops, key) is .Some(i) { return .Ok(i) }
+    for i in 0..almanac.crops.crops.len() {
+        let c: view farm.Crop = almanac.crops.crops[i]
+        if !c.enabled { continue }
+        if farm.short_name(c.id) == name || c.name == name { return .Ok(i) }
+    }
+    .Err("No enabled crop named $key.")
+}
+
+priv fn strain_line(g: farm.Garden, rules: farm.Rules, c: farm.Crop) -> str {
+    let s = g.strain_of(c.id)
+    let title = s.title(c.name)
+    let ranks = "yield ${s.yield_rank()}, hardiness ${s.hardiness_rank()}, weed ${s.weed_rank()}, efficiency ${s.efficiency_rank()}"
+    if s.grade >= rules.agronomy.grade_max {
+        let refocus = farm.strain_upgrade_cost(rules.agronomy, s.grade, true)
+        return "$title · $ranks · max grade · refocus $refocus ${c.produce}"
+    }
+    let cost = farm.strain_upgrade_cost(rules.agronomy, s.grade, false)
+    "$title · $ranks · next $cost ${c.produce}"
+}
+
+priv fn strain_report(g: farm.Garden, almanac: farm.Almanac, args: [str]) -> Result<str, str> {
+    if args.len() > 2 { return .Err("Use /techarium strain [crop].") }
+    if args.len() == 2 {
+        let i = resolve_strain_crop(almanac, args[1])?
+        return .Ok(strain_line(g, almanac.rules, almanac.crops.crops[i]))
+    }
+    let lines = Vec.new<str>()
+    for i in 0..almanac.crops.crops.len() {
+        let c: view farm.Crop = almanac.crops.crops[i]
+        if !c.enabled || g.strain_of(c.id).grade == 0 { continue }
+        lines.push(strain_line(g, almanac.rules, c))
+    }
+    if lines.is_empty() {
+        return .Ok("All plot crops are Wild. Grow a crop and run /techarium select <crop> [focus] to improve its grade.")
+    }
+    .Ok(std.text.join(lines, "; "))
+}
+
+priv fn select_stock(mut g: farm.Garden, almanac: farm.Almanac, args: [str]) -> Result<str, str> {
+    if args.len() < 2 || args.len() > 3 { return .Err("Use /techarium select <crop> [focus].") }
+    let i = resolve_strain_crop(almanac, args[1])?
+    let focus = if args.len() == 3 { farm.parse_strain_focus(args[2])? } else { farm.StrainFocus.Balanced }
+    let id = almanac.crops.crops[i].id.clone()
+    let produce = almanac.crops.crops[i].produce.clone()
+    let name = almanac.crops.crops[i].name.clone()
+    let current = g.strain_of(id.clone())
+    let cost = if current.grade < almanac.rules.agronomy.grade_max {
+        farm.strain_upgrade_cost(almanac.rules.agronomy, current.grade, false)
+    } else {
+        farm.strain_upgrade_cost(almanac.rules.agronomy, current.grade, true)
+    }
+    let next = farm.select_strain(mut g, almanac.crops, almanac.rules, id, focus)?
+    .Ok("Selected ${next.title(name)} · spent $cost $produce.")
+}
+
+priv fn resolve_row(g: farm.Garden, spec: str) -> Result<Option<u64>, str> {
+    if spec == "all" { return .Ok(.None) }
+    let row = command_number(spec, "row")?
+    for r in g.rows { if r.id == row { return .Ok(.Some(row)) } }
+    .Err("No row with ID $row.")
+}
+
+priv fn mulch_row(mut g: farm.Garden, field: farm.Field, args: [str]) -> Result<str, str> {
+    if args.len() != 2 { return .Err("Use /techarium mulch <row|all>.") }
+    if !field.agronomy.weeds && !field.agronomy.plant_hazards {
+        return .Err("Weeds and plant hazards are disabled in this pack.")
+    }
+    let filter = resolve_row(g, args[1])?
+    let targets = Vec.new<u64>()
+    for i in 0..g.sites.len() {
+        if g.sites[i].plant.spent || g.sites[i].mulched { continue }
+        if filter is .Some(row) && g.sites[i].row != row { continue }
+        targets.push(i)
+    }
+    if targets.is_empty() {
+        if args[1] == "all" { return .Err("No beds need mulch.") }
+        return .Err("Row ${args[1]} has no beds that need mulch.")
+    }
+    // Spend the whole bill on a draft stock first. A short pantry leaves every bed untouched.
+    let draft = g.pantry.clone()
+    let left = targets.len()
+    while left > 0 {
+        if farm.stock_take(mut draft, "minecraft:wheat", 1) || farm.stock_take(mut draft, "techarium:compost", 1) {
+            left -= 1
+        } else {
+            return .Err("Store $left more mulch (minecraft:wheat or techarium:compost) in the pantry.")
+        }
+    }
+    for i in targets { farm.mulch_site(mut g.sites[i])? }
+    g.pantry = move draft
+    .Ok("Mulched ${targets.len()} beds.")
+}
+
+priv fn weed_rows(mut g: farm.Garden, args: [str]) -> Result<str, str> {
+    if args.len() > 2 { return .Err("Use /techarium weed [row|all].") }
+    let spec = if args.len() == 2 { args[1].clone() } else { "all" }
+    let filter = resolve_row(g, spec)?
+    let targets = Vec.new<u64>()
+    for i in 0..g.sites.len() {
+        if g.sites[i].plant.spent || g.sites[i].weeds == 0 { continue }
+        if filter is .Some(row) && g.sites[i].row != row { continue }
+        targets.push(i)
+    }
+    if targets.is_empty() {
+        if spec == "all" { return .Err("No weeds to clear.") }
+        return .Err("Row $spec has no weeds to clear.")
+    }
+    for i in targets { farm.weed_site(mut g.sites[i])? }
+    .Ok("Weeded ${targets.len()} beds.")
+}
+
+/// Strain inspection reads current grades; select, mulch and weed move stock
+/// and bed flags. Only the mutating commands need a clean field survey.
+pub fn dispatch_agronomy(mut g: farm.Garden, field: farm.Field, almanac: farm.Almanac, args: [str]) -> Result<str, str> {
+    if args.is_empty() { return .Err("Choose strain, select, mulch or weed.") }
+    if args[0] == "strain" { return strain_report(g, almanac, args) }
+    if !field.issue.is_empty() { return .Err(field.issue.clone()) }
+    match args[0] {
+        "select" => select_stock(mut g, almanac, args),
+        "mulch" => mulch_row(mut g, field, args),
+        "weed" => weed_rows(mut g, args),
+        _ => .Err("Choose strain, select, mulch or weed."),
+    }
+}

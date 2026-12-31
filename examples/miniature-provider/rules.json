@@ -1,0 +1,5 @@
+{
+  "id": "heliograph:array_v1",
+  "allow_miniature": true,
+  "miniature_provider": "heliograph.plot_array.v1"
+}

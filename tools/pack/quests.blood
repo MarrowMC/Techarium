@@ -1,0 +1,85 @@
+namespace pack
+
+// Quest export: all active edible dishes grouped by cuisine for the
+// quest book. Keeps assemble.blood small and deterministic.
+
+priv fn quest_cuisine_of(recipe: catalog.KitchenDef) -> str {
+    if recipe.cuisine == "" {
+        "farmhouse"
+    } else {
+        recipe.cuisine.clone()
+    }
+}
+
+priv fn quest_dish_value(recipe: catalog.KitchenDef) -> std.json.Value {
+    let nutrient_vals: Vec<std.json.Value> = Vec.new<std.json.Value>()
+    for n in recipe.nutrients {
+        nutrient_vals.push(kit.json_str(n))
+    }
+    let nutrition: u64 = if recipe.nutrition <= 0i64 { 0u64 } else { recipe.nutrition.to_u64() }
+    pack_obj_of(
+        ["id", "name", "output", "station", "course", "nutrition", "nutrients"],
+        [
+            kit.json_str(recipe.id),
+            kit.json_str(recipe.name),
+            kit.json_str(recipe.output),
+            kit.json_str(recipe.station),
+            kit.json_str(recipe.course),
+            kit.json_u64(nutrition),
+            kit.json_list(move nutrient_vals),
+        ]
+    )
+}
+
+priv fn quest_cmp(a: catalog.KitchenDef, b: catalog.KitchenDef) -> Ordering {
+    if a.id == b.id {
+        .Equal
+    } else if a.id < b.id {
+        .Less
+    } else {
+        .Greater
+    }
+}
+
+priv fn quest_export(book: Vec<std.json.Value>, policy: std.json.Value, out_dir: str) needs { std.sys.Fs } fails { kit.ToolError } {
+    let typed: Vec<catalog.KitchenDef> = catalog.kitchen_from_list(book)
+    let active: Vec<catalog.KitchenDef> = catalog.active_recipes(typed, policy)
+    let edible: Vec<catalog.KitchenDef> = Vec.new<catalog.KitchenDef>()
+    for r in active {
+        if r.nutrition > 0i64 {
+            edible.push(r.clone())
+        }
+    }
+    edible.sort_by(|a: catalog.KitchenDef, b: catalog.KitchenDef| -> Ordering { quest_cmp(a, b) })
+    let dishes: Vec<catalog.KitchenDef> = Vec.new<catalog.KitchenDef>()
+    let seen_outputs: Set<str> = Set.new<str>()
+    for r in edible {
+        if seen_outputs.insert(r.output.clone()) {
+            dishes.push(r.clone())
+        }
+    }
+    let seen: Set<str> = Set.new<str>()
+    for d in dishes {
+        let _ = seen.insert(quest_cuisine_of(d))
+    }
+    let ordered: Vec<str> = pack_sorted(seen.items())
+    let ckeys: Vec<str> = Vec.new<str>()
+    let cvals: Vec<std.json.Value> = Vec.new<std.json.Value>()
+    for c in ordered {
+        let items: Vec<std.json.Value> = Vec.new<std.json.Value>()
+        for d in dishes {
+            if quest_cuisine_of(d) == c {
+                items.push(quest_dish_value(d))
+            }
+        }
+        let count: u64 = items.len()
+        let entry: std.json.Value = pack_obj_of(["count", "dishes"], [kit.json_u64(count), pack_list_of(move items)])
+        ckeys.push(c.clone())
+        cvals.push(move entry)
+    }
+    let doc: std.json.Value = pack_obj_of(
+        ["total_dishes", "cuisines"],
+        [kit.json_u64(dishes.len()), pack_obj_of(move ckeys, move cvals)]
+    )
+    kit.write_text_file(kit.path_join(out_dir, "techarium-quests.json"), kit.json_encode_pretty(doc))?
+}

@@ -1,0 +1,140 @@
+namespace techarium
+
+// FMR1 packs a 16-byte header, the source RGBA8 atlas, eight phases of the
+// belt path and the rigid Vertex32 parts below. tools/farmer_art/build.py
+// bakes both sides of each wheel together so they cannot drift out of phase.
+priv const FARMER_FILE: str = "assets/techarium/data/farmer.bin"
+priv const FARMER_MAGIC: u32 = 0x31524D46u32
+priv const FARMER_ATLAS_END: u64 = 16 + 128 * 128 * 4
+const FARMER_FRAME: u64 = 0
+const FARMER_LIGHTS: u64 = 1
+const FARMER_BODY: u64 = 2
+const FARMER_LOAD: u64 = 3
+const FARMER_NECK: u64 = 4
+const FARMER_HEAD: u64 = 5
+const FARMER_EYES: u64 = 6
+const FARMER_UPPER: u64 = 7
+const FARMER_FORE: u64 = 8
+const FARMER_LEFT: u64 = 9
+const FARMER_RIGHT: u64 = 10
+const FARMER_GRIP: u64 = 11
+const FARMER_HOE: u64 = 12
+const FARMER_LIFT: u64 = 13
+const FARMER_SHOE: u64 = 14
+const FARMER_ROLLER: u64 = 15
+const FARMER_IDLER: u64 = 16
+const FARMER_DRIVE: u64 = 17
+const FARMER_DISTANT: u64 = 18
+const FARMER_SCYTHE: u64 = 19
+const FARMER_TAP: u64 = 20
+
+@derive(Copy)
+struct TreadLink {
+    x: f32 = 0.0f32
+    y: f32 = 0.0f32
+    // Rotation around the axle. The other two quaternion components are zero.
+    z: f32 = 0.0f32
+    w: f32 = 1.0f32
+}
+
+/// One client-side cache shared by all visible Farmers. Owns no farm or job state.
+pub struct FarmerArt {
+    texture: u32 = 0
+    parts: [u32; 21] = [0u32; 21]
+    links: [TreadLink; 144] = [TreadLink {}; 144]
+    pitch: f32 = 1.0f32
+    drive: f32 = 0.0f32
+    failed: bool = false
+}
+
+/// An unavailable bake stays quiet until the next resource reload.
+pub fn FarmerArt.unavailable(art: FarmerArt) -> bool { art.failed }
+
+/// Release mesh bindings before their texture on client reload or teardown.
+pub fn release_farmer_art(mut art: FarmerArt) needs { marrow.Gpu } {
+    let slot: u64 = 0
+    while slot < art.parts.len() {
+        if art.parts[slot] != 0 {
+            let _: bool = marrow.Gpu.mesh_unregister(art.parts[slot])
+            art.parts[slot] = 0
+        }
+        slot += 1
+    }
+    if art.texture != 0 {
+        let _: bool = marrow.Gpu.tex_destroy(art.texture)
+        art.texture = 0
+    }
+    art.failed = false
+}
+
+fn FarmerArt.ready(mut art: FarmerArt) -> bool needs { marrow.Assets, marrow.Gpu } {
+    if art.texture != 0 { return true }
+    if art.failed { return false }
+    let file = marrow.channel_hash(FARMER_FILE)
+    let header: [u8; 16] = [0u8; 16]
+    let size = marrow.Assets.read_asset(file, mut header)
+    if size > 0 && size <= 524288 {
+        let bytes = Vec.filled<u8>(size.to_u64(), 0u8)
+        if marrow.Assets.read_asset(file, mut bytes.view_of_mut()) == size && art.upload(bytes.view_of()) {
+            return true
+        }
+    }
+    release_farmer_art(mut art)
+    art.failed = true
+    false
+}
+
+priv fn FarmerArt.upload(mut art: FarmerArt, bytes: [u8]) -> bool needs { marrow.Gpu } {
+    if bytes.len() < FARMER_ATLAS_END + 16 * art.links.len() { return false }
+    if wire.get_u32_le(bytes, 0) != FARMER_MAGIC || wire.get_u32_le(bytes, 4).to_u64() != art.parts.len() { return false }
+    art.pitch = wire.get_f32_le(bytes, 8)
+    art.drive = wire.get_f32_le(bytes, 12)
+    if !std.f32.is_finite(art.drive) || !(art.pitch > 1.0f32 && art.pitch < 2.0f32) { return false }
+
+    let cursor = FARMER_ATLAS_END
+    let i: u64 = 0
+    while i < art.links.len() {
+        let link = TreadLink {
+            x: wire.get_f32_le(bytes, cursor)
+            y: wire.get_f32_le(bytes, cursor + 4)
+            z: wire.get_f32_le(bytes, cursor + 8)
+            w: wire.get_f32_le(bytes, cursor + 12)
+        }
+        if !std.f32.is_finite(link.x) || !std.f32.is_finite(link.y) || !std.f32.is_finite(link.z) || !std.f32.is_finite(link.w) {
+            return false
+        }
+        art.links[i] = link
+        i += 1
+        cursor += 16
+    }
+    art.texture = marrow.Gpu.texture_upload_rgba8(128, 128, bytes[16..FARMER_ATLAS_END], marrow.TEX_FLAG_NEAREST)
+    if art.texture == 0 { return false }
+
+    // Every quad has the same winding. Build one reusable prefix of triangle
+    // indices, growing it only when we meet a larger part.
+    let indices: Vec<u32> = []
+    let slot: u64 = 0
+    while slot < art.parts.len() {
+        if bytes.len() - cursor < 4 { return false }
+        let quads = wire.get_u32_le(bytes, cursor).to_u64()
+        cursor += 4
+        let end = cursor + quads * 128
+        if quads == 0 || end > bytes.len() { return false }
+        while indices.len() < quads * 6 {
+            let v = (indices.len() / 6).to_u32() * 4
+            indices.push(v)
+            indices.push(v + 1)
+            indices.push(v + 2)
+            indices.push(v)
+            indices.push(v + 2)
+            indices.push(v + 3)
+        }
+        let key = marrow.channel_hash("techarium:farmer/part/$slot")
+        let mesh = marrow.Gpu.mesh_upload_v32(key, bytes[cursor..end], indices.view_of()[0..quads * 6], 0)
+        art.parts[slot] = mesh
+        if mesh == 0 || !marrow.Gpu.mesh_set_texture(mesh, art.texture) { return false }
+        cursor = end
+        slot += 1
+    }
+    cursor == bytes.len()
+}

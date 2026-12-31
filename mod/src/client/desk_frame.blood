@@ -1,0 +1,225 @@
+namespace techarium
+
+// Shared Gridlines rails for the Field Desk (1:1 with design/base/ui.py):
+// Protruding Creative-style tabs sit above BODY_Y (20px); every content edge
+// locks to [r.x + DESK_RAIL .. r.x + r.w - DESK_RAIL].
+priv const DESK_TAB_BAR: f32 = 20.0f32
+priv const DESK_RAIL: f32 = 12.0f32
+
+priv fn desk_tab_names(r: echo.Bounds) -> [str; 7] {
+    if r.w < 346.0f32 {
+        ["Map", "Rows", "Crew", "Pantry", "Cook", "Orders", "Seeds"]
+    } else { ["Map", "Rows", "Farmers", "Pantry", "Kitchen", "Orders", "Market"] }
+}
+
+// Draw inactive protruding tabs behind the top honey-oak rail first, then draw
+// the active tab last over the rail so it merges cleanly into the limestone.
+priv fn desk_tabs_pass(sheet: DeskPage, r: echo.Bounds, active_only: bool) -> DeskAction needs { marrow.Ui } {
+    let names = desk_tab_names(r)
+    let action = DeskAction.Idle
+    for i in 0..names.len() {
+        let active = sheet.tab == i.to_u8()
+        if active != active_only { continue }
+        let (x, w) = ui_tab_bounds(r.x, r.w, DESK_RAIL, 3.0f32, i, names.len())
+        let rect = if active { marrow.rect(x, r.y, w, 27.0f32) }
+            else { marrow.rect(x, r.y + 3.0f32, w, 19.0f32) }
+        let hit = marrow.Ui.sense("desk.tab.$i", .Button, names[i],
+            if active { marrow.rect(x, r.y, w, DESK_TAB_BAR) } else { rect })
+        ui_tab(rect, active, hit.hovered || hit.focused, false)
+        if active {
+            guide_fill(x + 3.0f32, r.y + DESK_TAB_BAR + 2.0f32, w - 6.0f32, 8.0f32, UI_STONE)
+        }
+        // All seven tab labels share one horizontal baseline at r.y + 8 (<= 1px centered).
+        let tx = guide_center_x(rect, names[i])
+        let ty = r.y + 8.0f32
+        marrow.Ui.push_clip(marrow.rect(x + 2.0f32, r.y + 3.0f32, w - 4.0f32, DESK_TAB_BAR - 2.0f32))
+        guide_print("desk.tab.label.$i", names[i], tx, ty, if active { UI_INK } else { UI_INK_MUTED })
+        marrow.Ui.pop_clip()
+        if hit.clicked { action = .Go { tab: i.to_u8(), page: 0 } }
+    }
+    move action
+}
+
+// Everything under the tabs belongs to the same numbered server observation.
+// Refresh is explicit so a changing crop or stock slot never jumps under a click.
+priv fn desk_heading(sheet: DeskPage, r: echo.Bounds) -> DeskAction needs { marrow.Ui } {
+    let left = r.x + DESK_RAIL
+    let right = r.x + r.w - DESK_RAIL
+    let content_w = right - left
+    let body_y = r.y + DESK_TAB_BAR
+    let action = DeskAction.Idle
+    // Header toolbar: 14x14 sprout, 7px title, two 15x15 icon buttons centered on y = body_y + 17.
+    guide_sprout(left, body_y + 10.0f32)
+    let title = if sheet.tab == DESK_MARKET { "Seed Market" } else { sheet.title.clone() }
+    guide_clip("desk.title", title, left + 18.0f32, body_y + 14.0f32, content_w - 58.0f32, UI_INK)
+    if guide_icon_button("desk.refresh", "Refresh", marrow.rect(right - 34.0f32, body_y + 10.0f32, 15.0f32, 15.0f32), true) {
+        action = .Go { tab: sheet.tab, page: sheet.page }
+    }
+    if guide_icon_button("desk.close", "Close", marrow.rect(right - 15.0f32, body_y + 10.0f32, 15.0f32, 15.0f32), false) {
+        action = .Close
+    }
+    guide_fill(left, body_y + 29.0f32, content_w, 1.0f32, UI_STONE_RULE)
+    let has_deposit = sheet.tab == DESK_PANTRY && !sheet.held.is_empty()
+    let summary_w = if has_deposit { content_w - 80.0f32 } else { content_w }
+    guide_clip("desk.summary", sheet.summary, left, body_y + 36.0f32, summary_w, UI_INK_MUTED)
+    if has_deposit {
+        if guide_button("desk.put", "Deposit 1", marrow.rect(right - 72.0f32, body_y + 32.0f32, 72.0f32, 15.0f32)) {
+            action = .Put
+        }
+    }
+    move action
+}
+
+priv fn desk_empty_prompt(tab: u8) -> str {
+    if tab == DESK_PANTRY { return "Hold an item and click Deposit 1, or store crops in a Harvest Crate" }
+    if tab == DESK_ORDERS { return "Open Kitchen and choose Order on any recipe to queue a batch" }
+    if tab == DESK_WORKERS { return "Place a Harvest Crate, then use a Farmer on a Dock" }
+    if tab == DESK_ROWS { return "Use a Row Marker on both ends of a soil bed to mark a row" }
+    "Nothing to show on this page"
+}
+
+priv fn draw_desk_row(state: DeskState, sheet: DeskPage, r: marrow.Rect, i: u64, pitch: f32, btn_w: f32, gap: f32, step: f32) -> DeskAction needs { marrow.Ui } {
+    let row: view DeskEntry = sheet.entries[i]
+    let y = r.y + 2.0f32 + pitch * i.to_f32()
+    let selected = state.row == i
+    let btns_w = if row.choices.is_empty() { 0.0f32 }
+        else { btn_w * row.choices.len().to_f32() + gap * (row.choices.len() - 1).to_f32() }
+    let start = r.x + r.w - 6.0f32 - btns_w
+    let row_rect = marrow.rect(r.x + 2.0f32, y, r.w - 4.0f32, pitch - 1.0f32)
+    let text_area = marrow.rect(row_rect.x, y, start - row_rect.x - 4.0f32, row_rect.h)
+    let hit = marrow.Ui.sense("desk.line.$i", .Button, row.title, text_area)
+    if selected {
+        ui_rim_box(row_rect, UI_SLOT_SEL_BG, UI_SLOT_SEL_RIM)
+    } else if hit.hovered {
+        guide_fill(row_rect.x, row_rect.y, row_rect.w, row_rect.h, UI_STONE)
+    }
+    if !selected && i + 1 < sheet.entries.len() && state.row != i + 1 {
+        guide_fill(row_rect.x + 6.0f32, y + pitch - 1.0f32, row_rect.w - 12.0f32, 1.0f32, UI_STONE_RULE)
+    }
+    let ty = y + std.f32.floor((pitch - 20.0f32) * 0.5f32)
+    let inset = 6.0f32
+    if !row.icon.is_empty() {
+        ui_slot(row_rect.x + inset, ty + 1.0f32, selected)
+        let icon = marrow.item_view_empty()
+        icon.id = row.icon.clone()
+        icon.count = 1
+        marrow.Ui.item("desk.icon.$i", icon, marrow.rect(row_rect.x + inset + 1.0f32, ty + 2.0f32, 16.0f32, 16.0f32))
+        inset += 24.0f32
+    }
+    let text_w = text_area.w - inset - 4.0f32
+    guide_clip("desk.title.$i", row.title, row_rect.x + inset, ty + 1.0f32, text_w, UI_INK)
+    guide_clip("desk.detail.$i", row.detail, row_rect.x + inset, ty + 12.0f32, text_w, UI_INK_MUTED)
+    if hit.hovered && hit.hover_ms >= 280 { marrow.Ui.tooltip("desk.hint.$i", "${row.title}\n${row.detail}") }
+    if hit.clicked { return .Select { row: i, choice: 0 } }
+    for j in 0..row.choices.len() {
+        let by = y + std.f32.floor((pitch - 17.0f32) * 0.5f32)
+        let button = marrow.rect(start + step * j.to_f32(), by, btn_w, 17.0f32)
+        // Keep one bright botanical emerald CTA per screen: only the selected
+        // Seed Market row carries the emerald fill, quiet stone on others.
+        let picked = if sheet.tab == DESK_MARKET && selected {
+            guide_cta("desk.cmd.$i.$j", row.choices[j].label, button)
+        } else if sheet.tab == DESK_MARKET {
+            guide_button("desk.cmd.$i.$j", row.choices[j].label, button, false)
+        } else {
+            guide_button("desk.cmd.$i.$j", row.choices[j].label, button, selected && state.choice == j)
+        }
+        if picked { return .Pick { row: i, choice: j } }
+    }
+    .Idle
+}
+
+priv fn desk_list(state: DeskState, sheet: DeskPage, r: marrow.Rect) -> DeskAction needs { marrow.Ui } {
+    ui_list_well(r)
+    if sheet.entries.is_empty() {
+        let prompt = desk_empty_prompt(sheet.tab)
+        let py = r.y + std.f32.floor((r.h - 7.0f32) * 0.5f32)
+        let px = guide_center_x(r, prompt)
+        guide_clip("desk.empty", prompt, std.num.max(r.x + 10.0f32, px), py, r.w - 20.0f32, UI_INK_MUTED)
+        return .Idle
+    }
+    let pitch = std.f32.floor((r.h - 4.0f32) / DESK_LINES.to_f32())
+    let btn_w = std.num.min(56.0f32, std.f32.floor(r.w * 0.145f32))
+    let gap = 4.0f32
+    let step = btn_w + gap
+    let action = DeskAction.Idle
+    for i in 0..sheet.entries.len() {
+        let row_action = draw_desk_row(state, sheet, r, i, pitch, btn_w, gap, step)
+        if !(row_action is .Idle) { action = move row_action }
+    }
+    move action
+}
+
+priv fn desk_footer(state: DeskState, sheet: DeskPage, r: echo.Bounds) -> DeskAction needs { marrow.Ui } {
+    let left = r.x + DESK_RAIL
+    let right = r.x + r.w - DESK_RAIL
+    let content_w = right - left
+    let y = r.y + r.h - 29.0f32
+    let action = DeskAction.Idle
+    if sheet.tab == DESK_MAP {
+        let names = ["Field", "Water", "Glass", "Pollen"]
+        let gap = 4.0f32
+        let width = std.num.min(53.0f32, std.f32.floor((content_w - 98.0f32 - gap * 3.0f32) * 0.25f32))
+        for i in 0..names.len() {
+            let button = marrow.rect(left + i.to_f32() * (width + gap), y, width, 17.0f32)
+            if guide_button("desk.layer.$i", names[i], button, state.layer == i.to_u8()) { action = .Layer(i.to_u8()) }
+        }
+    } else {
+        let caption = if (sheet.tab == DESK_PANTRY || sheet.tab == DESK_MARKET) && !sheet.held.is_empty() {
+            "Holding ${display_name(sheet.held)}"
+        } else { "Arrows select, Enter acts, R refreshes" }
+        let cap_w = if sheet.pages > 1 { content_w - 94.0f32 } else { content_w }
+        guide_clip("desk.keys", caption, left, y + 5.0f32, cap_w, UI_INK_FAINT)
+    }
+    let age = if state.age >= 72000 { "1h+" } else { "${state.age / 20}s" }
+    let active_msg = !state.note.is_empty() || !sheet.message.is_empty()
+    let info = if !state.note.is_empty() { state.note.clone() }
+        else if !sheet.message.is_empty() { sheet.message.clone() }
+        else { "Plot time ${sheet.tick / 20}s, observed ${age} ago" }
+    let notice_rect = marrow.rect(left, y - 14.0f32, content_w, 12.0f32)
+    guide_clip("desk.notice", info, left, y - 13.0f32, content_w, if active_msg { UI_INK } else { UI_INK_MUTED })
+    if marrow.Ui.sense("desk.notice.text", .Button, info, notice_rect).hovered { marrow.Ui.tooltip("desk.notice.tip", info) }
+    // Hide dead pagination chrome when all entries fit on one page.
+    if sheet.pages > 1 {
+        let prev_rect = marrow.rect(right - 84.0f32, y, 17.0f32, 17.0f32)
+        let next_rect = marrow.rect(right - 17.0f32, y, 17.0f32, 17.0f32)
+        if sheet.page > 0 && guide_button("desk.back", "<", prev_rect) {
+            action = .Go { tab: sheet.tab, page: sheet.page - 1 }
+        }
+        if sheet.page + 1 < sheet.pages && guide_button("desk.next", ">", next_rect) {
+            action = .Go { tab: sheet.tab, page: sheet.page + 1 }
+        }
+        let count = "${sheet.page + 1} / ${sheet.pages}"
+        let mid = marrow.rect(right - 63.0f32, y, 42.0f32, 17.0f32)
+        guide_clip("desk.page", count, guide_center_x(mid, count), y + 5.0f32, mid.w, UI_INK_MUTED)
+    }
+    move action
+}
+
+fn desk_frame(state: DeskState, sheet: DeskPage) -> DeskAction needs { marrow.Ui } {
+    let (sw, sh) = marrow.Ui.viewport()
+    let panel = echo.Panel {
+        width: 478.0f32, height: 300.0f32, min_width: 296.0f32, min_height: 218.0f32,
+        horizontal: .Center, vertical: .Center
+    }
+    let safe = echo.Insets { left: 4.0f32, right: 4.0f32, top: 4.0f32, bottom: 4.0f32 }
+    let .Some(r) = panel.place(sw, sh, safe) else {
+        return if guide_notice("Lower the GUI scale for the Field Desk.") { .Close } else { .Idle }
+    }
+    ui_backdrop(sw, sh, r.x + 2.0f32, r.y + DESK_TAB_BAR + 3.0f32, r.w, r.h - DESK_TAB_BAR)
+    let back_tabs = desk_tabs_pass(sheet, r, false)
+    ui_oak_frame(marrow.rect(r.x, r.y + DESK_TAB_BAR, r.w, r.h - DESK_TAB_BAR))
+    let front_tab = desk_tabs_pass(sheet, r, true)
+    let head = desk_heading(sheet, r)
+    let body = marrow.rect(r.x + DESK_RAIL, r.y + DESK_TAB_BAR + 49.0f32,
+        r.w - DESK_RAIL * 2.0f32, r.h - DESK_TAB_BAR - 95.0f32)
+    let selection = if sheet.tab == DESK_MAP {
+        draw_desk_map(sheet.map, body, state.layer)
+        DeskAction.Idle
+    } else { desk_list(state, sheet, body) }
+    let foot = desk_footer(state, sheet, r)
+    if !(back_tabs is .Idle) { return move back_tabs }
+    if !(front_tab is .Idle) { return move front_tab }
+    if !(head is .Idle) { return move head }
+    if !(selection is .Idle) { return move selection }
+    move foot
+}

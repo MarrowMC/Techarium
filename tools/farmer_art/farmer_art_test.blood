@@ -1,0 +1,41 @@
+namespace farmer_art
+
+// Hermetic gate for the Option A Farmer bake: 21 parts, 944 quads,
+// 128x128 RGBA atlas, 188772 bytes total, and the pinned SHA-256 digest.
+// The bake runs into a fresh temp dir that is removed afterwards.
+
+priv const GOLDEN_SHA: str = "32cc366c34848210985e847f207cf4897c42e1ae5afd8f19a92068793c3d6004"
+
+priv fn check_u32le(raw: Vec<u8>, at: u64) -> u32 {
+    raw[at].to_u32() | (raw[at + 1u64].to_u32() << 8u32) | (raw[at + 2u64].to_u32() << 16u32) | (raw[at + 3u64].to_u32() << 24u32)
+}
+
+test "farmer.bin hermetic bake" {
+    provide { std.sys.Host } {
+    let tmp: str = kit.make_temp_dir("/tmp", "test-farmer-")?
+    let dest: str = kit.path_join(tmp, "farmer.bin")
+    build(dest, true)?
+    let raw: Vec<u8> = kit.read_bytes(dest)?
+    assert raw.len() == 188772u64
+    assert raw[0u64] == 70u8
+    assert raw[1u64] == 77u8
+    assert raw[2u64] == 82u8
+    assert raw[3u64] == 49u8
+    assert check_u32le(raw, 4u64) == 21u32
+    let off: u64 = 16u64 + 65536u64 + 144u64 * 16u64
+    let quads: u64 = 0u64
+    let p: u64 = 0u64
+    while p < 21u64 {
+        let count: u64 = check_u32le(raw, off).to_u64()
+        quads += count
+        off += 4u64 + count * 128u64
+        p += 1u64
+    }
+    assert quads == 944u64
+    assert off == raw.len()
+    let digest: str = kit.sha256_hex(raw.view_of())
+    kit.eprint_line("farmer.bin bytes=${raw.len()} sha256=${digest} quads=${quads}")
+    assert digest == GOLDEN_SHA
+    kit.remove_tree_if_exists(tmp)?
+    }
+}

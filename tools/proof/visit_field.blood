@@ -1,0 +1,443 @@
+namespace proof
+
+// Field phases of the shared world visit: guide, Sunfield commission,
+// landscape, photos, desk, harvests, starter garden and growth.
+priv struct HarvestInfo {
+    pub evidence: str
+    pub picked: i64
+}
+
+priv fn run_potato() -> str { "minecraft:potato" }
+
+priv fn run_kiwi() -> str { "techarium:kiwi" }
+
+priv fn run_tomato() -> str { "techarium:tomato" }
+
+priv fn run_slices() -> str { "techarium:tomato_slices" }
+
+priv fn run_baked() -> str { "minecraft:baked_potato" }
+priv fn harvest_ripe(mut live: Live, pos: Pos3, item: str, cx: f64, cy: f64, cz: f64, cyaw: f64, cpitch: f64, after: str, low: i64, high: i64) -> HarvestInfo needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { kit.ToolError } {
+    live_slot(mut live, 7i64)?
+    live_teleport(mut live, cx, cy, cz, cyaw, cpitch)?
+    let before: i64 = live_obs_count(mut live, item)?
+    let prior: str = live_obs_block(mut live, pos.x, pos.y, pos.z)?
+    if !std.text.ends_with(prior, "_3") {
+        fail kit.tool_err("Expected ripe fruit at ${pos_key(pos)}, saw $prior")
+    }
+    let message: str = visit_command(mut live, "use ${pos.x} ${pos.y} ${pos.z}", .Some("Picked "))?
+    let pick: PickInfo = run_parse_pick(message)?
+    if pick.item != item {
+        fail kit.tool_err("$message picked ${pick.item}, expected $item")
+    }
+    if pick.amount < low || pick.amount > high {
+        fail kit.tool_err("Unexpected harvest quantity ${pick.amount} for $item")
+    }
+    wait_count_eq(mut live, item, before + pick.amount, 8u64, "Exact $item payment")?
+    wait_block_eq(mut live, pos.x, pos.y, pos.z, after, 8u64, "Harvest changed ${pos_key(pos)} to $after")?
+    live_wait_ticks(mut live, 4i64)?
+    let o: std.json.ObjectBuilder = obj_new()
+    o.push("item", kit.json_str(item))
+    o.push("row", kit.json_i64(pick.row))
+    o.push("picked", kit.json_i64(pick.amount))
+    o.push("before", kit.json_i64(before))
+    o.push("after", kit.json_i64(before + pick.amount))
+    let blocks: Vec<std.json.Value> = Vec.new<std.json.Value>()
+    blocks.push(kit.json_str(prior))
+    blocks.push(kit.json_str(after))
+    o.push("blocks", kit.json_list(move blocks))
+    if item == run_kiwi() {
+        let again: str = visit_command(mut live, "use ${pos.x} ${pos.y} ${pos.z}", .None)?
+        live_wait_ticks(mut live, 5i64)?
+        if !std.text.contains(again, "grown") || live_obs_count(mut live, item)? != before + pick.amount {
+            fail kit.tool_err("The unripe cluster should report growth without a second payment")
+        }
+        o.push("second_touch", kit.json_str(again))
+    }
+    HarvestInfo { evidence: obj_finish(move o), picked: pick.amount }
+}
+
+priv fn orchard_harvest(mut live: Live, pos: Pos3, item: str, after: str, cx: f64, cy: f64, cz: f64, cyaw: f64, cpitch: f64, standing: Vec<(Pos3, str)>) -> HarvestInfo needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { kit.ToolError } {
+    let got: HarvestInfo = harvest_ripe(mut live, pos, item, cx, cy, cz, cyaw, cpitch, after, 1i64, 2i64)?
+    let proven: Vec<str> = Vec.new<str>()
+    let i: u64 = 0u64
+    while i < standing.len() {
+        let pair: (Pos3, str) = standing[i].clone()
+        let actual: str = live_obs_block(mut live, pair.0.x, pair.0.y, pair.0.z)?
+        if actual != pair.1 {
+            fail kit.tool_err("Expected standing ${pair.1} at ${pos_key(pair.0)}, found $actual")
+        }
+        proven.push("${pos_key(pair.0)}=$actual")
+        i += 1u64
+    }
+    let merged: std.json.Value = kit.parse_json_str(got.evidence)?
+    let o: std.json.ObjectBuilder = obj_new()
+    o.push("harvest", merged)
+    o.push("standing", kit.json_str(std.text.join(proven, ", ")))
+    HarvestInfo { evidence: obj_finish(move o), picked: got.picked }
+}
+
+priv fn phase_landscape(mut live: Live) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { kit.ToolError } {
+    let kinds: Vec<str> = ["oak", "birch", "oak", "fancy_oak"]
+    let count: i64 = 0i64
+    let z: i64 = 24i64
+    while z <= 32i64 {
+        let x: i64 = -17i64
+        while x < 36i64 {
+            let kind: str = kinds[(count % 4i64).to_u64()].clone()
+            live_cmd(mut live, "place feature minecraft:$kind $x -60 $z")?
+            count += 1i64
+            x += 5i64
+        }
+        z += 8i64
+    }
+    let xs: Vec<i64> = [-21i64, 28i64, 35i64]
+    let xi: u64 = 0u64
+    while xi < xs.len() {
+        let zz: i64 = -8i64
+        while zz < 22i64 {
+            let kind: str = kinds[(count % 4i64).to_u64()].clone()
+            live_cmd(mut live, "place feature minecraft:$kind ${xs[xi]} -60 $zz")?
+            count += 1i64
+            zz += 6i64
+        }
+        xi += 1u64
+    }
+    let x2: i64 = -19i64
+    while x2 < 35i64 {
+        let kind: str = kinds[(count % 4i64).to_u64()].clone()
+        live_cmd(mut live, "place feature minecraft:$kind $x2 -60 -17")?
+        count += 1i64
+        x2 += 5i64
+    }
+    live_cmd(mut live, "fill 7 -61 -12 9 -61 -1 minecraft:packed_mud")?
+    let o: std.json.ObjectBuilder = obj_new()
+    o.push("vanilla_tree_requests", kit.json_i64(count))
+    o.push("path", kit.json_str("minecraft:packed_mud"))
+    obj_finish(move o)
+}
+
+priv fn phase_album(mut live: Live) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { kit.ToolError } {
+    live_cmd(mut live, "setblock -4 -50 -5 minecraft:barrier")?
+    live_cmd(mut live, "setblock 23 -54 20 minecraft:barrier")?
+    live_cmd(mut live, "time set 11000")?
+    let hidden: bool = match try live_key(mut live, "f1") {
+        .Ok { .. } => true,
+        .Err { .. } => false,
+    }
+    let frames: Vec<str> = Vec.new<str>()
+    let result: Result<bool, kit.ToolError> = try phase_album_frames(mut live, mut frames)
+    if hidden {
+        match try live_key(mut live, "f1") {
+            .Ok { .. } => {},
+            .Err { .. } => {},
+        }
+    }
+    match try live_cmd(mut live, "setblock -4 -50 -5 minecraft:air") {
+        .Ok { .. } => {},
+        .Err { .. } => {},
+    }
+    match try live_cmd(mut live, "setblock 23 -54 20 minecraft:air") {
+        .Ok { .. } => {},
+        .Err { .. } => {},
+    }
+    match result {
+        .Ok { .. } => {},
+        .Err { error } => fail error,
+    }
+    let out: Vec<std.json.Value> = Vec.new<std.json.Value>()
+    let i: u64 = 0u64
+    while i < frames.len() {
+        out.push(kit.json_str(frames[i]))
+        i += 1u64
+    }
+    let o: std.json.ObjectBuilder = obj_new()
+    o.push("captures", kit.json_list(move out))
+    obj_finish(move o)
+}
+
+priv fn phase_album_frames(mut live: Live, mut frames: Vec<str>) -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { kit.ToolError } {
+    live_photo_into(mut live, "sunfield", -3.5, -49.0, -4.5, -48.0, 32.0, mut frames)?
+    live_cmd(mut live, "time set 11600")?
+    live_photo_into(mut live, "evening", 23.5, -53.0, 20.5, 131.0, 22.0, mut frames)?
+    live_photo_into(mut live, "gate", 8.5, -60.0, -2.5, 0.0, 3.0, mut frames)?
+    live_cmd(mut live, "time set 4000")?
+    live_photo_into(mut live, "rows", 3.5, -60.0, 2.5, 0.0, 10.0, mut frames)?
+    live_photo_into(mut live, "kiwi", 11.5, -60.0, 2.5, 0.0, -11.0, mut frames)?
+    live_photo_into(mut live, "orchard", 13.8, -60.0, 10.5, -68.0, -8.0, mut frames)?
+    live_photo_into(mut live, "pear-tree", 16.7, -60.0, 15.45, 182.0, -11.0, mut frames)?
+    live_photo_into(mut live, "glasshouse", 14.6, -60.0, 3.5, -90.0, 8.0, mut frames)?
+    live_photo_into(mut live, "dock", 3.2, -60.0, 13.6, 44.0, 14.0, mut frames)?
+    live_photo_into(mut live, "farmer-at-rest", 1.5, -60.0, 13.3, 0.0, 21.0, mut frames)?
+    live_photo_into(mut live, "workbench", 6.9, -60.0, 12.8, 40.0, 14.0, mut frames)?
+    live_photo_into(mut live, "stall", 8.4, -60.0, 11.7, -31.5, 26.0, mut frames)?
+    live_photo_into(mut live, "stall-front", 9.5, -60.0, 11.8, 0.0, 30.0, mut frames)?
+    live_photo_into(mut live, "field-apron", 2.33, -60.0, 13.75, 29.0, 20.0, mut frames)?
+    live_photo_into(mut live, "vineyard", 8.5, -60.0, 2.5, -35.0, 0.0, mut frames)?
+    true
+}
+
+priv fn phase_physical(mut live: Live) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { kit.ToolError } {
+    live_slot(mut live, 7i64)?
+    live_teleport(mut live, 5.5, -60.0, 4.5, -90.0, 45.0)?
+    let before: i64 = live_obs_count(mut live, run_potato())?
+    let touch: Pos3 = pos_of(6i64, -60i64, 4i64)
+    if live_obs_block(mut live, touch.x, touch.y, touch.z)? != "techarium:crop_potato_3" {
+        fail kit.tool_err("Expected a second ripe potato")
+    }
+    live_interact(mut live, touch.x, touch.y, touch.z, "up")?
+    wait_block_eq(mut live, touch.x, touch.y, touch.z, "minecraft:air", 8u64, "Picked through right-click")?
+    live_wait_ticks(mut live, 6i64)?
+    let gain: i64 = live_obs_count(mut live, run_potato())? - before
+    if gain < 2i64 || gain > 5i64 {
+        fail kit.tool_err("Right-click paid $gain potatoes")
+    }
+    live_shot(mut live, "hand-pick")?
+    let o: std.json.ObjectBuilder = obj_new()
+    o.push("interaction", kit.json_str("use-on-block"))
+    o.push("site", kit.json_str(pos_key(touch)))
+    o.push("picked", kit.json_i64(gain))
+    o.push("item", kit.json_str(run_potato()))
+    obj_finish(move o)
+}
+
+priv fn live_photo_into(mut live: Live, name: str, x: f64, y: f64, z: f64, yaw: f64, pitch: f64, mut frames: Vec<str>) needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { kit.ToolError } {
+    let shot: str = live_photo(mut live, name, x, y, z, yaw, pitch)?
+    frames.push(kit.path_name(shot))
+}
+
+priv fn phase_guide(mut live: Live) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { kit.ToolError } {
+    live_key(mut live, "g")?
+    live_wait_frames(mut live, 10i64)?
+    let opened: str = "G"
+    if !live_screen_open(mut live)? {
+        live_cmd(mut live, "execute as @p at @s run techarium guide")?
+        opened = "/techarium guide"
+    }
+    wait_screen(mut live, true, 8u64, "Field Guide opened in the actual Minecraft client")?
+    live_wait_frames(mut live, 12i64)?
+    live_shot(mut live, "guide")?
+    let tabs: Map<str, str> = live_tree(mut live)?
+    if !tabs.contains("guide.tab.5") {
+        fail kit.tool_err("Guide did not publish six chapter controls")
+    }
+    live_key(mut live, "6")?
+    live_wait_frames(mut live, 6i64)?
+    if !live_screen_open(mut live)? {
+        fail kit.tool_err("Craft chapter closed the guide")
+    }
+    live_shot(mut live, "craft")?
+    let kit_sel: str = match tabs.lookup("guide.row.0") {
+        .Some(v) => v.clone(),
+        .None => "",
+    }
+    let tree2: Map<str, str> = live_tree(mut live)?
+    match tree2.lookup("guide.row.0") {
+        .Some(v) => {
+            kit_sel = v.clone()
+        },
+        .None => {},
+    }
+    live_key(mut live, "n")?
+    live_wait_frames(mut live, 6i64)?
+    if !live_screen_open(mut live)? {
+        fail kit.tool_err("Notes closed the guide")
+    }
+    live_shot(mut live, "shopping-list")?
+    if !live_tree(mut live)?.contains("guide.notes.save") {
+        fail kit.tool_err("No notebook control in the UI tree")
+    }
+    live_key(mut live, "n")?
+    if live_screen_open(mut live)? {
+        live_key(mut live, "escape")?
+    }
+    wait_screen(mut live, false, 6u64, "Field Guide closed")?
+    let chapters: Vec<std.json.Value> = Vec.new<std.json.Value>()
+    let c: u64 = 0u64
+    while c < 6u64 {
+        let s: str = ""
+        s.push_u64(c)
+        match tabs.lookup("guide.tab.$s") {
+            .Some(v) => chapters.push(kit.json_str(v)),
+            .None => fail kit.tool_err("Guide did not publish six chapter controls"),
+        }
+        c += 1u64
+    }
+    let captures: Vec<std.json.Value> = Vec.new<std.json.Value>()
+    captures.push(kit.json_str("guide.png"))
+    captures.push(kit.json_str("craft.png"))
+    captures.push(kit.json_str("shopping-list.png"))
+    let o: std.json.ObjectBuilder = obj_new()
+    o.push("opened_with", kit.json_str(opened))
+    o.push("chapters", kit.json_list(move chapters))
+    o.push("craft_selection", kit.json_str(kit_sel))
+    o.push("captures", kit.json_list(move captures))
+    obj_finish(move o)
+}
+
+priv fn phase_desk(mut live: Live) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { kit.ToolError } {
+    live_teleport(mut live, 8.5, -60.0, 1.5, 0.0, 7.0)?
+    live_key(mut live, "k")?
+    live_wait_frames(mut live, 12i64)?
+    let opened: str = "K"
+    if !live_screen_open(mut live)? {
+        live_cmd(mut live, "execute as @p at @s run techarium desk")?
+        opened = "/techarium desk"
+    }
+    wait_screen(mut live, true, 8u64, "Field Desk opened")?
+    live_wait_frames(mut live, 8i64)?
+    live_shot(mut live, "map")?
+    let tabs: Map<str, str> = live_tree(mut live)?
+    if !tabs.contains("desk.layer.3") || !tabs.contains("desk.tab.6") {
+        fail kit.tool_err("Plot map was not presented")
+    }
+    live_key(mut live, "right")?
+    live_shot(mut live, "irrigation")?
+    live_key(mut live, "2")?
+    let first_row: str = run_tree_line(mut live, "desk.line.0", 8u64, "First marked row")?
+    live_shot(mut live, "row-list")?
+    live_key(mut live, "3")?
+    let worker: str = run_worker_line(mut live, first_row)?
+    live_shot(mut live, "workers")?
+    let farmer_buttons: Map<str, str> = live_tree(mut live)?
+    match farmer_buttons.lookup("desk.cmd.0.1") {
+        .Some(v) => {
+            if v != "Start" {
+                fail kit.tool_err("Expected a paused Farmer")
+            }
+        },
+        .None => fail kit.tool_err("Expected a paused Farmer"),
+    }
+    live_key(mut live, "5")?
+    let recipes: Map<str, str> = run_recipes(mut live, worker)?
+    live_shot(mut live, "recipes")?
+    if live_screen_open(mut live)? {
+        live_key(mut live, "escape")?
+    }
+    wait_screen(mut live, false, 6u64, "Field Desk closed")?
+    let tab_list: Vec<std.json.Value> = Vec.new<std.json.Value>()
+    let t: u64 = 0u64
+    while t < 7u64 {
+        let s: str = ""
+        s.push_u64(t)
+        match tabs.lookup("desk.tab.$s") {
+            .Some(v) => tab_list.push(kit.json_str(v)),
+            .None => fail kit.tool_err("Plot map was not presented"),
+        }
+        t += 1u64
+    }
+    let controls: Vec<std.json.Value> = Vec.new<std.json.Value>()
+    let keys: Vec<str> = std.Map.keys<str, str>(farmer_buttons)
+    let ki: u64 = 0u64
+    while ki < keys.len() {
+        if std.text.starts_with(keys[ki], "desk.cmd.") {
+            match farmer_buttons.lookup(keys[ki]) {
+                .Some(v) => controls.push(kit.json_str(v)),
+                .None => {},
+            }
+        }
+        ki += 1u64
+    }
+    let recipe_lines: Vec<std.json.Value> = Vec.new<std.json.Value>()
+    let rkeys: Vec<str> = std.Map.keys<str, str>(recipes)
+    let ri: u64 = 0u64
+    while ri < rkeys.len() {
+        if std.text.starts_with(rkeys[ri], "desk.line.") {
+            match recipes.lookup(rkeys[ri]) {
+                .Some(v) => recipe_lines.push(kit.json_str(v)),
+                .None => {},
+            }
+        }
+        ri += 1u64
+    }
+    let o: std.json.ObjectBuilder = obj_new()
+    o.push("opened_with", kit.json_str(opened))
+    o.push("tabs", kit.json_list(move tab_list))
+    o.push("farmer", kit.json_str(worker))
+    o.push("controls", kit.json_list(move controls))
+    o.push("recipes", kit.json_list(move recipe_lines))
+    obj_finish(move o)
+}
+
+priv fn phase_commission(mut live: Live) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { kit.ToolError } {
+    live_teleport(mut live, 8.5, -60.0, -1.5, 0.0, 6.0)?
+    live_wait_ticks(mut live, 12i64)?
+    let sun: Vec<(Pos3, str)> = run_sunfield()
+    let probes: Vec<Pos3> = Vec.new<Pos3>()
+    let i: u64 = 0u64
+    while i < sun.len() {
+        probes.push(sun[i].0)
+        i += 1u64
+    }
+    let previous: Map<str, str> = live_obs_blocks(mut live, probes)?
+    let j: u64 = 0u64
+    while j < sun.len() {
+        let native: str = if sun[j].0.y == -61i64 { "minecraft:grass_block" } else { "minecraft:air" }
+        match previous.lookup(pos_key(sun[j].0)) {
+            .Some(b) => {
+                let want_key: str = pos_key(sun[j].0)
+                if b != native {
+                    fail kit.tool_err("Occupied Sunfield location at $want_key: $b")
+                }
+            },
+            .None => {
+                let miss_key: str = pos_key(sun[j].0)
+                fail kit.tool_err("Missing Sunfield probe $miss_key")
+            },
+        }
+        j += 1u64
+    }
+    let cursor: u64 = live_obs_mark(mut live)?
+    let proposed: str = visit_command(mut live, "example", .Some("Building Sunfield"))?
+    if !std.text.contains(proposed, "16 rows and 95 harvest sites") {
+        fail kit.tool_err("Sunfield proposal mismatch: $proposed")
+    }
+    let ready: str = live_obs_receipt(mut live, cursor, "Sunfield is ready", 45u64)?
+    live_wait_ticks(mut live, 12i64)?
+    let verify: Vec<Pos3> = Vec.new<Pos3>()
+    let v: u64 = 0u64
+    while v < sun.len() {
+        verify.push(sun[v].0)
+        v += 1u64
+    }
+    verify.push(pos_of(15i64, -60i64, 4i64))
+    verify.push(pos_of(19i64, -60i64, 6i64))
+    let actual: Map<str, str> = live_obs_blocks(mut live, verify)?
+    let k: u64 = 0u64
+    while k < sun.len() {
+        let want: str = "techarium:${sun[k].1}"
+        match actual.lookup(pos_key(sun[k].0)) {
+            .Some(b) => {
+                let at_key: str = pos_key(sun[k].0)
+                if b != want {
+                    fail kit.tool_err("Expected $want at $at_key, found $b")
+                }
+            },
+            .None => {
+                let miss_key: str = pos_key(sun[k].0)
+                fail kit.tool_err("Missing Sunfield block $miss_key")
+            },
+        }
+        k += 1u64
+    }
+    let greenhouse: str = match actual.lookup(pos_key(pos_of(15i64, -60i64, 4i64))) {
+        .Some(b) => b.clone(),
+        .None => fail kit.tool_err("Missing greenhouse crop"),
+    }
+    if !std.text.starts_with(greenhouse, "techarium:crop_blueberry_") {
+        fail kit.tool_err("Missing greenhouse blueberry")
+    }
+    let field_crop: str = match actual.lookup(pos_key(pos_of(19i64, -60i64, 6i64))) {
+        .Some(b) => b.clone(),
+        .None => fail kit.tool_err("Missing field crop"),
+    }
+    if !std.text.starts_with(field_crop, "techarium:crop_wheat_") {
+        fail kit.tool_err("Missing field crop")
+    }
+    let o: std.json.ObjectBuilder = obj_new()
+    o.push("built", kit.json_str(proposed))
+    o.push("ready", kit.json_str(ready))
+    o.push("verified_blocks", kit.json_u64(actual.len()))
+    o.push("greenhouse_crop", kit.json_str(greenhouse))
+    o.push("field_crop", kit.json_str(field_crop))
+    obj_finish(move o)
+}

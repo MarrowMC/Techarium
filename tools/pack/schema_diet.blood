@@ -1,0 +1,70 @@
+namespace pack
+
+// Pack diet rules: optional nested rules.diet with the 8 canonical
+// DietRules knobs. Mirrors the agronomy shape so layer merging and
+// validation stay identical.
+
+priv fn pack_diet_switches() -> Vec<str> {
+    ["enabled", "reward_buffs", "fatigue"]
+}
+
+priv fn pack_diet_numbers() -> Vec<(str, u64, u64)> {
+    [
+        ("decay_per_meal", 0u64, 50u64),
+        ("gain_per_group", 1u64, 100u64),
+        ("buff_threshold_groups", 1u64, 6u64),
+        ("fatigue_window", 1u64, 32u64),
+        ("fatigue_floor_pct", 10u64, 100u64),
+    ]
+}
+
+priv fn pack_diet_defaults() -> std.json.Value {
+    let keys: Vec<str> = [
+        "enabled",
+        "reward_buffs",
+        "fatigue",
+        "decay_per_meal",
+        "gain_per_group",
+        "buff_threshold_groups",
+        "fatigue_window",
+        "fatigue_floor_pct",
+    ]
+    let vals: Vec<std.json.Value> = [
+        kit.json_bool(true),
+        kit.json_bool(true),
+        kit.json_bool(false),
+        kit.json_u64(8u64),
+        kit.json_u64(28u64),
+        kit.json_u64(4u64),
+        kit.json_u64(10u64),
+        kit.json_u64(50u64),
+    ]
+    pack_obj_of(move keys, move vals)
+}
+
+priv fn pack_rules_diet(diet: std.json.Value) fails { kit.ToolError } {
+    let switches: Vec<str> = pack_diet_switches()
+    let numbers: Vec<(str, u64, u64)> = pack_diet_numbers()
+    let dreq: Vec<str> = Vec.new<str>()
+    let si: u64 = 0u64
+    while si < switches.len() {
+        dreq.push(switches[si].clone())
+        si += 1u64
+    }
+    let ni: u64 = 0u64
+    while ni < numbers.len() {
+        dreq.push(numbers[ni].0.clone())
+        ni += 1u64
+    }
+    pack_fields(diet, "rules.diet", dreq, Vec.new<str>())?
+    pack_flags(diet, switches, "rules.diet")?
+    let a: u64 = 0u64
+    while a < numbers.len() {
+        let key: str = numbers[a].0.clone()
+        let fv: std.json.Value = pack_req(diet, key)?
+        let w: str = "rules.diet."
+        w.push(key)
+        let _ = pack_integer_u(fv, w, numbers[a].1, numbers[a].2)?
+        a += 1u64
+    }
+}

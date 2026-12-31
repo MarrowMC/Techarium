@@ -1,0 +1,185 @@
+namespace farm_art
+
+// Assemble every farm block from the catalog and declarative tools/farm_art/art/
+// library: block textures, block models, and blockstates.
+
+@derive(std.Json)
+priv struct CropJson {
+    pub id: str
+    pub habit: str
+}
+
+@derive(std.Json)
+priv struct CropsDoc {
+    pub crops: Vec<CropJson>
+}
+
+priv struct CropEntry {
+    pub name: str
+    pub habit: str
+}
+
+priv fn valid_identity(id: str) -> bool {
+    let parts: Vec<str> = kit.str_split_byte(id, ':')
+    if parts.len() != 2u64 {
+        return false
+    }
+    if parts[0].len() == 0u64 || parts[1].len() == 0u64 {
+        return false
+    }
+    if !valid_ns(parts[0], false) {
+        return false
+    }
+    if !valid_ns(parts[1], true) {
+        return false
+    }
+    let segs: Vec<str> = kit.str_split_byte(parts[1], '/')
+    let i: u64 = 0u64
+    while i < segs.len() {
+        if segs[i] == "" || segs[i] == "." || segs[i] == ".." {
+            return false
+        }
+        i += 1u64
+    }
+    true
+}
+
+priv fn valid_ns(s: str, slash: bool) -> bool {
+    let raw: [u8] = std.bytes.of_str(s)
+    let i: u64 = 0u64
+    while i < raw.len() {
+        let b: u8 = raw[i]
+        let ok: bool = b >= 'a' && b <= 'z' || b >= '0' && b <= '9' || b == '_' || b == '.' || b == '-'
+        let ok2: bool = ok || slash && b == '/'
+        if !ok2 {
+            return false
+        }
+        i += 1u64
+    }
+    true
+}
+
+priv fn parse_crops(text: str) -> Vec<CropEntry> fails { kit.ToolError } {
+    let doc: CropsDoc = try {
+        std.json.decode(text)?
+    } catch { e =>
+        fail kit.tool_err("farm_art: bad crops.json")
+    }
+    let out: Vec<CropEntry> = Vec.new<CropEntry>()
+    let seen: Vec<str> = Vec.new<str>()
+    let i: u64 = 0u64
+    while i < doc.crops.len() {
+        let id: str = doc.crops[i].id.clone()
+        let habit: str = doc.crops[i].habit.clone()
+        if habit != "root" && habit != "field" && habit != "bush" && habit != "vine" && habit != "canopy" && habit != "tree" && habit != "fungus" && habit != "wet" && habit != "specialty" {
+            fail kit.tool_err("farm_art: unknown habit $habit")
+        }
+        if !valid_identity(id) {
+            fail kit.tool_err("farm_art: bad identity $id")
+        }
+        let parts: Vec<str> = kit.str_split_byte(id, ':')
+        let name: str = parts[1].clone()
+        if seen.contains(name.clone()) {
+            fail kit.tool_err("farm_art: duplicate block path techarium:$name")
+        }
+        seen.push(name.clone())
+        out.push(CropEntry { name: move name, habit: move habit })
+        i += 1u64
+    }
+    out
+}
+
+priv fn crop_models(crops: Vec<CropEntry>, lib: ArtLib) -> Vec<Model> needs { std.sys.Fs } fails { kit.ToolError } {
+    let out: Vec<Model> = Vec.new<Model>()
+    let i: u64 = 0u64
+    while i < crops.len() {
+        let stage: u64 = 0u64
+        while stage < 4u64 {
+            let block: str = "crop_"
+            block.push(crops[i].name)
+            block.push("_")
+            block.push_u64(stage)
+            out.push(crop_model(block, crops[i].name, crops[i].habit, stage, lib)?)
+            stage += 1u64
+        }
+        i += 1u64
+    }
+    out
+}
+
+pub fn build(out_dir: str, quiet: bool) needs { std.sys.Fs, std.sys.Stdio } fails { kit.ToolError } {
+    let cat: str = kit.path_join(kit.path_join(kit.path_join(out_dir, "assets"), "techarium"), "catalog")
+    let crops_text: str = kit.read_text_file(kit.path_join(cat, "crops.json"))?
+    let recipes_text: str = kit.read_text_file(kit.path_join(cat, "recipes.json"))?
+    let rules_text: str = kit.read_text_file(kit.path_join(cat, "rules.json"))?
+    let crops: Vec<CropEntry> = parse_crops(crops_text)?
+    kit.parse_json_str(recipes_text)?
+    kit.parse_json_str(rules_text)?
+    let lib: ArtLib = art_load(out_dir)?
+    let models: Vec<Model> = crop_models(crops, lib)?
+    push_all_blocks(mut models, lib)?
+    let mats: Map<str, Tile> = art_surfaces(lib)?
+    write_pack(out_dir, models, mats, lib)?
+    if !quiet {
+        let msg: str = "farm_art: wrote "
+        msg.push_u64(models.len())
+        msg.push(" blocks")
+        kit.print_line(msg)
+    }
+}
+
+pub struct ShowcaseBlock {
+    pub id: str
+    pub textures: Map<str, kit.Image>
+    pub model_json: str
+}
+
+priv fn showcase_one(id: str, m: Model, mats: Map<str, Tile>, opaque: Vec<str>) -> ShowcaseBlock {
+    let enc: Encoded = model_encode(m, opaque)
+    let texs: Map<str, kit.Image> = Map.new<str, kit.Image>()
+    let i: u64 = 0u64
+    while i < enc.names.len() {
+        let tname: str = enc.names[i].clone()
+        match m.tiles.get_view(tname.clone()) {
+            .Some { value } => texs.insert(tname.clone(), clone_image(value.img)),
+            .None => match mats.get_view(tname.clone()) {
+                .Some { value } => texs.insert(tname.clone(), clone_image(value.img)),
+                .None => assert false
+            }
+        }
+        i += 1u64
+    }
+    ShowcaseBlock { id: id.clone(), textures: move texs, model_json: enc.json.clone() }
+}
+
+priv fn showcase_block(lib: ArtLib, name: str) -> Model needs { std.sys.Fs } fails { kit.ToolError } {
+    match lib.blocks.lookup(name.clone()) {
+        .Some(spec) => build_block_model(name, spec, lib)?,
+        .None => fail kit.tool_err("farm_art: missing showcase block '$name'")
+    }
+}
+
+pub fn showcase_blocks(root_dir: str) -> Vec<ShowcaseBlock> needs { std.sys.Fs } fails { kit.ToolError } {
+    let lib: ArtLib = art_load(root_dir)?
+    let mats: Map<str, Tile> = art_surfaces(lib)?
+    let opaque: Vec<str> = opaque_names(mats)
+    let out: Vec<ShowcaseBlock> = Vec.new<ShowcaseBlock>()
+    out.push(showcase_one("soil_bed", showcase_block(lib, "soil_bed")?, mats, opaque))
+    out.push(showcase_one("oven", showcase_block(lib, "oven")?, mats, opaque))
+    out.push(showcase_one("crate", showcase_block(lib, "crate")?, mats, opaque))
+    out.push(showcase_one("hedge", showcase_block(lib, "hedge")?, mats, opaque))
+    out.push(showcase_one("seed_market", showcase_block(lib, "seed_market")?, mats, opaque))
+    out.push(showcase_one("trellis", showcase_block(lib, "trellis")?, mats, opaque))
+    out.push(showcase_one("trellis_beam", showcase_block(lib, "trellis_beam")?, mats, opaque))
+    out.push(showcase_one("crop_kiwi_3", crop_model("crop_kiwi_3", "kiwi", "canopy", 3u64, lib)?, mats, opaque))
+    out.push(showcase_one("crop_tomato_3", crop_model("crop_tomato_3", "tomato", "vine", 3u64, lib)?, mats, opaque))
+    out.push(showcase_one("crop_barley_3", crop_model("crop_barley_3", "barley", "field", 3u64, lib)?, mats, opaque))
+    out.push(showcase_one("orchard_trunk", showcase_block(lib, "orchard_trunk")?, mats, opaque))
+    out.push(showcase_one("orchard_bough", showcase_block(lib, "orchard_bough")?, mats, opaque))
+    out.push(showcase_one("crop_apple_3", crop_model("crop_apple_3", "apple", "tree", 3u64, lib)?, mats, opaque))
+    out.push(showcase_one("wok", showcase_block(lib, "wok")?, mats, opaque))
+    out.push(showcase_one("steamer", showcase_block(lib, "steamer")?, mats, opaque))
+    out.push(showcase_one("crop_mango_3", crop_model("crop_mango_3", "mango", "tree", 3u64, lib)?, mats, opaque))
+    out.push(showcase_one("crop_coconut_3", crop_model("crop_coconut_3", "coconut", "tree", 3u64, lib)?, mats, opaque))
+    out
+}

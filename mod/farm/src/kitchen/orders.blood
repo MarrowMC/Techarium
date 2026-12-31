@@ -1,0 +1,292 @@
+namespace farm
+
+/// A held or running batch owns its actual ingredients. Once finished it owns
+/// only products. Neither a retry nor a recipe reload can spend those inputs again.
+@derive(Eq, std.Json)
+pub enum KitchenPhase {
+    Queued
+    Reserved(BatchPlan)
+    Working { started: u64, plan: BatchPlan }
+    Ready(Vec<Product>)
+}
+
+/// The formula is pinned when ordered. The host can keep an order referencing
+/// a removed publisher, show its name, or cancel it without a replacement.
+@derive(Eq, std.Json)
+@std.Json(deny_unknown_fields: true)
+pub struct KitchenOrder {
+    pub id: u64
+    pub recipe: Recipe
+    pub batches: u32
+    pub remaining: u32
+    pub first_due: u64
+    pub due: u64
+    pub interval: u64
+    pub phase: KitchenPhase
+}
+
+@derive(Eq, std.Json)
+@std.Json(deny_unknown_fields: true)
+pub struct Kitchen {
+    pub version: u32 = 1
+    pub next_id: u64 = 1
+    pub last_event: u64 = 0
+    pub orders: Vec<KitchenOrder> = []
+    pub stores: Vec<KitchenStore> = []
+}
+
+/// The next useful tick is absent when the station needs an external change.
+@derive(Eq)
+pub struct StationReport {
+    pub status: str
+    pub detail: str = ""
+    pub order: u64 = 0
+    pub recipe: str = ""
+    pub wake_at: Option<u64> = .None
+}
+
+priv fn station_report(o: KitchenOrder, status: str, detail: str, wake_at: Option<u64> = .None) -> StationReport {
+    StationReport { status: status.clone(), detail: detail.clone(), order: o.id, recipe: o.recipe.id.clone(), wake_at }
+}
+
+priv fn order_index(kitchen: Kitchen, id: u64) -> Option<u64> {
+    for i in 0..kitchen.orders.len() { if kitchen.orders[i].id == id { return .Some(i) } }
+    .None
+}
+
+priv fn check_schedule(r: Recipe, batches: u32, due: u64, interval: u64) -> Result<(), str> {
+    if batches == 0 { return .Err("Choose at least one batch") }
+    if r.ticks.to_u64() * batches.to_u64() > std.u64.MAX - due || interval > std.u64.MAX - due {
+        return .Err("Schedule outside the active clock")
+    }
+    .Ok(())
+}
+
+/// Set interval to zero for a one-time request. A standing order skips missed
+/// occurrences and always keeps its original schedule. Time is active ticks.
+pub fn place_order(mut kitchen: Kitchen, book: RecipeBook, recipe: str, batches: u32,
+    due: u64, interval: u64) -> Result<u64, str> {
+    if kitchen.version != 1 { return .Err("Unsupported kitchen version") }
+    if kitchen.orders.len() >= 128 { return .Err("Order board full") }
+    if kitchen.next_id == 0 || kitchen.next_id == std.u64.MAX { return .Err("No free order numbers") }
+    let .Some(index) = recipe_index(book, recipe) else { return .Err("Missing recipe $recipe") }
+    let r: view Recipe = book.recipes[index]
+    check_formula(r)?
+    check_schedule(r, batches, due, interval)?
+    let id = kitchen.next_id
+    kitchen.next_id += 1
+    kitchen.orders.push(KitchenOrder {
+        id, recipe: r.to_owned(), batches, remaining: batches, first_due: due, due, interval, phase: .Queued
+    })
+    .Ok(id)
+}
+
+/// Check the terms of a saved order before offering, reserving or starting it.
+pub fn check_order_recipe(book: RecipeBook, saved: Recipe) -> Result<(), str> {
+    let .Some(i) = recipe_index(book, saved.id) else { return .Err("Missing recipe ${saved.id}") }
+    let next: view Recipe = book.recipes[i]
+    // A translated title never changes an order's terms.
+    if next.station != saved.station || next.inputs != saved.inputs || next.ticks != saved.ticks
+        || next.output != saved.output || next.count != saved.count || next.byproducts != saved.byproducts
+        || next.container != saved.container || next.nutrition != saved.nutrition {
+        return .Err("Recipe ${saved.id} changed. Restore it or cancel this order")
+    }
+    .Ok(())
+}
+
+// The caller places the paid plan directly in a reservation or a running job.
+priv fn pay_batch(mut kitchen: Kitchen, mut pantry: Stock, i: u64) -> Result<BatchPlan, str> {
+    let plan = plan_formula(pantry, kitchen.stores, kitchen.orders[i].recipe, 1)?
+    let edit = draw_batch(pantry, kitchen.stores, plan)?
+    commit_draw(mut pantry, mut kitchen.stores.view_of_mut(), move edit)
+    .Ok(move plan)
+}
+
+/// Prepay the next batch, so a competing press cannot use the pie apples.
+/// This is separate from the player's general reserve on each stock item.
+pub fn reserve_order(mut kitchen: Kitchen, mut pantry: Stock, book: RecipeBook, id: u64) -> Result<(), str> {
+    let .Some(i) = order_index(kitchen, id) else { return .Err("Unknown order $id") }
+    if !(kitchen.orders[i].phase is .Queued) { return .Err("Order $id already owns a batch") }
+    check_order_recipe(book, kitchen.orders[i].recipe)?
+    let plan = pay_batch(mut kitchen, mut pantry, i)?
+    kitchen.orders[i].phase = .Reserved(move plan)
+    .Ok(())
+}
+
+priv fn return_inputs(mut recovery: Stock, plan: BatchPlan) -> Result<(), str> {
+    let goods = [Product { item: w.item.clone(), count: w.count } for w in plan.withdrawals]
+    receive_goods(mut recovery, goods)
+}
+
+/// Cancel all future batches. Return the actual substitutes if still raw,
+/// or the complete finished manifest if already cooked. A full recovery
+/// store leaves the order and its contents untouched.
+pub fn cancel_order(mut kitchen: Kitchen, mut recovery: Stock, id: u64, now: u64) -> Result<(), str> {
+    if now < kitchen.last_event { return .Err("Clock precedes the last kitchen event") }
+    let .Some(i) = order_index(kitchen, id) else { return .Err("Unknown order $id") }
+    match kitchen.orders[i].phase {
+        .Queued => {}
+        .Reserved(plan) => return_inputs(mut recovery, plan)?
+        .Working { started, plan } => {
+            if now < started { return .Err("Clock precedes the start of order $id") }
+            if now - started >= kitchen.orders[i].recipe.ticks.to_u64() {
+                receive_goods(mut recovery, plan.products)?
+            } else {
+                return_inputs(mut recovery, plan)?
+            }
+        }
+        .Ready(goods) => receive_goods(mut recovery, goods)?
+    }
+    kitchen.orders.retain { order => order.id != id }
+    kitchen.last_event = now
+    .Ok(())
+}
+
+// Called only after the complete manifest has crossed into the destination.
+priv fn schedule_next(mut o: KitchenOrder, now: u64) -> bool {
+    if o.remaining > 1 {
+        o.remaining -= 1
+        // Let older waiting orders have a turn between batches. Recurrences
+        // remain aligned to the first due tick even after a delayed delivery.
+        o.due = now
+    } else {
+        if o.interval == 0 || now < o.first_due { return false }
+        let step = o.interval - (now - o.first_due) % o.interval
+        if step > std.u64.MAX - now { return false }
+        if o.recipe.ticks.to_u64() * o.batches.to_u64() > std.u64.MAX - (now + step) { return false }
+        o.due = now + step
+        o.remaining = o.batches
+    }
+    o.phase = .Queued
+    true
+}
+
+priv fn finish_batch(mut kitchen: Kitchen, mut output: Stock, i: u64, now: u64) -> StationReport {
+    if kitchen.orders[i].phase is .Working { started, plan } {
+        let duration = kitchen.orders[i].recipe.ticks.to_u64()
+        if now < started || duration > std.u64.MAX - started {
+            return station_report(kitchen.orders[i], "waiting", "Active clock outside the saved batch")
+        }
+        if now - started < duration {
+            let end = started + duration
+            return station_report(kitchen.orders[i], "working", "${end - now} ticks left", .Some(end))
+        }
+        let goods = plan.products.clone()
+        kitchen.orders[i].phase = .Ready(move goods)
+        kitchen.last_event = now
+    }
+    let .Ready(goods) = kitchen.orders[i].phase else {
+        return station_report(kitchen.orders[i], "waiting", "No prepared batch")
+    }
+    if receive_goods(mut output, goods) is .Err(why) {
+        return station_report(kitchen.orders[i], "blocked", "${kitchen.orders[i].recipe.name} ready. $why")
+    }
+    let id = kitchen.orders[i].id
+    let station = kitchen.orders[i].recipe.station.clone()
+    let report = station_report(kitchen.orders[i], "delivered",
+        "Delivered ${kitchen.orders[i].recipe.count} x ${kitchen.orders[i].recipe.name}")
+    kitchen.last_event = now
+    if !schedule_next(mut kitchen.orders[i], now) {
+        kitchen.orders.retain { order => order.id != id }
+    }
+    for o in kitchen.orders {
+        if o.recipe.station != station { continue }
+        let wake = std.num.max(o.due, now)
+        if wake < (report.wake_at ?? std.u64.MAX) { report.wake_at = .Some(wake) }
+    }
+    move report
+}
+
+priv fn start_batch(mut kitchen: Kitchen, mut pantry: Stock, book: RecipeBook, i: u64, now: u64) -> Result<(), str> {
+    check_order_recipe(book, kitchen.orders[i].recipe)?
+    if kitchen.orders[i].recipe.ticks.to_u64() > std.u64.MAX - now {
+        return .Err("Batch would finish beyond the active clock")
+    }
+    let paid = match kitchen.orders[i].phase {
+        .Queued => pay_batch(mut kitchen, mut pantry, i)?
+        .Reserved(plan) => plan.clone()
+        _ => return .Err("Station already owns a batch")
+    }
+    kitchen.orders[i].phase = .Working { started: now, plan: move paid }
+    kitchen.last_event = now
+    .Ok(())
+}
+
+// Move the paid plan without copying all its source lines on every paused tick.
+priv fn defer_work(move phase: KitchenPhase, delay: u64, duration: u64) -> KitchenPhase {
+    match move phase {
+        .Working { started, plan } => {
+            let shifted = started + delay
+            // Beyond the last representable finish tick, keep the ingredients
+            // recoverable without inventing time or wrapping a deadline.
+            if duration > std.u64.MAX - shifted { return .Reserved(move plan) }
+            .Working { started: shifted, plan: move plan }
+        }
+        .Queued => .Queued
+        .Reserved(plan) => .Reserved(move plan)
+        .Ready(products) => .Ready(move products)
+    }
+}
+
+/// At the beginning of a plot turn exclude the time of missing equipment.
+/// Passing no stations suspends all running work. Replaying a turn has no effect.
+fn pause_stations(mut kitchen: Kitchen, available: [str], now: u64, elapsed: u32) {
+    if elapsed == 0 || now <= kitchen.last_event { return }
+    let delay = std.num.min(now - kitchen.last_event, elapsed.to_u64())
+    let changed = false
+    for i in 0..kitchen.orders.len() {
+        let .Working { started, .. } = kitchen.orders[i].phase else { continue }
+        if started > now - delay { continue }
+        let present: bool = for name in available {
+            if name == kitchen.orders[i].recipe.station { break true }
+        } else { false }
+        if present { continue }
+        let duration = kitchen.orders[i].recipe.ticks.to_u64()
+        let phase = std.mem.replace(mut kitchen.orders[i].phase, .Queued)
+        kitchen.orders[i].phase = defer_work(move phase, delay, duration)
+        changed = true
+    }
+    if changed { kitchen.last_event = now }
+}
+
+// A pack change can block future production without taking ownership of a
+// paid batch. A raw reservation stays refundable until its recipe is allowed.
+fn work_station_if(mut kitchen: Kitchen, mut pantry: Stock, mut output: Stock, book: RecipeBook,
+    station: str, now: u64, permits: Recipe -> bool) -> StationReport from { permits } {
+    if !kitchen_station(station) { return StationReport { status: "waiting", detail: "Unknown station $station" } }
+    if now < kitchen.last_event {
+        return StationReport { status: "waiting", detail: "Clock precedes the last kitchen event", wake_at: .Some(kitchen.last_event) }
+    }
+    let due = Vec.new<u64>()
+    let future: Option<u64> = .None
+    for i in 0..kitchen.orders.len() {
+        let o: view KitchenOrder = kitchen.orders[i]
+        if o.recipe.station != station { continue }
+        if o.phase is .Working || o.phase is .Ready { return finish_batch(mut kitchen, mut output, i, now) }
+        if !permits(o.recipe) { continue }
+        if o.due <= now {
+            due.push(i)
+        } else if future is .Some(previous) {
+            if o.due < kitchen.orders[previous].due { future = .Some(i) }
+        } else { future = .Some(i) }
+    }
+    due.sort_by { a, b => kitchen.orders[a].due.cmp(kitchen.orders[b].due) }
+    let waiting: Option<StationReport> = .None
+    for i in due {
+        if output.locked { return station_report(kitchen.orders[i], "waiting", "Destination locked") }
+        if start_batch(mut kitchen, mut pantry, book, i, now) is .Err(why) {
+            if waiting.is_none() { waiting = .Some(station_report(kitchen.orders[i], "waiting", why)) }
+            continue
+        }
+        return finish_batch(mut kitchen, mut output, i, now)
+    }
+    if waiting is .Some(report) {
+        if future is .Some(i) { report.wake_at = .Some(kitchen.orders[i].due) }
+        return move report
+    }
+    if future is .Some(i) {
+        let tick = kitchen.orders[i].due
+        return station_report(kitchen.orders[i], "waiting", "Scheduled for tick $tick", .Some(tick))
+    }
+    StationReport { status: "idle" }
+}

@@ -1,0 +1,4 @@
+Workspace {
+    members: ["farm", "addon", "author"]
+    toolchain: "0.0.28"
+}

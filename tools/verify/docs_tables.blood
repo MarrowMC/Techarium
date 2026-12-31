@@ -1,0 +1,237 @@
+namespace verify
+
+// Table shape and prose-style checks for canonical docs.
+priv fn docs_strip_spans(line: str) -> str {
+    let raw: [u8] = std.bytes.of_str(line)
+    let out: str = ""
+    let i: u64 = 0u64
+    while i < raw.len() {
+        if raw[i] == '`' {
+            let j: u64 = i + 1u64
+            while j < raw.len() && raw[j] != '`' {
+                j += 1u64
+            }
+            if j < raw.len() {
+                i = j + 1u64
+            } else {
+                out.push(kit.slice_str(line, i, raw.len()))
+                break
+            }
+        } else {
+            let j: u64 = i + 1u64
+            while j < raw.len() && raw[j] != '`' {
+                j += 1u64
+            }
+            out.push(kit.slice_str(line, i, j))
+            i = j
+        }
+    }
+    out
+}
+
+priv fn docs_has_curly(s: str) -> bool {
+    s.contains("‘") || s.contains("’") || s.contains("“") || s.contains("”")
+}
+
+priv fn docs_is_word_byte(b: u8) -> bool {
+    (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_'
+}
+
+priv fn docs_find_word(hay: str, word: str) -> bool {
+    let raw: [u8] = std.bytes.of_str(hay)
+    let wraw: [u8] = std.bytes.of_str(word)
+    if wraw.len() == 0u64 || wraw.len() > raw.len() {
+        return false
+    }
+    let i: u64 = 0u64
+    while i + wraw.len() <= raw.len() {
+        let k: u64 = 0u64
+        while k < wraw.len() && raw[i + k] == wraw[k] {
+            k += 1u64
+        }
+        if k == wraw.len() {
+            let left_ok: bool = if i == 0u64 { true } else { !docs_is_word_byte(raw[i - 1u64]) }
+            let right_at: u64 = i + wraw.len()
+            let right_ok: bool = if right_at >= raw.len() { true } else { !docs_is_word_byte(raw[right_at]) }
+            if left_ok && right_ok {
+                return true
+            }
+        }
+        i += 1u64
+    }
+    false
+}
+
+priv fn docs_slop_hit(no_code: str) -> str {
+    let lower: str = std.text.ascii_lower_str(no_code)
+    let words: Vec<str> = ["delve", "tapestry", "robust", "seamless", "seamlessly", "comprehensive", "cutting-edge", "elevate", "meticulously", "empowers", "leverage", "foster", "pivotal", "realm", "nuance", "utilize"]
+    let wi: u64 = 0u64
+    while wi < words.len() {
+        if docs_find_word(lower, words[wi]) {
+            return words[wi].clone()
+        }
+        wi += 1u64
+    }
+    ""
+}
+
+// Code references carry a trailing :line suffix (tools/kit/image.blood:60).
+// The path check applies to the file part; the suffix is never a real file.
+priv fn docs_strip_line_ref(tok: str) -> str {
+    let raw: [u8] = std.bytes.of_str(tok)
+    let i: u64 = raw.len()
+    while i > 0u64 && raw[i - 1u64] >= '0' && raw[i - 1u64] <= '9' {
+        i -= 1u64
+    }
+    if i < raw.len() && i > 0u64 && raw[i - 1u64] == ':' {
+        kit.slice_str(tok, 0u64, i - 1u64)
+    } else {
+        tok.clone()
+    }
+}
+
+priv fn docs_is_tracked_path(tok: str) -> bool {
+    let tracked: bool = tok.starts_with("tools/") || tok.starts_with("mod/") || tok.starts_with("design/") || tok.starts_with("examples/") || tok.starts_with("docs/") || tok.starts_with("proof/") || tok.starts_with("work/") || tok.starts_with("dist/") || tok.starts_with("build/")
+    if !tracked {
+        return false
+    }
+    if tok.contains("*") || tok.contains("<") || tok.contains(" ") {
+        return false
+    }
+    true
+}
+
+priv fn docs_count_byte(s: str, b: u8) -> u64 {
+    let raw: [u8] = std.bytes.of_str(s)
+    let n: u64 = 0u64
+    let i: u64 = 0u64
+    while i < raw.len() {
+        if raw[i] == b {
+            n += 1u64
+        }
+        i += 1u64
+    }
+    n
+}
+
+priv fn docs_check_words(sentence: str, rel: str, no: u64, mut warnings: Vec<str>) {
+    let parts: Vec<str> = sentence.split(" ")
+    let n: u64 = 0u64
+    let i: u64 = 0u64
+    while i < parts.len() {
+        if parts[i].len() > 0u64 {
+            n += 1u64
+        }
+        i += 1u64
+    }
+    if n > 25u64 {
+        warnings.push("$rel:$no: long sentence ($n words)")
+    }
+}
+
+priv fn docs_warn_long(plain: str, rel: str, no: u64, mut warnings: Vec<str>) {
+    let raw: [u8] = std.bytes.of_str(plain)
+    let start: u64 = 0u64
+    let i: u64 = 0u64
+    while i < raw.len() {
+        if (raw[i] == '.' || raw[i] == '!' || raw[i] == '?') && i + 1u64 < raw.len() && (raw[i + 1u64] == ' ' || raw[i + 1u64] == '\t') {
+            docs_check_words(kit.slice_str(plain, start, i + 1u64), rel, no, mut warnings)
+            i += 2u64
+            while i < raw.len() && (raw[i] == ' ' || raw[i] == '\t') {
+                i += 1u64
+            }
+            start = i
+        } else {
+            i += 1u64
+        }
+    }
+    if start < raw.len() {
+        docs_check_words(kit.slice_str(plain, start, raw.len()), rel, no, mut warnings)
+    }
+}
+
+priv fn docs_is_prose_exempt(t: str) -> bool {
+    if t.starts_with("#") || t.starts_with("|") || t.starts_with("-") {
+        return true
+    }
+    let raw: [u8] = std.bytes.of_str(t)
+    if raw.len() >= 2u64 && raw[0] >= '1' && raw[0] <= '5' && raw[1] == '.' {
+        return true
+    }
+    false
+}
+
+priv fn docs_table_step(t: str, lines: Vec<str>, idx: u64, rel: str, no: u64, mut in_table: bool, mut table_rows: u64, mut tables: u64, mut errors: Vec<str>) {
+    if t.starts_with("|") && t.ends_with("|") {
+        let cols: u64 = docs_count_byte(t, '|') - 1u64
+        if !in_table {
+            in_table = true
+            tables += 1u64
+            table_rows = 0u64
+            let prev: u64 = 0u64
+            let has_prev: bool = false
+            if idx >= 2u64 {
+                let p: u64 = idx - 2u64
+                loop {
+                    if !lines[p].trim().is_empty() {
+                        prev = p
+                        has_prev = true
+                        break
+                    }
+                    if p == 0u64 {
+                        break
+                    }
+                    p -= 1u64
+                }
+            }
+            if !has_prev || lines[prev].trim().starts_with("#") {
+                errors.push("$rel:$no: table missing summary sentence above it")
+            }
+        }
+        table_rows += 1u64
+        if cols > 6u64 {
+            errors.push("$rel:$no: table has $cols columns (max 6)")
+        }
+    } else if in_table {
+        let body_rows: u64 = if table_rows > 2u64 { table_rows - 2u64 } else { 0u64 }
+        if body_rows > 40u64 {
+            errors.push("$rel:$no: table exceeds 40 rows")
+        }
+        in_table = false
+    }
+}
+
+priv fn docs_prose_checks(line: str, t: str, no_code: str, rel: str, no: u64, doc_path: str, doc_dir: str, root: str, mut errors: Vec<str>, mut warnings: Vec<str>) -> (u64, u64) needs { std.sys.Fs } fails { kit.ToolError } {
+    if no_code.contains("—") {
+        errors.push("$rel:$no: em-dash")
+    }
+    if no_code.contains("–") && rel != "examples/cultivars/README.md" {
+        errors.push("$rel:$no: en-dash")
+    }
+    if no_code.contains(" -- ") {
+        errors.push("$rel:$no: double-hyphen prose break")
+    }
+    if no_code.contains("·") && rel != "examples/cultivars/README.md" {
+        errors.push("$rel:$no: middot")
+    }
+    if docs_has_curly(no_code) {
+        errors.push("$rel:$no: curly quote")
+    }
+    if no_code.contains(";") && (rel.starts_with("README") || rel.starts_with("docs/")) {
+        errors.push("$rel:$no: semicolon")
+    }
+    let slop: str = docs_slop_hit(no_code)
+    if slop.len() > 0u64 {
+        errors.push("$rel:$no: AI-slop word $slop")
+    }
+    if no_code.contains("0.1.0") || no_code.contains("0.2.0") {
+        errors.push("$rel:$no: Techarium version string")
+    }
+    let links: u64 = docs_scan_links(line, doc_path, doc_dir, rel, no, mut errors)?
+    let paths: u64 = docs_scan_paths(line, root, rel, no, mut errors)
+    if (rel.starts_with("README") || rel.starts_with("docs/")) && t.len() > 0u64 && !docs_is_prose_exempt(t) {
+        docs_warn_long(docs_strip_links(no_code), rel, no, mut warnings)
+    }
+    (links, paths)
+}
+

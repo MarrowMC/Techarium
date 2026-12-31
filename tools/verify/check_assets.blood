@@ -1,0 +1,331 @@
+namespace verify
+
+// Canonical Blood asset checker.
+priv fn assets_well_formed(raw: [u8]) -> bool {
+    let cur: std.json.Cursor = std.json.Cursor.new(raw)
+    match try cur.skip_value() {
+        .Ok { .. } => cur.at_end(),
+        .Err { .. } => false
+    }
+}
+
+priv fn assets_get_field(cur: std.json.Cursor, key: str) -> Option<std.json.Cursor> {
+    match try cur.get_field(key) {
+        .Ok { value } => value,
+        .Err { .. } => .None
+    }
+}
+
+priv fn assets_opt_str(cur: std.json.Cursor, key: str) -> Option<str> {
+    let .Some(v) = assets_get_field(cur, key) else { return .None }
+    match try v.as_str() {
+        .Ok { value } => .Some(value),
+        .Err { .. } => .None
+    }
+}
+
+priv fn assets_collect_f64(mut cur: std.json.Cursor) -> Option<Vec<f64>> {
+    let out: Vec<f64> = []
+    loop {
+        let next: Option<std.json.Cursor> = match try cur.next_elem() {
+            .Ok { value } => value,
+            .Err { .. } => return .None
+        }
+        let .Some(c) = next else { break }
+        match try c.as_f64() {
+            .Ok { value } => out.push(value),
+            .Err { .. } => return .None
+        }
+    }
+    .Some(out)
+}
+
+priv fn assets_check_bounds(el: std.json.Cursor, label: str, mut errors: Vec<str>) {
+    let .Some(lo) = assets_get_field(el, "from") else {
+        errors.push("$label: malformed bounds")
+        return
+    }
+    let .Some(hi) = assets_get_field(el, "to") else {
+        errors.push("$label: malformed bounds")
+        return
+    }
+    let .Some(a) = assets_collect_f64(mut lo) else {
+        errors.push("$label: malformed bounds")
+        return
+    }
+    let .Some(b) = assets_collect_f64(mut hi) else {
+        errors.push("$label: malformed bounds")
+        return
+    }
+    if a.len() != 3u64 || b.len() != 3u64 {
+        errors.push("$label: malformed bounds")
+        return
+    }
+    let i: u64 = 0u64
+    while i < 3u64 {
+        if !(a[i] >= -16.0 && a[i] <= b[i] && b[i] <= 32.0) {
+            errors.push("$label: out-of-range Minecraft bounds")
+            return
+        }
+        i += 1u64
+    }
+}
+
+priv fn assets_check_uv(face: std.json.Cursor, label: str, side: str, mut errors: Vec<str>) {
+    let .Some(uv) = assets_get_field(face, "uv") else { return }
+    let .Some(v) = assets_collect_f64(mut uv) else {
+        errors.push("$label: malformed uv on $side")
+        return
+    }
+    if v.len() != 4u64 {
+        errors.push("$label: malformed uv on $side")
+        return
+    }
+    let i: u64 = 0u64
+    while i < 4u64 {
+        if v[i] < 0.0 || v[i] > 16.0 {
+            errors.push("$label: uv out of range 0..16 on $side")
+            return
+        }
+        i += 1u64
+    }
+}
+
+priv fn assets_check_element(el: std.json.Cursor, label: str, tex_keys: Vec<str>, mut errors: Vec<str>) {
+    assets_check_bounds(el, label, mut errors)
+    let .Some(faces) = assets_get_field(el, "faces") else { return }
+    loop {
+        let next: Option<std.json.Field> = match try faces.next_field() {
+            .Ok { value } => value,
+            .Err { .. } => {
+                errors.push("$label: malformed faces")
+                return
+            }
+        }
+        let .Some(f) = next else { break }
+        let side: str = match try f.key_str() {
+            .Ok { value } => value,
+            .Err { .. } => {
+                errors.push("$label: malformed face")
+                continue
+            }
+        }
+        let .Some(tref) = assets_opt_str(f.value, "texture") else { continue }
+        if tref.starts_with("#") {
+            let key: str = kit.slice_str(tref, 1u64, tref.len())
+            if !tex_keys.contains(key.clone()) {
+                errors.push("$label: unresolved face texture $tref on $side")
+            }
+        }
+        assets_check_uv(f.value, label, side, mut errors)
+    }
+}
+
+priv fn assets_check_model_file(assets_dir: str, path: str, label: str, stem: str, strict: bool, is_block: bool, mut errors: Vec<str>) needs { std.sys.Fs } fails { kit.ToolError } {
+    let raw: Vec<u8> = kit.read_bytes(path)?
+    if !assets_well_formed(raw.view_of()) {
+        errors.push("$label: malformed model")
+        return
+    }
+    let root: std.json.Cursor = std.json.Cursor.new(raw.view_of())
+    let keys: Vec<str> = []
+    match try root.get_field("textures") {
+        .Ok { value } => match value {
+            .Some(tex) => {
+                let tex = tex
+                loop {
+                    let next: Option<std.json.Field> = match try tex.next_field() {
+                        .Ok { value } => value,
+                        .Err { .. } => {
+                            errors.push("$label: malformed textures")
+                            break
+                        }
+                    }
+                    let .Some(f) = next else { break }
+                    let name: str = match try f.key_str() {
+                        .Ok { value } => value,
+                        .Err { .. } => {
+                            errors.push("$label: malformed texture ref")
+                            continue
+                        }
+                    }
+                    let vnode: str = match try f.value.as_str() {
+                        .Ok { value } => value,
+                        .Err { .. } => {
+                            errors.push("$label: malformed texture ref")
+                            keys.push(name)
+                            continue
+                        }
+                    }
+                    if vnode.starts_with("techarium:block/") {
+                        let file: str = kit.slice_str(vnode, 16u64, vnode.len())
+                        if !kit.is_file(kit.path_join(kit.path_join(assets_dir, "textures/block"), "$file.png")) {
+                            errors.push("$label: missing texture $vnode")
+                        }
+                    } else if vnode.starts_with("techarium:item/") {
+                        let file: str = kit.slice_str(vnode, 15u64, vnode.len())
+                        if !kit.is_file(kit.path_join(kit.path_join(assets_dir, "textures/item"), "$file.png")) {
+                            errors.push("$label: missing texture $vnode")
+                        }
+                    }
+                    keys.push(name)
+                }
+            },
+            .None => {}
+        },
+        .Err { .. } => {
+            errors.push("$label: malformed model")
+            return
+        }
+    }
+    let count: u64 = 0u64
+    match try root.get_field("elements") {
+        .Ok { value } => match value {
+            .Some(els) => {
+                let els = els
+                loop {
+                    let next: Option<std.json.Cursor> = match try els.next_elem() {
+                        .Ok { value } => value,
+                        .Err { .. } => {
+                            errors.push("$label: malformed elements")
+                            break
+                        }
+                    }
+                    let .Some(el) = next else { break }
+                    count += 1u64
+                    assets_check_element(el, label, keys, mut errors)
+                }
+            },
+            .None => {}
+        },
+        .Err { .. } => {
+            errors.push("$label: malformed model")
+            return
+        }
+    }
+    if strict && is_block && kit.is_single_cube_block(stem) && count != 1u64 {
+        errors.push("$label: full-cube block has $count elements (must be 1)")
+    }
+}
+
+priv fn assets_check_models(assets_dir: str, strict: bool, mut errors: Vec<str>) -> u64 needs { std.sys.Fs } fails { kit.ToolError } {
+    let checked: u64 = 0u64
+    let block_dir: str = kit.path_join(assets_dir, "models/block")
+    let block_names: Vec<str> = assets_list_sorted(block_dir, ".json")?
+    let bi: u64 = 0u64
+    while bi < block_names.len() {
+        checked += 1u64
+        let path: str = kit.path_join(block_dir, block_names[bi])
+        assets_check_model_file(assets_dir, path, block_names[bi], kit.path_stem(block_names[bi]), strict, true, mut errors)?
+        bi += 1u64
+    }
+    let item_dir: str = kit.path_join(assets_dir, "models/item")
+    let item_names: Vec<str> = assets_list_sorted(item_dir, ".json")?
+    let ii: u64 = 0u64
+    while ii < item_names.len() {
+        checked += 1u64
+        let path: str = kit.path_join(item_dir, item_names[ii])
+        assets_check_model_file(assets_dir, path, item_names[ii], kit.path_stem(item_names[ii]), strict, false, mut errors)?
+        ii += 1u64
+    }
+    checked
+}
+
+priv fn assets_collect_block_refs(mut node: std.json.Cursor, prefix: str, mut out: Vec<str>) {
+    let kind: std.json.Kind = match try node.kind() {
+        .Ok { value } => value,
+        .Err { .. } => return
+    }
+    match kind {
+        .Str => {
+            match try node.as_str() {
+                .Ok { value } => {
+                    if value.starts_with(prefix) {
+                        out.push(value)
+                    }
+                },
+                .Err { .. } => {}
+            }
+        },
+        .Array => {
+            loop {
+                let next: Option<std.json.Cursor> = match try node.next_elem() {
+                    .Ok { value } => value,
+                    .Err { .. } => return
+                }
+                let .Some(el) = next else { break }
+                assets_collect_block_refs(mut el, prefix, mut out)
+            }
+        },
+        .Object => {
+            loop {
+                let next: Option<std.json.Field> = match try node.next_field() {
+                    .Ok { value } => value,
+                    .Err { .. } => return
+                }
+                let .Some(f) = next else { break }
+                let fv = f.value
+                assets_collect_block_refs(mut fv, prefix, mut out)
+            }
+        },
+        _ => {}
+    }
+}
+
+priv fn assets_check_blockstates(assets_dir: str, mut errors: Vec<str>) -> u64 needs { std.sys.Fs } fails { kit.ToolError } {
+    let dir: str = kit.path_join(assets_dir, "blockstates")
+    let names: Vec<str> = assets_list_sorted(dir, ".json")?
+    let checked: u64 = 0u64
+    let model_dir: str = kit.path_join(assets_dir, "models/block")
+    let ni: u64 = 0u64
+    while ni < names.len() {
+        checked += 1u64
+        let bs_name: str = names[ni].clone()
+        let path: str = kit.path_join(dir, bs_name)
+        let raw: Vec<u8> = kit.read_bytes(path)?
+        if !assets_well_formed(raw.view_of()) {
+            errors.push("$bs_name: malformed blockstate")
+            ni += 1u64
+            continue
+        }
+        let root: std.json.Cursor = std.json.Cursor.new(raw.view_of())
+        let refs: Vec<str> = []
+        assets_collect_block_refs(mut root, "techarium:block/", mut refs)
+        let ri: u64 = 0u64
+        while ri < refs.len() {
+            let ref_name: str = refs[ri].clone()
+            let name: str = kit.slice_str(ref_name, 16u64, ref_name.len())
+            if !kit.is_file(kit.path_join(model_dir, "$name.json")) {
+                errors.push("$bs_name: missing model for $ref_name")
+            }
+            ri += 1u64
+        }
+        ni += 1u64
+    }
+    checked
+}
+
+pub fn check_assets(assets_dir: str, strict: bool) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { kit.ToolError } {
+    let errors: Vec<str> = []
+    if !kit.is_dir(assets_dir) {
+        kit.print_line("assets: skipped staged check ($assets_dir absent)")
+        return 0u8
+    }
+    assets_check_farmer(kit.path_join(assets_dir, "data/farmer.bin"), strict, mut errors)?
+    assets_check_gui(kit.path_join(assets_dir, "textures/gui/almanac.png"), mut errors)
+    let n_tex: u64 = assets_check_textures(assets_dir, strict, mut errors)?
+    let n_mod: u64 = assets_check_models(assets_dir, strict, mut errors)?
+    let n_state: u64 = assets_check_blockstates(assets_dir, mut errors)?
+    kit.print_line("assets ($assets_dir): $n_tex textures, $n_mod models, $n_state blockstates (${errors.len()} errors)")
+    let i: u64 = 0u64
+    while i < errors.len() {
+        let msg: str = errors[i].clone()
+        kit.eprint_line("  ERR: $msg")
+        i += 1u64
+    }
+    if errors.len() > 0u64 {
+        1u8
+    } else {
+        0u8
+    }
+}

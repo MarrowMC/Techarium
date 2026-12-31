@@ -1,0 +1,158 @@
+namespace techarium
+
+// Custom sandwich assembly on the standard crafting grid. Exactly one bread,
+// up to four fillings and two sauces plate; anything else stays vanilla.
+
+priv fn push_raw(mut out: Vec<u8>, src: [u8]) {
+    for i in 0..src.len() { out.push(src[i]) }
+}
+
+priv fn push_label(mut out: Vec<u8>, text: str) {
+    let bytes: [u8] = text
+    prim.push_u16_be(mut out, bytes.len().to_u16())
+    push_raw(mut out, bytes)
+}
+
+// Minimal food payload matching Minecraft 26.4.1 FoodProperties.DIRECT_CODEC:
+// one named compound with nutrition (int) and saturation (float); can_always_eat
+// defaults cleanly to false like ordinary cooked meals.
+priv fn food_payload(nutrition: u32, saturation_pct: u32) -> Vec<u8> {
+    let estimate = nutrition.to_f32() * saturation_pct.to_f32() / 50.0f32
+    let points = if std.f32.is_finite(estimate) && estimate >= 0.0f32 { estimate } else { 0.0f32 }
+    let out = Vec.new<u8>()
+    out.push(0x0Au8)
+    prim.push_u16_be(mut out, 0u16)
+    out.push(0x03u8)
+    push_label(mut out, "nutrition")
+    prim.push_i32_be(mut out, nutrition.to_i32())
+    out.push(0x05u8)
+    push_label(mut out, "saturation")
+    prim.push_f32_be(mut out, points)
+    out.push(0x00u8)
+    move out
+}
+
+priv fn emit_body(mut out: Vec<u8>, key: str, payload: [u8]) {
+    let kb: [u8] = key
+    prim.push_u64_le(mut out, std.hash.xxh64(kb, 0u64))
+    prim.push_u16_le(mut out, kb.len().to_u16())
+    out.push(0u8)
+    out.push(0u8)
+    prim.push_u32_le(mut out, payload.len().to_u32())
+    push_raw(mut out, kb)
+    push_raw(mut out, payload)
+}
+
+// One canonical patch with strictly ascending (hash, key) entries, so the
+// merge validator accepts it on the first check.
+priv fn sandwich_patch(name: str, food: Vec<u8>, tag: str) -> Vec<u8> {
+    let name_bytes: [u8] = name
+    let tag_bytes: [u8] = tag
+    let h_name = std.hash.xxh64("minecraft:custom_name", 0u64)
+    let h_food = std.hash.xxh64("minecraft:food", 0u64)
+    let h_tag = std.hash.xxh64("techarium:sandwich", 0u64)
+    let first = 0u64
+    let second = 0u64
+    let third = 0u64
+    if h_name <= h_food && h_name <= h_tag {
+        first = 0u64
+        if h_food <= h_tag { second = 1u64; third = 2u64 } else { second = 2u64; third = 1u64 }
+    } else if h_food <= h_tag {
+        first = 1u64
+        if h_name <= h_tag { second = 0u64; third = 2u64 } else { second = 2u64; third = 0u64 }
+    } else {
+        first = 2u64
+        if h_name <= h_food { second = 0u64; third = 1u64 } else { second = 1u64; third = 0u64 }
+    }
+    let order = [first, second, third]
+    let patch = Vec.new<u8>()
+    prim.push_u32_le(mut patch, 0x3150434Du32)
+    prim.push_u16_le(mut patch, 1u16)
+    prim.push_u16_le(mut patch, 0u16)
+    prim.push_u32_le(mut patch, 3u32)
+    for s in 0..3u64 {
+        let idx = order[s]
+        if idx == 0u64 {
+            emit_body(mut patch, "minecraft:custom_name", name_bytes)
+        } else if idx == 1u64 {
+            emit_body(mut patch, "minecraft:food", food.view_of())
+        } else {
+            emit_body(mut patch, "techarium:sandwich", tag_bytes)
+        }
+    }
+    move patch
+}
+
+// A filled sauce frees its vessel: check vanilla bottled/bowled vessels first,
+// then look the slot item up in the recipe book.
+priv fn vanilla_remainder(item: str) -> str {
+    match item {
+        "minecraft:honey_bottle" => "minecraft:glass_bottle",
+        "minecraft:milk_bucket" | "minecraft:water_bucket" => "minecraft:bucket",
+        "minecraft:mushroom_stew" | "minecraft:beetroot_soup"
+        | "minecraft:rabbit_stew" | "minecraft:suspicious_stew" => "minecraft:bowl",
+        _ => "",
+    }
+}
+
+priv fn container_remainder(item: str, book: farm.RecipeBook) -> marrow.StackHandle {
+    let v = vanilla_remainder(item)
+    if !v.is_empty() {
+        return marrow.StackHandle {
+            key: resource.key_from_bits(std.hash.xxh64(v, 0u64)),
+            amount: 1i64,
+            aux_val: 0u64,
+        }
+    }
+    for i in 0..book.recipes.len() {
+        let r: view farm.Recipe = book.recipes[i]
+        if r.output == item && !r.container.is_empty() {
+            let hash = std.hash.xxh64(r.container, 0u64)
+            if hash != 0u64 {
+                return marrow.StackHandle {
+                    key: resource.key_from_bits(hash),
+                    amount: 1i64,
+                    aux_val: 0u64,
+                }
+            }
+        }
+    }
+    marrow.stack_handle_empty()
+}
+
+fn eval_custom_sandwich(mut s: Server) needs { marrow.Core, marrow.WorldWrite, marrow.Data } {
+    if (marrow.Core.event_context().flags & 0xFFu32) != marrow.CRAFT_KIND_CRAFTING { return }
+    if !s.book.rules.allow_kitchen || !bind_registry(mut s) { return }
+    let .Some(input) = marrow.WorldWrite.craft_input() else { return }
+    if input.recipe_hash != std.hash.xxh64(farm.CUSTOM_SANDWICH_ID, 0u64) { return }
+    let total = input.width.to_u64() * input.height.to_u64()
+    if total == 0u64 || total > 9u64 || input.slots.len() != total { return }
+    let items = Vec.new<str>()
+    let remainders = Vec.new<marrow.StackHandle>()
+    for k in 0..total {
+        let slot = input.slots[k]
+        if slot.key.bits == 0u64 || slot.amount <= 0i64 {
+            remainders.push(marrow.stack_handle_empty())
+            continue
+        }
+        let .Some(id) = s.items.lookup(slot.key.bits) else { return }
+        let name = id.clone()
+        items.push(move name)
+        remainders.push(container_remainder(id, s.book.recipes))
+    }
+    let .Some(spec) = farm.evaluate_sandwich(items, s.book.recipes) else { return }
+    let meal_name = spec.name.clone()
+    let fed = spec.nutrition
+    let sat = spec.saturation_pct
+    let tag = farm.encode_sandwich_tag(spec)
+    if tag.is_empty() { return }
+    let patch = sandwich_patch(meal_name, food_payload(fed, sat), tag)
+    let merged = marrow.WorldWrite.component_merge(0u32, patch.view_of())
+    if merged == marrow.META_ID_INVALID { return }
+    let result = marrow.StackHandle {
+        key: resource.key_from_bits(std.hash.xxh64(farm.CUSTOM_SANDWICH_ID, 0u64)),
+        amount: 1i64,
+        aux_val: merged.to_u64(),
+    }
+    let _ = marrow.WorldWrite.set_craft_output(result, remainders.view_of())
+}

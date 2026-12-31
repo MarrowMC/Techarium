@@ -1,0 +1,86 @@
+namespace techarium
+
+// World Tasting Log: finishing a dish updates the eater's diet, saves the
+// session, and hands out gentle nourishment buffs for balanced eating.
+
+priv fn meal_mask(meta_id: u32, item: str, book: farm.RecipeBook) -> u8 needs { marrow.WorldRead } {
+    if item == farm.CUSTOM_SANDWICH_ID && meta_id != 0u32 && meta_id != marrow.META_ID_INVALID {
+        let hash = std.hash.xxh64("techarium:sandwich", 0u64)
+        let probe: [u8; 0] = []
+        let total = marrow.WorldRead.component_read(meta_id, hash, mut probe)
+        if total > 0i64 && total <= 1024i64 {
+            let buf = Vec.filled<u8>(total.to_u64(), 0u8)
+            if marrow.WorldRead.component_read(meta_id, hash, mut buf.view_of_mut()) == total {
+                let .Ok(tag) = try std.text.from_utf8_slice(buf.view_of()) else {
+                    return farm.food_nutrients(item, book).0
+                }
+                if farm.decode_sandwich_tag(tag) is .Some(pair) && pair.0 != 0u8 {
+                    return pair.0
+                }
+            }
+        }
+    }
+    farm.food_nutrients(item, book).0
+}
+
+priv fn apply_nourishment(pid: u32, tier: u8) needs { marrow.WorldWrite } {
+    let target = marrow.player_entity(pid)
+    if target.bits == 0u64 { return }
+    // Ambient + icon, never noisy particles.
+    let flags = marrow.EFFECT_APPLY_AMBIENT | marrow.EFFECT_APPLY_SHOW_ICON
+    let haste = std.hash.xxh64("minecraft:haste", 0u64)
+    let _ = marrow.WorldWrite.entity_effect_ex(target.bits, haste, 2400i32, 0u8, flags)
+    if tier >= 2u8 {
+        let speed = std.hash.xxh64("minecraft:speed", 0u64)
+        let _ = marrow.WorldWrite.entity_effect_ex(target.bits, speed, 2400i32, 0u8, flags)
+    }
+    if tier >= 3u8 {
+        let regen = std.hash.xxh64("minecraft:regeneration", 0u64)
+        let _ = marrow.WorldWrite.entity_effect_ex(target.bits, regen, 400i32, 0u8, flags)
+        let absorption = std.hash.xxh64("minecraft:absorption", 0u64)
+        let _ = marrow.WorldWrite.entity_effect_ex(target.bits, absorption, 2400i32, 0u8, flags)
+    }
+}
+
+fn handle_eat_finish(mut s: Server, e: marrow.EventContext)
+    needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite, marrow.Save, marrow.Data } {
+    if !s.book.rules.diet.enabled || !s.fault.is_empty() || !bind_registry(mut s) { return }
+    let .Some(who) = player_info(e.player_id) else { return }
+    let .Some(item) = s.items.lookup(e.item_hash) else { return }
+    let mask = meal_mask(e.meta_id, item, s.book.recipes)
+    if mask == 0u8 { return }
+    let di = match farm.diet_for(mut s.db, who.uid) {
+        .Ok(i) => i,
+        .Err(_) => return,
+    }
+    let outcome = farm.record_meal(mut s.db.diets[di], s.book.rules.diet, item, mask)
+    s.dirty = true
+    if !save_session(mut s) { return }
+    if s.book.rules.diet.reward_buffs && outcome.buff_tier > 0u8 {
+        apply_nourishment(who.pid, outcome.buff_tier)
+    }
+    // Repetition never spams: the tasting line wins, the fatigue nudge fills in.
+    if outcome.newly_tasted {
+        let dish = display_name(item)
+        let _ = marrow.WorldWrite.send_player_message(who.pid, marrow.MSG_KIND_ACTIONBAR,
+            "World Tasting Log: $dish (${outcome.total_tasted} tasted, ${outcome.balanced_groups}/6 groups)")
+    } else if s.book.rules.diet.fatigue && outcome.fatigue_pct < 100u32 {
+        // Mild proportional exhaustion on repeated meals when an expert pack enables fatigue.
+        let penalty = (100u32 - outcome.fatigue_pct).to_f32() / 25.0f32
+        let _ = marrow.WorldWrite.player_set_food(who.pid, 0i32, 0.0f32, penalty,
+            marrow.FOOD_MASK_EXHAUSTION | marrow.FOOD_MASK_ADD)
+        let _ = marrow.WorldWrite.send_player_message(who.pid, marrow.MSG_KIND_ACTIONBAR,
+            "That dish is getting repetitive (${outcome.fatigue_pct}% satisfaction).")
+    }
+}
+
+fn command_diet(s: Server, who: Player, args: [str]) -> Result<str, str> {
+    if args.len() > 2u64 { return .Err("Use /techarium diet [cuisine].") }
+    let filter = if args.len() == 2u64 { args[1].clone() } else { "" }
+    if !farm.valid_cuisine(filter) { return .Err("Unknown cuisine $filter.") }
+    let diet = match farm.diet_index(s.db, who.uid) {
+        .Some(i) => s.db.diets[i].clone(),
+        .None => farm.PlayerDiet { player: who.uid.clone() },
+    }
+    .Ok(farm.diet_summary(diet, s.book.rules.diet, s.book.recipes, filter))
+}

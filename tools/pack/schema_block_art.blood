@@ -1,0 +1,392 @@
+namespace pack
+
+// Optional pack block & crop art: art.json "crops" and "blocks" sections.
+// Consumed by tools/farm_art; materials/items validation lives in schema_art.
+
+priv fn pack_crop_blossom(v: std.json.Value, where: str) fails { kit.ToolError } {
+    let n: u64 = pack_array_len(v, where, 6u64, 6u64)?
+    let i: u64 = 0u64
+    while i < n {
+        let ew: str = pack_art_idx(where, i)
+        let ev: std.json.Value = pack_arr_at(v, i)
+        if i == 0u64 || i == 2u64 || i == 4u64 {
+            let _ = pack_art_slug(ev, ew, 64u64)?
+        } else {
+            let _ = pack_integer_u(ev, ew, 0u64, 4u64)?
+        }
+        i += 1u64
+    }
+}
+
+priv fn pack_crop_entry(entry: std.json.Value, where: str) fails { kit.ToolError } {
+    pack_fields(entry, where, ["greens", "crop", "bloom", "shape"], ["bough_green", "blossom", "fruit_stamp", "bed_stages", "wet_habit", "cross_crop", "curtain_leaves", "curtain_fruit_tex"])?
+    let _ = pack_art_slug(pack_req(entry, "greens")?, pack_art_at(where, "greens"), 64u64)?
+    let _ = pack_art_slug(pack_req(entry, "crop")?, pack_art_at(where, "crop"), 64u64)?
+    let _ = pack_art_slug(pack_req(entry, "bloom")?, pack_art_at(where, "bloom"), 64u64)?
+    let shape: str = match kit.json_as_str(pack_req(entry, "shape")?) {
+        .Some(text) => move text,
+        .None => fail kit.tool_err("$where.shape expects one of ['heart', 'lobe', 'round', 'spear', 'slim', 'oval', 'blade', 'frond', 'fern', 'split', 'bud']")
+    }
+    if shape != "heart" && shape != "lobe" && shape != "round" && shape != "spear" && shape != "slim" && shape != "oval" && shape != "blade" && shape != "frond" && shape != "fern" && shape != "split" && shape != "bud" {
+        fail kit.tool_err("$where.shape expects one of ['heart', 'lobe', 'round', 'spear', 'slim', 'oval', 'blade', 'frond', 'fern', 'split', 'bud'], got '$shape'")
+    }
+    match kit.json_obj_get(entry, "bough_green") {
+        .Some(bv) => {
+            let _ = pack_art_slug(bv, pack_art_at(where, "bough_green"), 64u64)?
+        },
+        .None => {}
+    }
+    match kit.json_obj_get(entry, "blossom") {
+        .Some(bv) => pack_crop_blossom(bv, pack_art_at(where, "blossom"))?,
+        .None => {}
+    }
+    match kit.json_obj_get(entry, "fruit_stamp") {
+        .Some(fv) => {
+            let _ = pack_art_slug(fv, pack_art_at(where, "fruit_stamp"), 64u64)?
+        },
+        .None => {}
+    }
+    match kit.json_obj_get(entry, "bed_stages") {
+        .Some(bv) => {
+            let _ = pack_art_slug(bv, pack_art_at(where, "bed_stages"), 64u64)?
+        },
+        .None => {}
+    }
+    match kit.json_obj_get(entry, "wet_habit") {
+        .Some(wv) => {
+            let habit: str = match kit.json_as_str(wv) {
+                .Some(text) => move text,
+                .None => fail kit.tool_err("$where.wet_habit expects one of ['root', 'field', 'bush']")
+            }
+            if habit != "root" && habit != "field" && habit != "bush" {
+                fail kit.tool_err("$where.wet_habit expects one of ['root', 'field', 'bush'], got '$habit'")
+            }
+        },
+        .None => {}
+    }
+    pack_art_flag(entry, "cross_crop", where)?
+    match kit.json_obj_get(entry, "curtain_leaves") {
+        .Some(cv) => {
+            let _ = pack_art_slug(cv, pack_art_at(where, "curtain_leaves"), 64u64)?
+        },
+        .None => {}
+    }
+    match kit.json_obj_get(entry, "curtain_fruit_tex") {
+        .Some(cv) => {
+            let _ = pack_art_slug(cv, pack_art_at(where, "curtain_fruit_tex"), 128u64)?
+        },
+        .None => {}
+    }
+}
+
+priv fn pack_block_crops(doc: std.json.Value, where: str) fails { kit.ToolError } {
+    match kit.json_obj_get(doc, "crops") {
+        .Some(sv) => {
+            let sw: str = pack_art_at(where, "crops")
+            if !pack_is_obj(sv) {
+                fail kit.tool_err("$sw must be an object")
+            }
+            for key in kit.json_obj_keys(sv) {
+                if key.len() == 0u64 || key.len() > 128u64 || !pack_art_name_ok(key) {
+                    fail kit.tool_err("$sw has invalid crop name '$key'")
+                }
+                pack_crop_entry(pack_req(sv, key)?, pack_art_at(sw, key))?
+            }
+        },
+        .None => {}
+    }
+}
+
+priv fn pack_block_vec3(v: std.json.Value, where: str, lo: f64, hi: f64) -> (f64, f64, f64) fails { kit.ToolError } {
+    let _ = pack_array_len(v, where, 3u64, 3u64)?
+    let a: f64 = pack_art_num(pack_arr_at(v, 0u64), pack_art_idx(where, 0u64), "coordinate", lo, hi)?
+    let b: f64 = pack_art_num(pack_arr_at(v, 1u64), pack_art_idx(where, 1u64), "coordinate", lo, hi)?
+    let c: f64 = pack_art_num(pack_arr_at(v, 2u64), pack_art_idx(where, 2u64), "coordinate", lo, hi)?
+    (a, b, c)
+}
+
+priv fn pack_block_flag_val(entry: std.json.Value, key: str, where: str) -> bool fails { kit.ToolError } {
+    pack_art_flag(entry, key, where)?
+    match kit.json_obj_get(entry, key) {
+        .Some(v) => match kit.json_as_bool(v) { .Some(b) => b, .None => false },
+        .None => false
+    }
+}
+
+priv fn pack_block_unit_box(f: (f64, f64, f64), t: (f64, f64, f64), where: str) fails { kit.ToolError } {
+    if !(f.0 >= 0.0 && f.0 < t.0 && t.0 <= 16.0 && f.1 >= 0.0 && f.1 < t.1 && t.1 <= 16.0 && f.2 >= 0.0 && f.2 < t.2 && t.2 <= 16.0) {
+        fail kit.tool_err("$where requires 0 <= from < to <= 16 on all axes")
+    }
+}
+
+priv fn pack_block_swatch(v: std.json.Value, where: str) fails { kit.ToolError } {
+    let _ = pack_array_len(v, where, 5u64, 5u64)?
+    let _ = pack_art_slug(pack_arr_at(v, 0u64), pack_art_idx(where, 0u64), 128u64)?
+    let i: u64 = 1u64
+    while i < 5u64 {
+        let _ = pack_art_num(pack_arr_at(v, i), pack_art_idx(where, i), "uv in 0.0..=16.0", 0.0, 16.0)?
+        i += 1u64
+    }
+}
+
+priv fn pack_block_tex(v: std.json.Value, where: str) fails { kit.ToolError } {
+    if pack_is_list(v) {
+        pack_block_swatch(v, where)?
+        return
+    }
+    let _ = pack_art_slug(v, where, 128u64)?
+}
+
+priv fn pack_block_face(v: std.json.Value, where: str) fails { kit.ToolError } {
+    if pack_is_list(v) {
+        pack_block_swatch(v, where)?
+        return
+    }
+    let s: str = match kit.json_as_str(v) {
+        .Some(text) => move text,
+        .None => fail kit.tool_err("$where expects 'hide', a texture slug or a swatch")
+    }
+    if s == "hide" {
+        return
+    }
+    if s.len() == 0u64 || s.len() > 128u64 || !pack_art_name_ok(s) {
+        fail kit.tool_err("$where expects 'hide' or 1..128 lowercase [a-z0-9_], got '$s'")
+    }
+}
+
+priv fn pack_block_rot(v: std.json.Value, where: str) fails { kit.ToolError } {
+    let _ = pack_array_len(v, where, 5u64, 5u64)?
+    let axis: str = match kit.json_as_str(pack_arr_at(v, 0u64)) {
+        .Some(text) => move text,
+        .None => fail kit.tool_err("$where expects [axis, angle, ox, oy, oz]")
+    }
+    if axis != "x" && axis != "y" && axis != "z" {
+        fail kit.tool_err("$where expects axis one of ['x', 'y', 'z'], got '$axis'")
+    }
+    let _ = pack_art_num(pack_arr_at(v, 1u64), pack_art_idx(where, 1u64), "angle in -45.0..=45.0", -45.0, 45.0)?
+    let i: u64 = 2u64
+    while i < 5u64 {
+        let _ = pack_art_num(pack_arr_at(v, i), pack_art_idx(where, i), "origin in -16.0..=32.0", -16.0, 32.0)?
+        i += 1u64
+    }
+}
+
+priv fn pack_block_turn(v: std.json.Value, where: str) fails { kit.ToolError } {
+    let _ = pack_array_len(v, where, 2u64, 2u64)?
+    let axis: str = match kit.json_as_str(pack_arr_at(v, 0u64)) {
+        .Some(text) => move text,
+        .None => fail kit.tool_err("$where expects [axis, angle]")
+    }
+    if axis != "x" && axis != "y" && axis != "z" {
+        fail kit.tool_err("$where expects axis one of ['x', 'y', 'z'], got '$axis'")
+    }
+    let _ = pack_art_num(pack_arr_at(v, 1u64), pack_art_idx(where, 1u64), "angle in -45.0..=45.0", -45.0, 45.0)?
+}
+
+priv fn pack_block_box(entry: std.json.Value, where: str) fails { kit.ToolError } {
+    pack_fields(entry, where, ["op", "from", "to"], ["mat", "swatch", "tall", "rot", "west", "east", "down", "up", "north", "south"])?
+    let has_mat: bool = kit.json_obj_has(entry, "mat")
+    let has_sw: bool = kit.json_obj_has(entry, "swatch")
+    if has_mat == has_sw {
+        fail kit.tool_err("$where requires exactly one of 'mat' or 'swatch'")
+    }
+    if has_mat {
+        let _ = pack_art_slug(pack_req(entry, "mat")?, pack_art_at(where, "mat"), 128u64)?
+    } else {
+        pack_block_swatch(pack_req(entry, "swatch")?, pack_art_at(where, "swatch"))?
+    }
+    let tall: bool = pack_block_flag_val(entry, "tall", where)?
+    let lo: f64 = if tall { -16.0 } else { 0.0 }
+    let hi: f64 = if tall { 32.0 } else { 16.0 }
+    let f: (f64, f64, f64) = pack_block_vec3(pack_req(entry, "from")?, pack_art_at(where, "from"), lo, hi)?
+    let t: (f64, f64, f64) = pack_block_vec3(pack_req(entry, "to")?, pack_art_at(where, "to"), lo, hi)?
+    if !(f.0 >= 0.0 && f.0 < t.0 && t.0 <= 16.0 && f.2 >= 0.0 && f.2 < t.2 && t.2 <= 16.0 && f.1 >= lo && f.1 < t.1 && t.1 <= hi) {
+        fail kit.tool_err("$where requires valid box bounds (x/z in 0..=16, from < to)")
+    }
+    match kit.json_obj_get(entry, "rot") {
+        .Some(rv) => pack_block_rot(rv, pack_art_at(where, "rot"))?,
+        .None => {}
+    }
+    let any_sw: bool = has_sw
+    for face in ["west", "east", "down", "up", "north", "south"] {
+        match kit.json_obj_get(entry, face) {
+            .Some(fv) => {
+                if pack_is_list(fv) {
+                    any_sw = true
+                }
+                pack_block_face(fv, pack_art_at(where, face))?
+            },
+            .None => {}
+        }
+    }
+    if (f.1 < 0.0 || t.1 > 16.0) && !any_sw {
+        fail kit.tool_err("$where tall box extending outside 0..=16 requires a swatch")
+    }
+}
+
+priv fn pack_block_rim(entry: std.json.Value, where: str) fails { kit.ToolError } {
+    pack_fields(entry, where, ["op", "mat", "from", "to", "wall"], Vec.new<str>())?
+    let _ = pack_art_slug(pack_req(entry, "mat")?, pack_art_at(where, "mat"), 128u64)?
+    let f: (f64, f64, f64) = pack_block_vec3(pack_req(entry, "from")?, pack_art_at(where, "from"), 0.0, 16.0)?
+    let t: (f64, f64, f64) = pack_block_vec3(pack_req(entry, "to")?, pack_art_at(where, "to"), 0.0, 16.0)?
+    pack_block_unit_box(f, t, where)?
+    let wall: f64 = pack_art_num(pack_req(entry, "wall")?, pack_art_at(where, "wall"), "wall in 0.0625..=8.0", 0.0625, 8.0)?
+    if wall > (t.0 - f.0) || wall * 2.0 >= (t.2 - f.2) {
+        fail kit.tool_err("$where rim wall exceeds box interior span")
+    }
+}
+
+priv fn pack_block_feet(entry: std.json.Value, where: str) fails { kit.ToolError } {
+    pack_fields(entry, where, ["op", "mat", "from", "to", "size"], Vec.new<str>())?
+    let _ = pack_art_slug(pack_req(entry, "mat")?, pack_art_at(where, "mat"), 128u64)?
+    let f: (f64, f64, f64) = pack_block_vec3(pack_req(entry, "from")?, pack_art_at(where, "from"), 0.0, 16.0)?
+    let t: (f64, f64, f64) = pack_block_vec3(pack_req(entry, "to")?, pack_art_at(where, "to"), 0.0, 16.0)?
+    pack_block_unit_box(f, t, where)?
+    let sz: f64 = pack_art_num(pack_req(entry, "size")?, pack_art_at(where, "size"), "size in 0.0625..=8.0", 0.0625, 8.0)?
+    if sz > (t.0 - f.0) || sz > (t.2 - f.2) {
+        fail kit.tool_err("$where feet size exceeds footprint")
+    }
+}
+
+priv fn pack_block_faceplate(entry: std.json.Value, where: str) fails { kit.ToolError } {
+    pack_fields(entry, where, ["op", "mat", "from", "to"], ["both"])?
+    let _ = pack_art_slug(pack_req(entry, "mat")?, pack_art_at(where, "mat"), 128u64)?
+    let f: (f64, f64, f64) = pack_block_vec3(pack_req(entry, "from")?, pack_art_at(where, "from"), 0.0, 16.0)?
+    let t: (f64, f64, f64) = pack_block_vec3(pack_req(entry, "to")?, pack_art_at(where, "to"), 0.0, 16.0)?
+    pack_block_unit_box(f, t, where)?
+    pack_art_flag(entry, "both", where)?
+}
+
+priv fn pack_block_spout(entry: std.json.Value, where: str) fails { kit.ToolError } {
+    pack_fields(entry, where, ["op", "pos"], Vec.new<str>())?
+    let p: (f64, f64, f64) = pack_block_vec3(pack_req(entry, "pos")?, pack_art_at(where, "pos"), 0.0, 16.0)?
+    if p.0 < 1.5 || p.0 > 14.5 || p.1 < 1.25 || p.1 > 14.0 || p.2 < 3.0 || p.2 > 16.0 {
+        fail kit.tool_err("$where spout pos must satisfy x in 1.5..=14.5, y in 1.25..=14.0, z in 3.0..=16.0")
+    }
+}
+
+priv fn pack_block_panel(entry: std.json.Value, where: str) fails { kit.ToolError } {
+    pack_fields(entry, where, ["op", "tex", "from", "to"], ["tall", "turn"])?
+    pack_block_tex(pack_req(entry, "tex")?, pack_art_at(where, "tex"))?
+    let tall: bool = pack_block_flag_val(entry, "tall", where)?
+    let lo: f64 = if tall { -16.0 } else { 0.0 }
+    let hi: f64 = if tall { 32.0 } else { 16.0 }
+    let f: (f64, f64, f64) = pack_block_vec3(pack_req(entry, "from")?, pack_art_at(where, "from"), lo, hi)?
+    let t: (f64, f64, f64) = pack_block_vec3(pack_req(entry, "to")?, pack_art_at(where, "to"), lo, hi)?
+    if f.0 > t.0 || f.1 > t.1 || f.2 > t.2 {
+        fail kit.tool_err("$where panel requires from <= to on all axes")
+    }
+    let flat: u64 = (if f.0 == t.0 { 1u64 } else { 0u64 }) + (if f.1 == t.1 { 1u64 } else { 0u64 }) + (if f.2 == t.2 { 1u64 } else { 0u64 })
+    if flat != 1u64 {
+        fail kit.tool_err("$where panel must be flat along exactly one axis")
+    }
+    match kit.json_obj_get(entry, "turn") {
+        .Some(tv) => pack_block_turn(tv, pack_art_at(where, "turn"))?,
+        .None => {}
+    }
+}
+
+priv fn pack_block_cross(entry: std.json.Value, where: str) fails { kit.ToolError } {
+    pack_fields(entry, where, ["op", "tex", "pos", "w", "h"], ["tall"])?
+    pack_block_tex(pack_req(entry, "tex")?, pack_art_at(where, "tex"))?
+    let tall: bool = pack_block_flag_val(entry, "tall", where)?
+    let lo: f64 = if tall { -16.0 } else { 0.0 }
+    let hi: f64 = if tall { 32.0 } else { 16.0 }
+    let p: (f64, f64, f64) = pack_block_vec3(pack_req(entry, "pos")?, pack_art_at(where, "pos"), lo, hi)?
+    let w: f64 = pack_art_num(pack_req(entry, "w")?, pack_art_at(where, "w"), "w in 0.25..=32.0", 0.25, 32.0)?
+    let h: f64 = pack_art_num(pack_req(entry, "h")?, pack_art_at(where, "h"), "h in 0.25..=32.0", 0.25, 32.0)?
+    let hw: f64 = w / 2.0
+    if p.0 - hw < lo || p.0 + hw > hi || p.1 < lo || p.1 + h > hi {
+        fail kit.tool_err("$where cross sprite extends outside allowed bounds")
+    }
+}
+
+priv fn pack_block_part(entry: std.json.Value, where: str) fails { kit.ToolError } {
+    let opv: std.json.Value = pack_req(entry, "op")?
+    let op: str = match kit.json_as_str(opv) {
+        .Some(text) => move text,
+        .None => fail kit.tool_err("$where.op expects one of ['box', 'rim', 'feet', 'faceplate', 'spout', 'panel', 'cross']")
+    }
+    if op == "box" {
+        pack_block_box(entry, where)?
+    } else if op == "rim" {
+        pack_block_rim(entry, where)?
+    } else if op == "feet" {
+        pack_block_feet(entry, where)?
+    } else if op == "faceplate" {
+        pack_block_faceplate(entry, where)?
+    } else if op == "spout" {
+        pack_block_spout(entry, where)?
+    } else if op == "panel" {
+        pack_block_panel(entry, where)?
+    } else if op == "cross" {
+        pack_block_cross(entry, where)?
+    } else {
+        fail kit.tool_err("$where.op expects one of ['box', 'rim', 'feet', 'faceplate', 'spout', 'panel', 'cross'], got '$op'")
+    }
+}
+
+priv fn pack_block_entry(entry: std.json.Value, where: str) fails { kit.ToolError } {
+    pack_fields(entry, where, ["tile", "parts"], ["particle", "foliage", "tiles", "details"])?
+    let _ = pack_art_slug(pack_req(entry, "tile")?, pack_art_at(where, "tile"), 128u64)?
+    match kit.json_obj_get(entry, "particle") {
+        .Some(pv) => {
+            let _ = pack_art_slug(pv, pack_art_at(where, "particle"), 128u64)?
+        },
+        .None => {}
+    }
+    pack_art_flag(entry, "foliage", where)?
+    match kit.json_obj_get(entry, "tiles") {
+        .Some(tv) => {
+            let tw: str = pack_art_at(where, "tiles")
+            let n: u64 = pack_array_len(tv, tw, 0u64, 16u64)?
+            let i: u64 = 0u64
+            while i < n {
+                let _ = pack_art_slug(pack_arr_at(tv, i), pack_art_idx(tw, i), 128u64)?
+                i += 1u64
+            }
+        },
+        .None => {}
+    }
+    match kit.json_obj_get(entry, "details") {
+        .Some(dv) => {
+            let dw: str = pack_art_at(where, "details")
+            if !pack_is_obj(dv) {
+                fail kit.tool_err("$dw must be an object")
+            }
+            for tag in kit.json_obj_keys(dv) {
+                if tag.len() == 0u64 || tag.len() > 64u64 || !pack_art_name_ok(tag) {
+                    fail kit.tool_err("$dw has invalid tag '$tag'")
+                }
+                let _ = pack_art_slug(pack_req(dv, tag)?, pack_art_at(dw, tag), 128u64)?
+            }
+        },
+        .None => {}
+    }
+    let pv: std.json.Value = pack_req(entry, "parts")?
+    let pw: str = pack_art_at(where, "parts")
+    let n: u64 = pack_array_len(pv, pw, 1u64, 64u64)?
+    let i: u64 = 0u64
+    while i < n {
+        pack_block_part(pack_arr_at(pv, i), pack_art_idx(pw, i))?
+        i += 1u64
+    }
+}
+
+priv fn pack_block_blocks(doc: std.json.Value, where: str) fails { kit.ToolError } {
+    match kit.json_obj_get(doc, "blocks") {
+        .Some(sv) => {
+            let sw: str = pack_art_at(where, "blocks")
+            if !pack_is_obj(sv) {
+                fail kit.tool_err("$sw must be an object")
+            }
+            for key in kit.json_obj_keys(sv) {
+                if key.len() == 0u64 || key.len() > 128u64 || !pack_art_name_ok(key) {
+                    fail kit.tool_err("$sw has invalid block name '$key'")
+                }
+                pack_block_entry(pack_req(sv, key)?, pack_art_at(sw, key))?
+            }
+        },
+        .None => {}
+    }
+}

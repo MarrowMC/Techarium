@@ -1,0 +1,144 @@
+namespace farm
+
+/// Decode with std.json.decode<MiniaturePlant> at a known planting position.
+/// The farm still owns a spent slot even while the visible block is air.
+@derive(std.Json)
+@std.Json(deny_unknown_fields: true)
+pub struct MiniaturePlant {
+    pub site: u64
+    pub revision: u64
+    pub crop: str
+    pub block: str
+}
+
+/// Canonical installed state for a fruit or planting position. The cell key
+/// stays with the position when a fresh planting receives a new site ID.
+pub fn miniature_site(site: Site, crop: Crop) -> str {
+    std.json.encode(MiniaturePlant {
+        site: site.key, revision: site.plant.revision, crop: site.plant.crop_id.clone(), block: site.model(crop)
+    })
+}
+
+priv struct FootprintIndex {
+    positions: Map<Spot, u64> = Map.new<Spot, u64>()
+    raised: Set<Tile> = Set.new<Tile>()
+}
+
+priv fn footprint_index(p: Plot, cells: [TransferCell]) -> Result<FootprintIndex, str> {
+    if cells.is_empty() || cells.len() > TRANSFER_CELL_LIMIT { return .Err("Invalid footprint size") }
+    let index = FootprintIndex {}
+    let dimension = "${p.dim}"
+    let crops = Set.new<Spot>()
+    for site in p.garden.sites { crops.insert(site.fruit) }
+    for i in 0..cells.len() {
+        let at: view TransferSite = cells[i].at
+        let tile = Tile { x: at.x, z: at.z }
+        let height = at.y.to_i64() - p.y.to_i64()
+        if at.dimension != dimension || !p.area.contains(tile) || height < -3 || height > 63 {
+            return .Err("${cells[i].key} leaves the surveyed footprint")
+        }
+        let spot = Spot { at: tile, height: height.to_i32() }
+        if index.positions.lookup(spot).is_some() { return .Err("Two objects occupy one transfer slot") }
+        index.positions.insert(spot, i)
+        if height >= 2 && !crops.contains(spot) { index.raised.insert(tile) }
+    }
+    .Ok(move index)
+}
+
+priv fn FootprintIndex.require(index: FootprintIndex, p: Tile, height: i32) -> Result<u64, str> {
+    let .Some(i) = index.positions.lookup(Spot { at: p, height }) else {
+        return .Err("Missing farm object at (${p.x}, ${p.z}), height $height")
+    }
+    .Ok(i)
+}
+
+priv fn base_fixture(kind: LandKind) -> bool {
+    match kind {
+        .Boundary | .Gate | .Dock | .Crate | .Trellis | .Wall | .Door
+            | .Channel | .Sprinkler | .Hive | .Flowers => true,
+        _ => false,
+    }
+}
+
+// The positive whole-volume attestation remains essential. A classified
+// column cannot enumerate a wall's individual panes or an unseen inventory.
+fn Plot.check_footprint(p: Plot, book: Almanac, survey: MiniatureSurvey) -> Result<(), str> {
+    let index = footprint_index(p, survey.cells)?
+    for i in 0..survey.terrain.columns.len() {
+        let column: view Column = survey.terrain.columns[i]
+        let ground = column.ground
+        let tile = p.area.tile_at(i)
+        if ground.elevation < 0 || ground.elevation > 1 || ground.occupied
+            || ground.kind is .Crop || ground.kind is .Trunk {
+            return .Err("Supply the original unobstructed ground survey at (${tile.x}, ${tile.z})")
+        }
+        if base_fixture(ground.kind) || column.market || !column.station.is_empty()
+            || (ground.kind is .Water && column.soil != "techarium:water_bed") {
+            let _ = index.require(tile, ground.elevation)?
+        }
+        if column.soil == "techarium:soil_bed" || column.soil == "techarium:water_bed" {
+            let _ = index.require(tile, ground.elevation - 1)?
+        }
+        if (ground.roof || (ground.trellis && !(ground.kind is .Trellis))) && !index.raised.contains(tile) {
+            return .Err("Missing roof or trellis at (${tile.x}, ${tile.z})")
+        }
+    }
+    let trees = Set.new<Tile>()
+    for site in p.garden.sites {
+        let i = index.require(site.fruit.at, site.fruit.height)?
+        let crop = simulated_crop(book, site.plant.crop_id)?
+        let c: view Crop = book.crops.crops[crop]
+        if survey.cells[i].installed != miniature_site(site, c) {
+            return .Err("Plant ${site.key} has changed since inspection")
+        }
+        if c.habit == "tree" && trees.insert(site.root) {
+            let .Some(j) = p.area.index_at(site.root) else { return .Err("Missing tree root") }
+            let height = survey.terrain.columns[j].ground.elevation
+            for part in tree_frame(site.root) {
+                let _ = index.require(part.spot.at, height + part.spot.height)?
+            }
+        }
+    }
+    .Ok(())
+}
+
+// Only planted sites change on the shared agricultural clock. Keep fixed
+// equipment, order, substrate, cell keys and all physical offsets intact.
+priv fn Plot.reproject(p: Plot, book: Almanac, original: MiniatureImage) -> Result<MiniatureSurvey, str> {
+    let .Some(plan) = p.custody.frozen() else { return .Err("No recorded source footprint") }
+    let index = footprint_index(p, plan.cells)?
+    let cells = plan.cells.clone()
+    for i in 0..cells.len() { cells[i].seen = .Unknown }
+    for site in p.garden.sites {
+        let slot = index.require(site.fruit.at, site.fruit.height)?
+        let crop = simulated_crop(book, site.plant.crop_id)?
+        cells[slot].installed = miniature_site(site, book.crops.crops[crop])
+    }
+    .Ok(MiniatureSurvey { terrain: original.terrain.clone(), cells: move cells })
+}
+
+/// Project the current garden back onto its original parcel. The caller must
+/// inspect every destination and confirm the whole volume before preview.
+pub fn Plot.restore_survey(p: Plot, book: Almanac, terms: TransferTerms) -> Result<MiniatureSurvey, str> {
+    p.miniature_terms(book, terms)?
+    if !p.custody.miniature(terms) { return .Err("The stored plot has no active matching provider") }
+    p.custody.validate(p.id, p.owner)?
+    p.settled_contents()?
+    let image = p.miniature_image()?
+    p.reproject(book, image)
+}
+
+fn Plot.check_restore(p: Plot, book: Almanac, survey: MiniatureSurvey) -> Result<(), str> {
+    let image = p.miniature_image()?
+    let expected = p.reproject(book, image)?
+    if expected.cells.len() != survey.cells.len() || std.json.encode(expected.terrain) != std.json.encode(survey.terrain) {
+        return .Err("Restoration changed the original parcel or its terrain")
+    }
+    for i in 0..expected.cells.len() {
+        expected.cells[i].seen = .Clear
+        if expected.cells[i] != survey.cells[i] {
+            return .Err("Verify the original substrate and current state at ${expected.cells[i].key}")
+        }
+    }
+    .Ok(())
+}

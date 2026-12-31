@@ -1,0 +1,192 @@
+namespace verify
+
+// Hermetic verification for the canonical Blood asset and doc checkers.
+// Asset checks run against a synthetic temp tree (plus the staged build
+// output when present); doc checks run against the repo root.
+
+priv const REPO: str = "/data/projects/fun/Techarium"
+
+// Minimal valid FMR1 Farmer binary: 21 single-quad parts, a mid-gray
+// atlas with no pure black/white pixels, and zeroed tread links. Vertices
+// are zeroed 32-byte records with canonical padding lanes (see
+// farmer_art.mesh.serialize_quad).
+priv fn verify_synth_farmer() -> Vec<u8> {
+    let out: std.bytes.Bytes = std.bytes.Bytes.with_capacity(70628u64)
+    out.push_bytes(b"FMR1")
+    out.push_u32_le(21u32)
+    out.push_u32_le(0x3FC00000u32)
+    out.push_u32_le(0x3F800000u32)
+    let px: u64 = 0u64
+    while px < 16384u64 {
+        out.push_byte(0x8au8)
+        out.push_byte(0x8au8)
+        out.push_byte(0x8au8)
+        out.push_byte(0xffu8)
+        px += 1u64
+    }
+    let link: u64 = 0u64
+    while link < 2304u64 {
+        out.push_byte(0u8)
+        link += 1u64
+    }
+    let part: u64 = 0u64
+    while part < 21u64 {
+        out.push_u32_le(1u32)
+        let q: u64 = 0u64
+        while q < 4u64 {
+            let b: u64 = 0u64
+            while b < 24u64 {
+                out.push_byte(0u8)
+                b += 1u64
+            }
+            out.push_byte(0u8)
+            out.push_byte(0u8)
+            out.push_byte(0u8)
+            out.push_byte(0u8)
+            out.push_byte(255u8)
+            out.push_byte(0u8)
+            out.push_byte(0u8)
+            out.push_byte(0u8)
+            q += 1u64
+        }
+        part += 1u64
+    }
+    out.into_vec()
+}
+
+priv fn verify_synth_tree(root: str) needs { std.sys.Fs } fails { kit.ToolError } {
+    kit.write_bytes(kit.path_join(root, "data/farmer.bin"), verify_synth_farmer().view_of())?
+    let gui: kit.Image = kit.Image.filled(256u32, 256u32, kit.hex_rgba("#26231f"))
+    kit.write_png(kit.path_join(root, "textures/gui/almanac.png"), gui)?
+    let soil: kit.Image = kit.Image.filled(16u32, 16u32, kit.hex_rgba("#7a5a36"))
+    kit.write_png(kit.path_join(root, "textures/block/soil.png"), soil)?
+    let seed: kit.Image = kit.Image.filled(16u32, 16u32, kit.hex_rgba("#4c7a3c"))
+    kit.write_png(kit.path_join(root, "textures/item/seed.png"), seed)?
+    kit.write_text_file(kit.path_join(root, "models/block/soil.json"), "{\"textures\":{\"all\":\"techarium:block/soil\"}}\n")?
+    kit.write_text_file(kit.path_join(root, "models/item/seed.json"), "{\"textures\":{\"layer0\":\"techarium:item/seed\"}}\n")?
+    kit.write_text_file(kit.path_join(root, "blockstates/soil.json"), "{\"variants\":{\"\":{\"model\":\"techarium:block/soil\"}}}\n")?
+}
+
+test "assets synthetic tree passes strict" {
+    provide { std.sys.Host } {
+        let tmp: str = kit.make_temp_dir("/tmp", "test-verify-")?
+        verify_synth_tree(tmp)?
+        let code: u8 = check_assets(tmp, true)?
+        assert code == 0u8
+        kit.remove_tree_if_exists(tmp)?
+    }
+}
+
+priv const VERIFY_QUAD_BASE: u64 = 67856u64
+
+priv fn verify_farmer_bytes(root: str) -> Vec<u8> needs { std.sys.Fs } fails { kit.ToolError } {
+    kit.read_bytes(kit.path_join(root, "data/farmer.bin"))?
+}
+
+priv fn verify_farmer_poke(bytes: Vec<u8>, at: u64, val: u8) -> Vec<u8> {
+    let out: Vec<u8> = bytes.slice(0u64, bytes.len())
+    match try std.Vec.set(mut out, at, val) {
+        .Ok { .. } => {},
+        .Err { .. } => assert false,
+    }
+    out
+}
+
+priv fn verify_farmer_poke4(bytes: Vec<u8>, at: u64, b0: u8, b1: u8, b2: u8, b3: u8) -> Vec<u8> {
+    let p0: Vec<u8> = verify_farmer_poke(bytes, at, b0)
+    let p1: Vec<u8> = verify_farmer_poke(p0, at + 1u64, b1)
+    let p2: Vec<u8> = verify_farmer_poke(p1, at + 2u64, b2)
+    verify_farmer_poke(p2, at + 3u64, b3)
+}
+
+priv fn verify_farmer_code(root: str, bytes: Vec<u8>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { kit.ToolError } {
+    kit.write_bytes(kit.path_join(root, "data/farmer.bin"), bytes.view_of())?
+    check_assets(root, true)?
+}
+
+test "farmer rejects corrupt headers and vertices" {
+    provide { std.sys.Host } {
+        let tmp: str = kit.make_temp_dir("/tmp", "test-verify-")?
+        verify_synth_tree(tmp)?
+        let good: Vec<u8> = verify_farmer_bytes(tmp)?
+        assert verify_farmer_code(tmp, good.slice(0u64, good.len()))? == 0u8
+        let bad_magic: Vec<u8> = verify_farmer_poke(good.slice(0u64, good.len()), 0u64, 88u8)
+        assert verify_farmer_code(tmp, bad_magic)? == 1u8
+        assert verify_farmer_code(tmp, good.slice(0u64, good.len() - 1u64))? == 1u8
+        let trailed: Vec<u8> = good.slice(0u64, good.len())
+        trailed.push(0u8)
+        assert verify_farmer_code(tmp, trailed)? == 1u8
+        // First vertex of part 0: count word then 32-byte vertices.
+        let base: u64 = VERIFY_QUAD_BASE + 4u64
+        let nan_px: Vec<u8> = verify_farmer_poke4(good.slice(0u64, good.len()), base, 0u8, 0u8, 192u8, 127u8)
+        assert verify_farmer_code(tmp, nan_px)? == 1u8
+        let bad_ny: Vec<u8> = verify_farmer_poke(good.slice(0u64, good.len()), base + 15u64, 128u8)
+        assert verify_farmer_code(tmp, bad_ny)? == 1u8
+        let bad_pad: Vec<u8> = verify_farmer_poke(good.slice(0u64, good.len()), base + 28u64, 0u8)
+        assert verify_farmer_code(tmp, bad_pad)? == 1u8
+        // NaN bits in the UV lane decode as ordinary u16 atlas coords, so the
+        // file still verifies: packed-int lanes carry no finiteness signal.
+        let nan_uv: Vec<u8> = verify_farmer_poke4(good.slice(0u64, good.len()), base + 20u64, 0u8, 0u8, 192u8, 127u8)
+        assert verify_farmer_code(tmp, nan_uv)? == 0u8
+        let tread: u64 = 16u64 + 65536u64
+        let bad_tread: Vec<u8> = verify_farmer_poke4(good.slice(0u64, good.len()), tread, 0u8, 0u8, 192u8, 127u8)
+        assert verify_farmer_code(tmp, bad_tread)? == 1u8
+        kit.write_bytes(kit.path_join(tmp, "data/farmer.bin"), good.view_of())?
+        kit.remove_tree_if_exists(tmp)?
+    }
+}
+
+test "assets synthetic tree rejects a corrupt texture" {
+    provide { std.sys.Host } {
+        let tmp: str = kit.make_temp_dir("/tmp", "test-verify-")?
+        verify_synth_tree(tmp)?
+        kit.write_text_file(kit.path_join(tmp, "textures/block/soil.png"), "not a png")?
+        let code: u8 = check_assets(tmp, true)?
+        assert code == 1u8
+        kit.remove_tree_if_exists(tmp)?
+    }
+}
+
+test "assets staged strict" {
+    provide { std.sys.Host } {
+        let staged: str = kit.path_join(REPO, "build/mods/techarium/assets/techarium")
+        let staged_code: u8 = check_assets(staged, true)?
+        assert staged_code == 0u8
+    }
+}
+
+test "docs repo root" {
+    provide { std.sys.Host } {
+        let code: u8 = check_docs(REPO.clone(), false)?
+        assert code == 0u8
+    }
+}
+
+// The prose guard must flag em-dash breaks while clean lines stay silent.
+test "prose rejects em-dash breaks" {
+    provide { std.sys.MemFs } {
+        let errors: Vec<str> = []
+        let warnings: Vec<str> = []
+        let got: (u64, u64) = docs_prose_checks("Hello — world", "Hello — world", "Hello — world", "docs/guide.md", 1u64, "/tmp/x.md", "/tmp", "/tmp", mut errors, mut warnings)?
+        assert got.0 == 0u64
+        assert errors.len() == 1u64
+        assert std.text.contains(errors[0].clone(), "em-dash")
+        let clean_errors: Vec<str> = []
+        let clean_warnings: Vec<str> = []
+        let clean: (u64, u64) = docs_prose_checks("Hello world", "Hello world", "Hello world", "docs/guide.md", 2u64, "/tmp/x.md", "/tmp", "/tmp", mut clean_errors, mut clean_warnings)?
+        assert clean.0 == 0u64
+        assert clean_errors.len() == 0u64
+    }
+}
+
+// Model bounds past the 32-block envelope must fail the staged check.
+test "assets rejects out-of-range model bounds" {
+    provide { std.sys.Host } {
+        let tmp: str = kit.make_temp_dir("/tmp", "test-verify-bounds-")?
+        verify_synth_tree(tmp)?
+        kit.write_text_file(kit.path_join(tmp, "models/block/soil.json"), "{\"textures\":{\"all\":\"techarium:block/soil\"},\"elements\":[{\"from\":[0,0,0],\"to\":[40,16,16],\"faces\":{}}]}\n")?
+        let code: u8 = check_assets(tmp, true)?
+        assert code == 1u8
+        kit.remove_tree_if_exists(tmp)?
+    }
+}

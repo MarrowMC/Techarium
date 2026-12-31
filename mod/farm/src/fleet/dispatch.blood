@@ -1,0 +1,210 @@
+namespace farm
+
+const MAX_WORKERS: u64 = 32
+
+/// Only work at a plant or a crate crosses the host commit boundary.
+@derive(Copy, Eq, std.Json)
+pub enum WorkKind {
+    Idle, Move, Harvest, Plant, Fertilize, Water, Pollinate, Weed, Deliver, Load, Wait, Charge, Parked
+}
+
+/// Leave the filters empty to tend the entire plot. For a carrier, pickup is
+/// the source crate and the worker's own crate_at remains the destination.
+@derive(Eq, std.Json)
+pub struct Job {
+    pub mode: WorkKind = .Harvest
+    pub rows: Vec<u64> = []
+    pub crop: str = ""
+    pub tool: str = ""
+    pub replant: bool = false
+    pub pickup: Option<Tile> = .None
+    pub supply: str = ""
+    pub amount: u32 = 1
+    pub priority: u32 = 0
+}
+
+/// One authoritative observation per harvest site or empty planting position.
+/// Key remains stable across revisions, including the interval between lifting
+/// a root and replanting it. Several sites may share the same physical trunk.
+pub struct Target {
+    pub key: u64
+    pub revision: u64
+    pub at: Tile
+    pub row: u64
+    pub crop: str
+    pub habit: str
+    pub tool: str
+    pub seed: str
+    pub ripe: bool
+    pub spent: bool
+    pub healthy: bool
+    pub watered: bool = false
+    pub fertilized: bool = false
+    pub pollinated: bool = false
+    pub pollinatable: bool = false
+    pub needs_pollination: bool = false
+    pub ready_since: u64 = 0
+    pub capacity_needed: u32 = 1
+    pub weedy: bool = false
+}
+
+/// A planned stop has serial zero. A nonzero serial identifies the one command
+/// awaiting a synchronous host report. No item or crop is created by planning.
+@derive(Eq, std.Json)
+pub struct Intent {
+    pub worker: u64 = 0
+    pub key: u64 = 0
+    pub revision: u64 = 0
+    pub serial: u64 = 0
+    pub action: WorkKind
+    pub at: Tile
+    pub item: str = ""
+    pub amount: u32 = 0
+}
+
+@derive(Eq, std.Json)
+pub struct Worker {
+    pub dock: Tile
+    pub crate_at: Tile
+    pub at: Tile
+    pub next: Tile
+    pub facing: u8 = 0
+    pub progress: u8 = 0
+    pub action: WorkKind = .Idle
+    pub active_tool: str = ""
+    pub status: str = "Ready"
+    pub cargo: Stock = Stock { capacity: 128 }
+    pub enabled: bool = true
+    pub name: str = "Farmer"
+    pub color: u32 = 0xF6CD75u32
+    pub job: Job = Job {}
+    pub wear: u64 = 0
+    pub steps: u32 = 0
+    pub service_interval: u32 = 64
+    pub order: Option<Intent> = .None
+    pub path: Vec<Tile> = []
+    pub cursor: u64 = 0
+    pub replant: Option<u64> = .None
+    pub retry: u8 = 0
+    pub failures: u8 = 0
+    pub deferred: u32 = 0
+}
+
+/// Workers are addressed by unique dock coordinates. Vector indices are valid
+/// during a dispatch and its immediate reports, never as permanent identities.
+@derive(Eq, std.Json)
+pub struct Fleet {
+    pub workers: Vec<Worker> = []
+    pub last_tick: Option<u64> = .None
+    pub serial: u64 = 0
+    pub first: u64 = 0
+}
+
+fn WorkKind.field(action: WorkKind) -> bool {
+    action is .Harvest || action is .Plant || action is .Fertilize || action is .Water || action is .Pollinate || action is .Weed
+}
+
+fn Worker.pending(w: Worker) -> bool {
+    w.order is .Some(order) && order.serial != 0
+}
+
+fn Worker.release(mut w: Worker) {
+    w.order = .None
+    w.path.clear()
+    w.cursor = 0
+    w.next = w.at
+    w.progress = 0
+    w.replant = .None
+}
+
+fn Job.valid(job: Job, destination: Tile) -> bool {
+    if job.amount == 0 || job.amount > 128 || job.priority > 15 || job.rows.len() > 16384 { return false }
+    if job.mode is .Deliver {
+        return job.pickup is .Some(p) && p != destination && !job.supply.is_empty()
+    }
+    job.mode.field()
+}
+
+/// The host verifies ownership and placement before paying for deployment.
+pub fn deploy(mut fleet: Fleet, dock: Tile, crate_at: Tile) -> Result<u64, str> {
+    if dock == crate_at { return .Err("The dock and receiving crate need separate spaces") }
+    let id = fleet.workers.len()
+    if id >= MAX_WORKERS { return .Err("This plot already has thirty-two Farmers") }
+    for w in fleet.workers {
+        if w.dock == dock || w.at == dock || w.next == dock { return .Err("This dock is occupied") }
+        if w.dock == crate_at || w.crate_at == dock { return .Err("Keep docks separate from crates") }
+    }
+    fleet.workers.push(Worker { dock, crate_at, at: dock, next: dock, retry: id.to_u8() })
+    .Ok(id)
+}
+
+/// Change jobs at a quiet point. An unfinished load stays in the same pack.
+pub fn assign_work(mut fleet: Fleet, id: u64, job: Job) -> Result<(), str> {
+    if id >= fleet.workers.len() { return .Err("No Farmer at that index") }
+    if fleet.workers[id].pending() { return .Err("Finish the pending transfer first") }
+    if !job.valid(fleet.workers[id].crate_at) { return .Err("Invalid Farmer assignment") }
+    fleet.workers[id].release()
+    fleet.workers[id].job = job.clone()
+    // A reconfigured worker rejoins the rotation without its old search debt.
+    fleet.workers[id].retry = 0
+    fleet.workers[id].failures = 0
+    fleet.workers[id].deferred = 0
+    fleet.workers[id].action = .Idle
+    fleet.workers[id].status = "Reassigned"
+    .Ok(())
+}
+
+/// Remove exactly one worker and return its complete load. Repeated recovery
+/// fails even if the original dock block has gone. No pending index may shift.
+pub fn recover_worker(mut fleet: Fleet, dock: Tile) -> Result<Worker, str> {
+    let found: Option<u64> = .None
+    for i in 0..fleet.workers.len() {
+        if fleet.workers[i].pending() { return .Err("Finish pending transfers before recovery") }
+        if fleet.workers[i].dock == dock { found = .Some(i) }
+    }
+    let .Some(index) = found else { return .Err("No Farmer belongs to this dock") }
+    let .Ok(w) = try fleet.workers.remove(index) else { return .Err("Farmer recovery failed") }
+    fleet.first = 0
+    w.release()
+    w.action = .Parked
+    w.active_tool = ""
+    w.status = "Recovered"
+    .Ok(move w)
+}
+
+/// Reject malformed or overlapping saves without discarding their contents.
+fn validate_fleet(fleet: Fleet) -> Result<(), str> {
+    if fleet.workers.len() > MAX_WORKERS { return .Err("Too many Farmers") }
+    for i in 0..fleet.workers.len() {
+        let w = fleet.workers[i]
+        validate_stock(w.cargo)?
+        if !w.job.valid(w.crate_at) || w.dock == w.crate_at { return .Err("Invalid Farmer assignment") }
+        if w.path.len() > 16384 || w.cursor > w.path.len() || w.facing > 3
+            || (w.cursor > 0 && w.path[w.cursor - 1] != w.at) {
+            return .Err("Invalid Farmer route")
+        }
+        if w.progress == 0 {
+            if w.at != w.next { return .Err("Idle Farmer occupies two spaces") }
+        } else if w.progress != 50 || w.cursor >= w.path.len() || w.path[w.cursor] != w.next || w.at == w.next {
+            return .Err("Invalid Farmer movement")
+        }
+        if w.order is .Some(order) {
+            if order.serial > fleet.serial || (order.serial != 0
+                && (order.worker != i || w.action != order.action || w.cursor != w.path.len())) {
+                return .Err("Invalid Farmer transfer")
+            }
+        } else if !w.path.is_empty() || w.progress != 0 { return .Err("Unassigned Farmer route") }
+        for j in 0..i {
+            let other = fleet.workers[j]
+            if w.dock == other.dock || w.dock == other.at || w.dock == other.next
+                || w.at == other.dock || w.next == other.dock || w.at == other.at
+                || w.at == other.next || w.next == other.at || w.next == other.next {
+                return .Err("Overlapping Farmers")
+            }
+            if w.footprint().claim is .Some(key) && other.footprint().claim == .Some(key) {
+                return .Err("Two Farmers reserved the same target")
+            }
+        }
+    }
+    .Ok(())
+}

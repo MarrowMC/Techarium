@@ -1,0 +1,108 @@
+namespace techarium
+
+// A through V, in the same order as the pointer labels below. R is reserved
+// for a planting whose saved root failed the current survey. V marks a seed
+// market column, which wins over the station letter.
+priv fn map_ground(cell: farm.LandCell, station: bool, market: bool) -> u8 {
+    if market { return 'V' }
+    if station { return 'S' }
+    match cell.kind {
+        .Hive => 'A', .Bed => 'B', .Crop => 'C', .Dock => 'D',
+        .Boundary => 'E', .Flowers => 'F', .Gate => 'G', .Wall => 'H',
+        .Channel => 'I', .Door => 'J', .Crate => 'K',
+        .Lane => if cell.taught { 'M' } else { 'L' },
+        .Trellis => 'N', .Trunk => 'O', .Sprinkler => 'P',
+        .Unknown | .Protected => 'Q', .Blocked => 'T', .Water => 'U',
+    }
+}
+
+/// Pages run west to east in each band, then continue one band south.
+/// Edge pages may contain just one column or row, unlike full plot bounds.
+fn desk_map(mut sheet: DeskPage, plot: farm.Plot, field: farm.Field, player: farm.Tile, book: farm.Almanac) {
+    let area = plot.area
+    if area.count() == 0 || area != field.land.bounds() || area != field.terrain.area
+        || field.terrain.columns.len() != area.count() {
+        sheet.map = DeskMap {}
+        sheet.summary = "Wait for a complete survey."
+        return
+    }
+    let width = (area.max_x - area.min_x + 1).to_u64()
+    let height = (area.max_z - area.min_z + 1).to_u64()
+    let across = (width + DESK_SPAN - 1) / DESK_SPAN
+    sheet.pages = across * ((height + DESK_SPAN - 1) / DESK_SPAN)
+    sheet.page = std.num.min(sheet.page, sheet.pages - 1)
+    let west = (sheet.page % across) * DESK_SPAN
+    let north = (sheet.page / across) * DESK_SPAN
+    let map = DeskMap {
+        x: area.min_x + west.to_i32(), z: area.min_z + north.to_i32(), player,
+        w: std.num.min(DESK_SPAN, width - west), h: std.num.min(DESK_SPAN, height - north)
+    }
+    let tiles = map.w * map.h
+    let cells = Vec.with_capacity<u8>(tiles)
+    let care = Vec.with_capacity<u8>(tiles)
+    let wet = 0u64
+    let sealed = 0u64
+    let pollen = 0u64
+    for z in 0..map.h {
+        for x in 0..map.w {
+            let p = farm.Tile { x: map.x + x.to_i32(), z: map.z + z.to_i32() }
+            let i = (north + z) * width + west + x
+            let land = field.land.at(p)
+            let b = field.coverage.at(p)
+            let market = field.terrain.columns[i].market
+            cells.push(map_ground(land, !field.terrain.columns[i].station.is_empty(), market))
+            let mask = 0u8
+            if b.irrigated || b.flooded { mask = mask | MAP_WET; wet += 1 }
+            if b.sheltered { mask = mask | MAP_SEALED; sealed += 1 }
+            if b.pollinated { mask = mask | MAP_BEES; pollen += 1 }
+            if land.roof && !b.sheltered && !(land.kind is .Wall || land.kind is .Door) {
+                mask = mask | MAP_LEAK
+            }
+            care.push(mask)
+        }
+    }
+    let ripe = 0u64
+    let here = 0u64
+    let weedy = 0u64
+    let stressed = 0u64
+    for site in plot.garden.sites {
+        if site.weeds > 0 { weedy += 1 }
+        if site.stress > 0 { stressed += 1 }
+        if field.blocked.contains(site.key) && map_index(map, site.root) is .Some(root) {
+            cells[root] = 'R'
+        }
+        if !site.plant.ripe { continue }
+        ripe += 1
+        if map_index(map, site.fruit.at) is .Some(fruit) {
+            care[fruit] = care[fruit] | MAP_RIPE
+            here += 1
+        }
+    }
+    for worker in plot.garden.fleet.workers {
+        if map_index(map, worker.at) is .Some(at) { care[at] = care[at] | MAP_FARMER }
+    }
+    // Transport only printable ASCII, including when every flag is set.
+    for i in 0..care.len() { care[i] += 48u8 }
+    map.cells = std.text.from_utf8_lossy(cells)
+    map.care = std.text.from_utf8_lossy(care)
+    map.captions = [
+        "$here ripe on this page", "$wet of $tiles watered", "$sealed of $tiles sheltered", "$pollen of $tiles in bee range"
+    ]
+    let workers = plot.garden.fleet.workers.len()
+    let rows = plot.garden.rows.len()
+    let sites = plot.garden.sites.len()
+    let beds = if rows == 1 { "row" } else { "rows" }
+    let crew = if workers == 1 { "Farmer" } else { "Farmers" }
+    sheet.summary = "$rows $beds, $ripe of $sites ripe, $workers $crew"
+    if book.rules.allow_field_upgrades {
+        let up = farm.field_upgrade(plot.garden, field, book)
+        sheet.summary = "${upgrade_title(up.tier)}, $rows $beds, $ripe of $sites ripe, $workers $crew"
+        sheet.message = upgrade_message(up)
+    }
+    // Easy packs keep weeds and hazards off, so their summary never changes.
+    if book.rules.agronomy.weeds || book.rules.agronomy.plant_hazards {
+        if weedy > 0 { sheet.summary.push(", $weedy weedy") }
+        if stressed > 0 { sheet.summary.push(", $stressed stressed") }
+    }
+    sheet.map = move map
+}

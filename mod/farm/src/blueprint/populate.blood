@@ -1,0 +1,98 @@
+namespace farm
+
+// Age fruit independently. The central aisle has a few flowers between ripe
+// clusters and every apple tree has branches a player can pick immediately.
+priv fn example_age(crop: Crop, x: i32, z: i32, branch: u64) -> u64 {
+    let duration = crop.growth_ticks.to_u64()
+    if crop.habit == "tree" {
+        return if branch % 4 == 3 { duration * 2 / 3 } else { duration }
+    }
+    let band = (x.to_u64() * 5 + z.to_u64() * 7 + branch * 3) % 13
+    match band {
+        0 => duration / 8,
+        1 | 2 => duration / 3,
+        3 | 4 | 5 => duration * 2 / 3,
+        _ => duration,
+    }
+}
+
+priv fn example_crop(catalog: CropCatalog, id: str) -> Result<u64, str> {
+    if crop_index(catalog, id) is .Some(i) { return .Ok(i) }
+    .Err("The example plantation requires $id")
+}
+
+priv fn grow_example(mut plan: Planting, crop: Crop, field: Field, now: u64) {
+    for i in 0..plan.sites.len() {
+        let p = plan.sites[i].root
+        let area = field.terrain.area
+        let age = example_age(crop, p.x - area.min_x, p.z - area.min_z, i)
+        let bed = field.bed(plan.sites[i])
+        grow(mut plan.sites[i].plant, crop, bed, age)
+        if plan.sites[i].plant.ripe { plan.sites[i].ready_since = now }
+        // Only replace the projected fruit. Preserve the trunk and boughs
+        // produced by the ordinary planting operation.
+        for j in 0..plan.pieces.len() {
+            if plan.pieces[j].spot == plan.sites[i].fruit {
+                plan.pieces[j].block = plan.sites[i].model(crop)
+                break
+            }
+        }
+    }
+}
+
+/// Creative planting pass. A mismatched survey, unavailable variety, occupied
+/// branch or incompatible pack leaves the garden completely unchanged.
+pub fn populate(mut garden: Garden, field: Field, book: Almanac) -> Result<Vec<Piece>, str> {
+    if !garden.rows.is_empty() || !garden.sites.is_empty() { return .Err("Use an unplanted example plot.") }
+    if !field.issue.is_empty() { return .Err(field.issue.clone()) }
+    let area = field.terrain.area
+    if area != field.land.bounds() || area.count() == 0 || area.max_x - area.min_x != 20 || area.max_z - area.min_z != 16 {
+        return .Err("Survey the complete 21 by 17 example from the northwest corner.")
+    }
+    let origin = Tile { x: area.min_x, z: area.min_z }
+    let gate = origin.offset(8, 0)
+    let occupied = Set.new<Spot>()
+    for piece in showcase(origin, book.rules.allow_seed_market) {
+        if !occupied.insert(piece.spot) { return .Err("The example has overlapping fixtures.") }
+    }
+
+    let draft = garden.clone()
+    field.prepare(mut draft, book.rules)
+    let pieces = Vec.new<Piece>()
+    let current = survey_field(field.terrain, draft, book.crops, gate)?
+    let refresh = false
+    for row in example_rows() {
+        let index = example_crop(book.crops, row.crop)?
+        let c: view Crop = book.crops.crops[index]
+        let space = plant_space(c.habit, c.spacing, c.headroom, c.root_depth)
+        let affects_neighbors = space.spacing > 1 || space.crown > 0 || space.wet
+        let a = origin.offset(row.first.x, row.first.z)
+        let b = origin.offset(row.last.x, row.last.z)
+        let _ = draft.mark(field.land, a, b)?
+        let roots = draft.rows[draft.rows.len() - 1].cells.clone()
+        for p in roots {
+            // Marked rows have distinct roots. Dry, single-block beds do
+            // not change their neighbors' clearance or coverage. Resurvey
+            // before and after a wider planting or a change to water flow.
+            if refresh || affects_neighbors {
+                current = survey_field(field.terrain, draft, book.crops, gate)?
+            }
+            if !current.issue.is_empty() { return .Err(current.issue.clone()) }
+            let plan = match plan_planting(draft, current, book.rules, p, c, false) {
+                .Ok(ready) => move ready,
+                .Err(reason) => return .Err("${c.id} at (${p.x}, ${p.z}): $reason"),
+            }
+            grow_example(mut plan, c, current, draft.tick)
+            for piece in plan.pieces {
+                if !occupied.insert(piece.spot) {
+                    return .Err("${c.id} overlaps a fixture or fruit near (${p.x}, ${p.z}).")
+                }
+                pieces.push(piece.clone())
+            }
+            commit_planting(mut draft, plan)
+            refresh = affects_neighbors
+        }
+    }
+    garden = move draft
+    .Ok(move pieces)
+}

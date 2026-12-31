@@ -1,0 +1,144 @@
+namespace techarium
+
+// Only catalog IDs reach this formatter. Their paths are lowercase ASCII.
+priv fn guide_words(id: str) -> str {
+    let start = if (try id.find(":")) is .Ok(colon) { colon + 1 } else { 0u64 }
+    let words = id[start..id.len()].clone().replace("_", " ").replace("/", " ")
+    if words.is_empty() { return id.clone() }
+    let first = std.text.ascii_upper_str(words[0..1].clone())
+    first.push(words[1..words.len()].clone())
+    move first
+}
+
+priv fn guide_item(id: str) -> str needs { marrow.Assets } {
+    let key = id.replace(":", ".").replace("/", ".")
+    guide_translation("item.$key", guide_words(id))
+}
+
+priv fn guide_ticks(ticks: u32, labels: Map<str, str>) -> str {
+    let unit = guide_label(labels, "ticks")
+    if ticks % 20 == 0 { return "$ticks $unit  (${ticks / 20} s)" }
+    "$ticks $unit"
+}
+
+priv fn guide_conditions(c: farm.Crop, labels: Map<str, str>) -> str {
+    let needs_text = Vec.new<str>()
+    if !c.soil.is_empty() { needs_text.push(c.soil.clone()) }
+    if c.needs_water { needs_text.push(guide_label(labels, "water")) }
+    if c.needs_shelter { needs_text.push(guide_label(labels, "shelter")) }
+    if c.needs_pollination { needs_text.push(guide_label(labels, "pollination")) }
+    if c.needs_ventilation { needs_text.push(guide_label(labels, "ventilation")) }
+    if c.min_nutrients is .Some(n) { needs_text.push("${guide_label(labels, "nutrients")} >= $n") }
+    if c.min_light is .Some(n) { needs_text.push("${guide_label(labels, "light")} >= $n") }
+    if c.min_temperature is .Some(n) { needs_text.push("${guide_label(labels, "temperature")} >= $n") }
+    if c.max_temperature is .Some(n) { needs_text.push("${guide_label(labels, "temperature")} <= $n") }
+    if c.min_humidity is .Some(n) { needs_text.push("${guide_label(labels, "humidity")} >= $n%") }
+    if c.max_humidity is .Some(n) { needs_text.push("${guide_label(labels, "humidity")} <= $n%") }
+    if !c.season.is_empty() {
+        needs_text.push(c.season.clone())
+        if c.shelter_bypasses_season { needs_text.push(guide_label(labels, "season_cover")) }
+    }
+    if !c.weather.is_empty() {
+        needs_text.push(c.weather.clone())
+        if c.shelter_bypasses_weather { needs_text.push(guide_label(labels, "weather_cover")) }
+    }
+    if needs_text.is_empty() { return "" }
+    "\n${guide_label(labels, "requires")}  ${std.text.join(needs_text, ", ")}"
+}
+
+priv fn guide_crop_page(labels: Map<str, str>, c: farm.Crop, key: echo.Ref,
+    bench: GuideWorkbench, producers: Map<str, Vec<echo.Ref>>) -> echo.Lesson needs { marrow.Assets } {
+    let title = guide_translation("guide.techarium.crop.${c.id.replace(":", ".")}", c.name)
+    let plant = guide_item(c.planting_item)
+    let produce = guide_item(c.produce)
+    let amount = if c.min_yield == c.max_yield { "${c.min_yield}" } else { "${c.min_yield}-${c.max_yield}" }
+    let lines = Vec.new<str>()
+    lines.push("${guide_label(labels, "plant")}  $plant")
+    lines.push(guide_acquire(bench, labels, c.planting_item))
+    let market = bench.market.lookup_str(c.id)
+    if market is .Some(n) { lines.push("${guide_label(labels, "market_page")} ${1 + n / DESK_LINES}") }
+    lines.push("")
+    lines.push("${guide_label(labels, "yield")}  $amount x $produce")
+    lines.push("${guide_label(labels, "first")}  ${guide_ticks(c.growth_ticks, labels)}")
+    if c.regrow_ticks > 0 {
+        lines.push("${guide_label(labels, "regrow")}  ${guide_ticks(c.regrow_ticks, labels)}")
+    } else {
+        lines.push(guide_label(labels, "replant"))
+    }
+    if c.seed_return > 0 { lines.push("${guide_label(labels, "seeds")}  ${c.seed_return} x $plant") }
+    if c.peak_ticks > 0 { lines.push("${guide_label(labels, "peak")}  ${guide_ticks(c.peak_ticks, labels)}") }
+    let habit = guide_label(labels, "habit.${c.habit}")
+    let tool = guide_label(labels, "tool.${c.harvest_tool}")
+    lines.push("\n$habit")
+    lines.push("${guide_label(labels, "space")}  ${c.spacing} / ${c.root_depth} / ${c.headroom}")
+    lines.push("${guide_label(labels, "sites")}  ${c.sites}    ${guide_label(labels, "tool")}  $tool")
+    let conditions = guide_conditions(c, labels)
+    if !conditions.is_empty() { lines.push(move conditions) }
+    lines.push("\n${c.id}")
+    let tags: Vec<str> = [c.habit.clone(), c.planting_item.clone(), c.produce.clone(), c.harvest_tool.clone(), c.name.clone()]
+    let links = Vec.new<echo.Ref>()
+    if market.is_some() { links.push(guide_subject("market")) }
+    if c.planting_item != c.produce { guide_ingredient(mut links, producers, c.planting_item) }
+    if c.habit == "canopy" || c.habit == "vine" { links.push(guide_subject("trellis")) }
+    if c.habit == "tree" { links.push(guide_subject("orchard")) }
+    if c.habit == "wet" { links.push(guide_subject("techarium:water_bed#craft")) }
+    guide_lesson(key, title, std.text.join(lines, "\n"), move tags, move links)
+}
+
+priv fn guide_add_source(mut producers: Map<str, Vec<echo.Ref>>, item: str, key: echo.Ref) {
+    if (try producers.index_of_str(item)) is .Ok(slot) {
+        let entries = producers.values_view_mut()
+        entries[slot].push(key.clone())
+    } else {
+        producers.insert(item.clone(), [key.clone()])
+    }
+}
+
+// No recursive expansion. Even a cyclic production chain is navigable one
+// named step at a time. Echo indexes the reverse links for "uses of" pages.
+priv fn guide_ingredient(mut links: Vec<echo.Ref>, producers: Map<str, Vec<echo.Ref>>, item: str) {
+    if producers.get_view(item) is .Some(options) {
+        for key in options.view_of() { links.push(key.clone()) }
+    }
+}
+
+priv fn guide_recipe_page(labels: Map<str, str>, r: farm.Recipe, producers: Map<str, Vec<echo.Ref>>) -> echo.Lesson needs { marrow.Assets } {
+    let key = guide_subject("${r.id}#recipe")
+    let title = guide_translation("guide.techarium.recipe.${r.id.replace(":", ".")}", r.name)
+    let station = guide_translation("block.techarium.${r.station}", guide_words(r.station))
+    let lines = Vec.new<str>()
+    let links = Vec.new<echo.Ref>()
+    links.push(guide_subject("techarium:${r.station}#craft"))
+    let tags: Vec<str> = [r.station.clone(), r.output.clone(), r.name.clone()]
+    lines.push("$station   /   ${guide_ticks(r.ticks, labels)}")
+    lines.push("${guide_label(labels, "makes")}  ${r.count} x ${guide_item(r.output)}")
+    lines.push("\n${guide_label(labels, "batch")}")
+    let reuse = if r.container.is_empty() { 0u32 } else { r.count }
+    for input in r.inputs {
+        let choices: Vec<str> = [guide_item(input.item)]
+        tags.push(input.item.clone())
+        guide_ingredient(mut links, producers, input.item)
+        for item in input.substitutes {
+            choices.push(guide_item(item))
+            tags.push(item.clone())
+            guide_ingredient(mut links, producers, item)
+        }
+        let separator = " ${guide_label(labels, "or")} "
+        lines.push("- ${input.count} x ${std.text.join(choices, separator)}")
+        if !input.returns.is_empty() {
+            let packed = if input.returns == r.container { std.num.min(input.count, reuse) } else { 0u32 }
+            reuse -= packed
+            if input.count > packed {
+                lines.push("  ${guide_label(labels, "returns")}  ${input.count - packed} x ${guide_item(input.returns)}")
+            }
+        }
+    }
+    if !r.container.is_empty() { lines.push("${guide_label(labels, "packed")}  ${guide_item(r.container)}") }
+    for extra in r.byproducts {
+        lines.push("${guide_label(labels, "extra")}  ${extra.count} x ${guide_item(extra.item)}")
+        tags.push(extra.item.clone())
+    }
+    if r.nutrition > 0 { lines.push("${guide_label(labels, "nutrition")}  ${r.nutrition}") }
+    lines.push("\n${r.id}")
+    guide_lesson(key, title, std.text.join(lines, "\n"), move tags, move links)
+}

@@ -1,0 +1,247 @@
+namespace farmer_art
+
+// Tread kinematics and the belt loop: octahedral helpers stay in mesh,
+// while wheel layout, belt-chain solving, arc sampling, and the assembled
+// shoe/roller/wheel runs live here. Leg drops the solved contact point
+// (recomputed from center, radius, and stop angle at the single use site)
+// so the struct stays under the 64-byte copy limit.
+
+@derive(Copy)
+priv struct Oct {
+    pub x: i16
+    pub y: i16
+}
+
+@derive(Copy)
+priv struct Wheel {
+    pub x: f64
+    pub y: f64
+    pub r: f64
+}
+
+@derive(Copy)
+priv struct Leg {
+    pub base: f64
+    pub arc: f64
+    pub start: f64
+    pub cx: f64
+    pub cy: f64
+    pub r: f64
+    pub stop: f64
+}
+
+priv struct Belt {
+    pub legs: Vec<Leg>
+    pub length: f64
+    pub pitch: f64
+    pub drive: f64
+}
+
+@derive(Copy)
+priv struct Pose {
+    pub x: f64
+    pub y: f64
+    pub angle: f64
+}
+
+priv fn octa(x: f64, y: f64, z: f64) -> Oct {
+    let len: f64 = std.f64.abs(x) + std.f64.abs(y) + std.f64.abs(z)
+    let nx: f64 = x / len
+    let ny: f64 = y / len
+    let sx: f64 = if nx < 0.0 { -1.0 } else { 1.0 }
+    let sy: f64 = if ny < 0.0 { -1.0 } else { 1.0 }
+    let ox: f64 = if z < 0.0 { (1.0 - std.f64.abs(ny)) * sx } else { nx }
+    let oy: f64 = if z < 0.0 { (1.0 - std.f64.abs(nx)) * sy } else { ny }
+    Oct {
+        x: std.f64.round_ties_even(ox * 32767.0).to_i64().to_i16(),
+        y: std.f64.round_ties_even(oy * 32767.0).to_i64().to_i16(),
+    }
+}
+
+priv fn farmer_wheels() -> Vec<Wheel> {
+    let w: Vec<Wheel> = Vec.with_capacity<Wheel>(5u64)
+    w.push(Wheel { x: -3.4, y: 7.328172, r: 1.72 })
+    w.push(Wheel { x: -2.2, y: 5.98, r: 1.02 })
+    w.push(Wheel { x: 0.0, y: 5.98, r: 1.02 })
+    w.push(Wheel { x: 2.2, y: 5.98, r: 1.02 })
+    w.push(Wheel { x: 3.4, y: 7.2, r: 1.62 })
+    w
+}
+
+priv fn farmer_belt() -> Belt {
+    let wheels: Vec<Wheel> = farmer_wheels()
+    let n: u64 = wheels.len()
+    let angles: Vec<f64> = Vec.with_capacity<f64>(n)
+    let i: u64 = 0u64
+    while i < n {
+        let a: Wheel = wheels[i]
+        let b: Wheel = wheels[(i + 1u64) % n]
+        let dx: f64 = b.x - a.x
+        let dy: f64 = b.y - a.y
+        angles.push(std.f64.atan2(dy, dx) - std.f64.acos((a.r - b.r) / std.f64.hypot(dx, dy)))
+        i += 1u64
+    }
+    let legs: Vec<Leg> = Vec.with_capacity<Leg>(n)
+    let length: f64 = 0.0
+    let j: u64 = 0u64
+    while j < n {
+        let a: Wheel = wheels[j]
+        let b: Wheel = wheels[(j + 1u64) % n]
+        let start: f64 = angles[(j + n - 1u64) % n]
+        let stop: f64 = angles[j]
+        let arc: f64 = a.r * std.f64.rem_euclid(stop - start, std.f64.TAU)
+        let c: f64 = std.f64.cos(stop)
+        let s: f64 = std.f64.sin(stop)
+        let run: f64 = std.f64.hypot(b.x + b.r * c - (a.x + a.r * c), b.y + b.r * s - (a.y + a.r * s))
+        legs.push(Leg { base: length, arc: arc, start: start, cx: a.x, cy: a.y, r: a.r, stop: stop })
+        length += arc + run
+        j += 1u64
+    }
+    let pitch: f64 = length / 18.0
+    let last: Leg = legs[n - 1u64]
+    let drive: f64 = last.start + (pitch / 2.0 - last.base) / wheels[n - 1u64].r
+    Belt { legs: move legs, length: length, pitch: pitch, drive: drive }
+}
+
+priv fn belt_sample(belt: Belt, distance: f64) -> Pose {
+    let pos: f64 = std.f64.rem_euclid(distance, belt.length)
+    let k: u64 = belt.legs.len()
+    while k > 0u64 {
+        k -= 1u64
+        let leg: Leg = belt.legs[k]
+        if pos < leg.base {
+            continue
+        }
+        let offset: f64 = pos - leg.base
+        if offset <= leg.arc {
+            let angle: f64 = leg.start + offset / leg.r
+            return Pose { x: leg.cx + leg.r * std.f64.cos(angle), y: leg.cy + leg.r * std.f64.sin(angle), angle: angle + std.f64.HALF_PI }
+        }
+        let c: f64 = std.f64.cos(leg.stop)
+        let s: f64 = std.f64.sin(leg.stop)
+        return Pose { x: leg.cx + leg.r * c - (offset - leg.arc) * s, y: leg.cy + leg.r * s + (offset - leg.arc) * c, angle: leg.stop + std.f64.HALF_PI }
+    }
+    assert false
+    Pose { x: 0.0, y: 0.0, angle: 0.0 }
+}
+
+priv fn push_placed(mut out: Vec<Vec<f64>>, quad: Vec<f64>, x: f64, y: f64, angle: f64) {
+    let c: f64 = std.f64.cos(angle)
+    let s: f64 = std.f64.sin(angle)
+    let q: Vec<f64> = Vec.with_capacity<f64>(23u64)
+    let i: u64 = 0u64
+    while i < quad.len() {
+        q.push(quad[i])
+        i += 1u64
+    }
+    let bases: Vec<u64> = [0u64, 5u64, 10u64, 15u64, 20u64]
+    let k: u64 = 0u64
+    while k < bases.len() {
+        let b: u64 = bases[k]
+        let vx: f64 = q[b]
+        let vy: f64 = q[b + 1u64]
+        let ox: f64 = if b < 20u64 { x } else { 0.0 }
+        let oy: f64 = if b < 20u64 { y } else { 0.0 }
+        q[b] = c * vx - s * vy + ox
+        q[b + 1u64] = s * vx + c * vy + oy
+        k += 1u64
+    }
+    out.push(move q)
+}
+
+priv fn push_quad_copy(mut out: Vec<Vec<f64>>, quad: Vec<f64>) {
+    let q: Vec<f64> = Vec.with_capacity<f64>(quad.len())
+    let i: u64 = 0u64
+    while i < quad.len() {
+        q.push(quad[i])
+        i += 1u64
+    }
+    out.push(move q)
+}
+
+priv fn is_outer_side(quad: Vec<f64>) -> bool {
+    quad[2u64] * quad[quad.len() - 1u64] > 0.0
+}
+
+priv fn push_placed_wheel_sides(mut out: Vec<Vec<f64>>, part: Vec<Vec<f64>>, cx: f64, cy: f64) {
+    let i: u64 = 0u64
+    while i < part.len() {
+        if is_outer_side(part[i]) {
+            push_placed(mut out, part[i], cx, cy, 0.0)
+        }
+        i += 1u64
+    }
+}
+
+priv fn shoe_part(rects: Map<str, Rect>, pitch: f64) -> Vec<Vec<f64>> fails { NotFound } {
+    let quads: Vec<Vec<f64>> = Vec.new()
+    let pad: f64 = 0.465 * pitch
+    let signs: Vec<f64> = [1.0, -1.0]
+    let i: u64 = 0u64
+    while i < signs.len() {
+        let s: f64 = signs[i]
+        push_box_all(mut quads, 0.0 - pad, -0.76, s * 3.4 - (if s > 0.0 { 0.0 } else { 2.2 }), pad, 0.22, s * 3.4 + (if s > 0.0 { 2.2 } else { 0.0 }), "tread_pad", rects)?
+        push_box_all(mut quads, -0.5, -0.3, s * 3.5 - (if s > 0.0 { 0.0 } else { 2.0 }), 0.5, 0.22, s * 3.5 + (if s > 0.0 { 2.0 } else { 0.0 }), "iron_frame", rects)?
+        i += 1u64
+    }
+    quads
+}
+
+priv fn roller_part(rects: Map<str, Rect>) -> Vec<Vec<f64>> fails { NotFound } {
+    let quads: Vec<Vec<f64>> = Vec.new()
+    let signs: Vec<f64> = [1.0, -1.0]
+    let i: u64 = 0u64
+    while i < signs.len() {
+        let s: f64 = signs[i]
+        push_box_faces(mut quads, -0.75, -0.75, s * 3.9 - (if s > 0.0 { 0.0 } else { 1.0 }), 0.75, 0.75, s * 3.9 + (if s > 0.0 { 1.0 } else { 0.0 }), CubeFaces { px: "iron_frame", nx: "iron_frame", py: "iron_frame", ny: "iron_frame", pz: "wheel", nz: "wheel" }, rects)?
+        i += 1u64
+    }
+    quads
+}
+
+priv fn paired_wheel_part(rects: Map<str, Rect>, r: f64, hw: f64, center: f64) -> Vec<Vec<f64>> fails { NotFound } {
+    let quads: Vec<Vec<f64>> = Vec.new()
+    let signs: Vec<f64> = [1.0, -1.0]
+    let i: u64 = 0u64
+    while i < signs.len() {
+        let s: f64 = signs[i]
+        let zlo: f64 = s * center - hw
+        let zhi: f64 = s * center + hw
+        push_box_faces(mut quads, 0.0 - r, 0.0 - r, zlo, r, r, zhi, CubeFaces { px: "iron_frame", nx: "iron_frame", py: "iron_frame", ny: "iron_frame", pz: "wheel", nz: "wheel" }, rects)?
+        let k: u64 = 0u64
+        while k < 8u64 {
+            let ang: f64 = std.f64.PI / 8.0 + k.to_f64() * std.f64.PI / 4.0
+            let cx: f64 = r * 0.88 * std.f64.cos(ang)
+            let cy: f64 = r * 0.88 * std.f64.sin(ang)
+            push_box_all(mut quads, cx - 0.22, cy - 0.22, zlo + 0.12, cx + 0.22, cy + 0.22, zhi - 0.12, "iron_frame", rects)?
+            k += 1u64
+        }
+        i += 1u64
+    }
+    quads
+}
+
+priv fn distant_part(frame: Vec<Vec<f64>>, shoe: Vec<Vec<f64>>, roller: Vec<Vec<f64>>, idler: Vec<Vec<f64>>, drive: Vec<Vec<f64>>, belt: Belt) -> Vec<Vec<f64>> {
+    let out: Vec<Vec<f64>> = Vec.new()
+    let i: u64 = 0u64
+    while i < frame.len() {
+        push_quad_copy(mut out, frame[i])
+        i += 1u64
+    }
+    let s: u64 = 0u64
+    while s < 18u64 {
+        let p: Pose = belt_sample(belt, s.to_f64() * belt.pitch)
+        let j: u64 = 0u64
+        while j < 12u64 {
+            push_placed(mut out, shoe[j], p.x, p.y, p.angle)
+            j += 1u64
+        }
+        s += 1u64
+    }
+    push_placed_wheel_sides(mut out, roller, -2.2, 5.98)
+    push_placed_wheel_sides(mut out, roller, 0.0, 5.98)
+    push_placed_wheel_sides(mut out, roller, 2.2, 5.98)
+    push_placed_wheel_sides(mut out, idler, 3.4, 7.2)
+    push_placed_wheel_sides(mut out, drive, -3.4, 7.328172)
+    out
+}

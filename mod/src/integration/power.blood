@@ -1,0 +1,91 @@
+namespace techarium
+
+// Two calls to the selected server service, in the same exclusive turn. The
+// first is read-only. Only the second may debit the installation, conditional
+// on the first quote, expected farm sequence and writer lease.
+pub const ARRAY_QUOTE: u16 = 0x5444
+pub const ARRAY_COMMIT: u16 = 0x5445
+
+@derive(Eq, std.Json)
+@std.Json(deny_unknown_fields: true)
+pub struct ArrayVisit {
+    pub version: u32
+    pub plot: str
+    pub owner: str
+    pub serial: u64
+    pub sequence: u64
+    pub tick: u64
+    pub ticks: u32
+    pub host: farm.TransferHost
+}
+
+@derive(Eq, std.Json)
+@std.Json(deny_unknown_fields: true)
+pub struct ArrayQuote {
+    pub visit: ArrayVisit
+    pub authorized: bool
+    pub ordered: bool
+    pub account_revision: u64
+    pub units: u64
+}
+
+@derive(Eq, std.Json)
+@std.Json(deny_unknown_fields: true)
+pub struct ArrayReceipt {
+    pub quote: ArrayQuote
+    pub remaining: u64
+    pub garden_checksum: u64
+}
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields: true)
+pub struct ArrayPayment {
+    pub receipt: ArrayReceipt
+    pub garden: farm.Garden
+}
+
+priv fn array_rpc(token: str, op: u16, request: str) -> Result<str, str> needs { marrow.Core } {
+    if request.len() > marrow.SERVICE_MAX_IO_BYTES {
+        return .Err("This farm needs a provider with a larger transactional storage adapter.")
+    }
+    let response = [0u8; 4096]
+    let n = marrow.Core.service_call(marrow.service_hash(token), op, request, mut response)
+    if n < 1 || n > 4096 { return .Err("Array unavailable. Check the provider and its durable receipts.") }
+    let .Ok(text) = try std.text.from_utf8_slice(response[0..n.to_u64()]) else { return .Err("Malformed array reply.") }
+    .Ok(move text)
+}
+
+priv fn commit_turn(quote: ArrayQuote, staged: farm.Plot, remaining: u64) -> Result<(), str> needs { marrow.Core } {
+    let receipt = ArrayReceipt { quote: quote.clone(), remaining, garden_checksum: std.hash.xxh64(std.json.encode(staged.garden), 0) }
+    let payment = ArrayPayment { receipt: receipt.clone(), garden: staged.garden.clone() }
+    let reply = array_rpc(quote.visit.host.provider, ARRAY_COMMIT, std.json.encode(payment))?
+    let .Ok(saved) = try std.json.decode<ArrayReceipt>(reply) else { return .Err("No durable array receipt.") }
+    if saved != receipt { return .Err("Array receipt differs. Reconcile the original paid sequence.") }
+    .Ok(())
+}
+
+pub fn powered_turn(plot: farm.Plot, book: farm.Almanac, now: u64)
+    -> Result<Option<farm.Plot>, str> needs { marrow.Core } {
+    let rules: view farm.Rules = book.rules
+    if !rules.allow_miniature || now % 4 != 0 || !plot.custody.stored() { return .Ok(.None) }
+    let .Some(host) = plot.custody.installation() else { return .Err("Missing installation identity.") }
+    if host.provider != rules.miniature_provider || host.rules != rules.id { return .Err("Restore the original provider and rules.") }
+    let .Ok(sequence) = try plot.custody.sequence().checked_add(1) else { return .Err("Paid sequence exhausted.") }
+    let visit = ArrayVisit {
+        version: 1, plot: plot.id.clone(), owner: plot.owner.clone(), serial: plot.custody.serial(),
+        sequence, tick: plot.garden.tick, ticks: 4, host: host.to_owned()
+    }
+    let reply = array_rpc(host.provider, ARRAY_QUOTE, std.json.encode(visit))?
+    let .Ok(quote) = try std.json.decode<ArrayQuote>(reply) else { return .Err("Invalid array quote.") }
+    if quote.visit != visit || !quote.authorized || !quote.ordered { return .Err("No authorized transactional writer.") }
+    let terms = farm.TransferTerms {
+        enabled: true, selected: rules.miniature_provider.clone(), version: host.version, owner: plot.owner.clone(),
+        active: true, ordered: true, host: host.to_owned()
+    }
+    let climate = query_climate(rules, plot.dim, plot.gate, plot.y)
+    let draft = plot.clone()
+    let balance = quote.units
+    let _ = draft.run_miniature(mut balance, book, terms, sequence, visit.ticks, climate,
+        { next, remaining => commit_turn(quote, next, remaining) })?
+    .Ok(.Some(move draft))
+}

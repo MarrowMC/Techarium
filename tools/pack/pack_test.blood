@@ -1,0 +1,456 @@
+namespace pack
+
+// Tests for the canonical Blood pack pipeline. Schema checks run on parsed
+// JSON values; assembly tests stage real and synthetic packs into hermetic
+// temp dirs, then assert exact crop/recipe counts and valid JSON outputs.
+
+priv const REPO: str = "/data/projects/fun/Techarium"
+priv const PRISM: str = "/data/projects/fun/marrow/.marrow/prism"
+
+priv fn pack_test_parse(text: str) -> std.json.Value {
+    match try std.json.Value.parse(text) {
+        .Ok { value } => move value,
+        .Err { .. } => std.json.Value.Null
+    }
+}
+
+priv fn pack_test_crop(text: str) -> Result<(), kit.ToolError> {
+    let policy: std.json.Value = pack_test_parse("{}")
+    try pack_crop(pack_test_parse(text), "test", policy)
+}
+
+priv fn pack_test_ok(text: str) -> bool {
+    match pack_test_crop(text) {
+        .Ok { .. } => true,
+        .Err { .. } => false
+    }
+}
+
+test "schema accepts a minimal crop and rejects bad edits" {
+    assert pack_test_ok("{\"id\":\"t:wheat\",\"habit\":\"field\",\"planting_item\":\"minecraft:wheat_seeds\",\"produce\":\"minecraft:wheat\"}")
+    assert !pack_test_ok("{\"id\":\"t:wheat\",\"habit\":\"dragon\",\"planting_item\":\"minecraft:wheat_seeds\",\"produce\":\"minecraft:wheat\"}")
+    assert !pack_test_ok("{\"id\":\"Foo:bar\",\"habit\":\"field\",\"planting_item\":\"minecraft:wheat_seeds\",\"produce\":\"minecraft:wheat\"}")
+    assert !pack_test_ok("{\"id\":\"t:wheat\",\"habit\":\"field\",\"planting_item\":\"minecraft:wheat_seeds\",\"produce\":\"minecraft:wheat\",\"min_yield\":5,\"max_yield\":2}")
+    assert !pack_test_ok("{\"id\":\"t:wheat\",\"habit\":\"field\",\"planting_item\":\"minecraft:wheat_seeds\",\"produce\":\"minecraft:wheat\",\"sites\":4}")
+    assert !pack_test_ok("{\"id\":\"t:wheat\",\"habit\":\"root\",\"planting_item\":\"minecraft:carrot\",\"produce\":\"minecraft:carrot\",\"regrow_ticks\":4}")
+}
+
+test "crop flags accept nitrogen_fixer and nullable insect_pollinated" {
+    assert pack_test_ok("{\"id\":\"t:wheat\",\"habit\":\"field\",\"planting_item\":\"minecraft:wheat_seeds\",\"produce\":\"minecraft:wheat\",\"nitrogen_fixer\":true}")
+    assert pack_test_ok("{\"id\":\"t:wheat\",\"habit\":\"field\",\"planting_item\":\"minecraft:wheat_seeds\",\"produce\":\"minecraft:wheat\",\"nitrogen_fixer\":false}")
+    assert pack_test_ok("{\"id\":\"t:wheat\",\"habit\":\"field\",\"planting_item\":\"minecraft:wheat_seeds\",\"produce\":\"minecraft:wheat\",\"insect_pollinated\":true}")
+    assert pack_test_ok("{\"id\":\"t:wheat\",\"habit\":\"field\",\"planting_item\":\"minecraft:wheat_seeds\",\"produce\":\"minecraft:wheat\",\"insect_pollinated\":false}")
+    assert pack_test_ok("{\"id\":\"t:wheat\",\"habit\":\"field\",\"planting_item\":\"minecraft:wheat_seeds\",\"produce\":\"minecraft:wheat\",\"insect_pollinated\":null}")
+    assert !pack_test_ok("{\"id\":\"t:wheat\",\"habit\":\"field\",\"planting_item\":\"minecraft:wheat_seeds\",\"produce\":\"minecraft:wheat\",\"nitrogen_fixer\":1}")
+    assert !pack_test_ok("{\"id\":\"t:wheat\",\"habit\":\"field\",\"planting_item\":\"minecraft:wheat_seeds\",\"produce\":\"minecraft:wheat\",\"nitrogen_fixer\":\"yes\"}")
+    assert !pack_test_ok("{\"id\":\"t:wheat\",\"habit\":\"field\",\"planting_item\":\"minecraft:wheat_seeds\",\"produce\":\"minecraft:wheat\",\"insect_pollinated\":\"yes\"}")
+    assert !pack_test_ok("{\"id\":\"t:wheat\",\"habit\":\"field\",\"planting_item\":\"minecraft:wheat_seeds\",\"produce\":\"minecraft:wheat\",\"insect_pollinated\":1}")
+    assert pack_test_ok("{\"id\":\"t:wheat\",\"habit\":\"field\",\"planting_item\":\"minecraft:wheat_seeds\",\"produce\":\"minecraft:wheat\",\"soil\":\"\",\"season\":\"\",\"weather\":\"\"}")
+    assert !pack_test_ok("{\"id\":\"t:wheat\",\"habit\":\"field\",\"planting_item\":\"minecraft:wheat_seeds\",\"produce\":\"minecraft:wheat\",\"soil\":\"   \"}")
+}
+
+test "schema validates pack identifiers and unknown fields" {
+    assert pack_id_part_ok(std.bytes.of_str("techarium"), 0u64, 9u64)
+    assert pack_id_part_ok(std.bytes.of_str("9lives"), 0u64, 6u64)
+    assert !pack_id_part_ok(std.bytes.of_str(""), 0u64, 0u64)
+    assert !pack_id_part_ok(std.bytes.of_str("HasCaps"), 0u64, 7u64)
+    let long: str = "techarium:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    assert !pack_test_ok("{\"id\":\"$long\",\"habit\":\"field\",\"planting_item\":\"minecraft:wheat_seeds\",\"produce\":\"minecraft:wheat\"}")
+    assert !pack_test_ok("{\"id\":\"t:wheat\",\"habit\":\"field\",\"planting_item\":\"minecraft:wheat_seeds\",\"produce\":\"minecraft:wheat\",\"bogus_flag\":true}")
+}
+
+test "duplicate keys are found in nested objects with escapes" {
+    let nested: Result<(), kit.ToolError> = try pack_no_dupes(pack_test_parse("{\"a\":{\"b\":1,\"b\":2}}"), "test")
+    assert nested.is_err()
+    let escaped: Result<(), kit.ToolError> = try pack_no_dupes(pack_test_parse("{\"a\":1,\"\\u0061\":2}"), "test")
+    assert escaped.is_err()
+    let listed: Result<(), kit.ToolError> = try pack_no_dupes(pack_test_parse("[{\"a\":1},{\"a\":1,\"a\":2}]"), "test")
+    assert listed.is_err()
+    let clean: Result<(), kit.ToolError> = try pack_no_dupes(pack_test_parse("{\"a\":{\"b\":[{\"c\":1}]} }"), "test")
+    assert clean.is_ok()
+}
+
+test "schema rejects duplicate keys and bad identifiers" {
+    let dupes: Result<(), kit.ToolError> = try pack_no_dupes(pack_test_parse("{\"a\":1,\"a\":2}"), "test")
+    assert dupes.is_err()
+    let clean: Result<(), kit.ToolError> = try pack_no_dupes(pack_test_parse("{\"a\":1,\"b\":2}"), "test")
+    assert clean.is_ok()
+    let bad_id: Result<str, kit.ToolError> = try pack_identifier(pack_test_parse("\"HasCaps:x\""), "test.id")
+    assert bad_id.is_err()
+    let good_id: Result<str, kit.ToolError> = try pack_identifier(pack_test_parse("\"techarium:potato\""), "test.id")
+    assert good_id.is_ok()
+    let bad_tok: Result<str, kit.ToolError> = try pack_provider(pack_test_parse("\"has space\""), "test.provider", 128u64)
+    assert bad_tok.is_err()
+}
+
+test "schema validates recipes and rules" {
+    let recipe: std.json.Value = pack_test_parse("{\"id\":\"t:snack\",\"name\":\"Snack\",\"station\":\"oven\",\"output\":\"minecraft:baked_potato\",\"count\":1,\"ticks\":200,\"inputs\":[{\"item\":\"minecraft:potato\",\"count\":1}]}")
+    let ok_recipe: Result<(), kit.ToolError> = try pack_recipe(recipe, "test")
+    assert ok_recipe.is_ok()
+    let bad_station: std.json.Value = pack_test_parse("{\"id\":\"t:snack\",\"name\":\"Snack\",\"station\":\"microwave\",\"output\":\"minecraft:baked_potato\",\"count\":1,\"ticks\":200,\"inputs\":[{\"item\":\"minecraft:potato\",\"count\":1}]}")
+    let bad: Result<(), kit.ToolError> = try pack_recipe(bad_station, "test")
+    assert bad.is_err()
+    let rules: std.json.Value = pack_test_parse("{\"id\":\"techarium:t\",\"max_plots_per_owner\":16,\"max_span\":128,\"storage_per_crate\":1024,\"workers_per_plot\":8,\"require_rows\":true,\"require_harvest_tool\":false,\"allow_automation\":true,\"allow_kitchen\":true,\"allow_estate\":true,\"allow_field_upgrades\":true,\"allow_seed_market\":true,\"charge_item\":\"\",\"work_per_charge\":64,\"season_provider\":\"\",\"weather_provider\":\"\",\"allow_miniature\":false,\"miniature_provider\":\"\",\"estate\":{\"milk_ticks\":0,\"wool_ticks\":0,\"egg_ticks\":0,\"honey_ticks\":0,\"catch_ticks\":0,\"graft_ticks\":0,\"allow_plain_feed\":true,\"feed_per_animal\":1,\"feed_per_fish\":1,\"water_per_trough\":1,\"water_per_fishery\":1,\"flowers_per_hive\":1,\"bees_per_hive\":1,\"compost_per_graft\":1,\"graft_needs_bees\":false}}")
+    let providers: Set<str> = Set.new<str>()
+    let ok_rules: Result<(), kit.ToolError> = try pack_rules(rules, providers)
+    assert ok_rules.is_ok()
+}
+
+priv fn pack_test_synth_pack(dir: str) needs { std.sys.Fs } fails { kit.ToolError } {
+    let catalog: str = kit.path_join(dir, "assets/techarium/catalog")
+    kit.write_text_file(kit.path_join(catalog, "crops.json"), "{\"crops\":[{\"id\":\"test:wheat\",\"habit\":\"field\",\"planting_item\":\"minecraft:wheat_seeds\",\"produce\":\"minecraft:wheat\"}]}\n")?
+    kit.write_text_file(kit.path_join(catalog, "recipes.json"), "{\"recipes\":[{\"id\":\"test:snack\",\"name\":\"Snack\",\"station\":\"oven\",\"output\":\"minecraft:baked_potato\",\"count\":1,\"ticks\":200,\"inputs\":[{\"item\":\"minecraft:potato\",\"count\":1}]}]}\n")?
+    kit.write_text_file(kit.path_join(catalog, "rules.json"), "{\"id\":\"techarium:test\",\"max_plots_per_owner\":16,\"max_span\":128,\"storage_per_crate\":1024,\"workers_per_plot\":8,\"require_rows\":true,\"require_harvest_tool\":false,\"allow_automation\":true,\"allow_kitchen\":true,\"allow_estate\":true,\"allow_field_upgrades\":true,\"allow_seed_market\":true,\"charge_item\":\"\",\"work_per_charge\":64,\"season_provider\":\"\",\"weather_provider\":\"\",\"allow_miniature\":false,\"miniature_provider\":\"\",\"estate\":{\"milk_ticks\":0,\"wool_ticks\":0,\"egg_ticks\":0,\"honey_ticks\":0,\"catch_ticks\":0,\"graft_ticks\":0,\"allow_plain_feed\":true,\"feed_per_animal\":1,\"feed_per_fish\":1,\"water_per_trough\":1,\"water_per_fishery\":1,\"flowers_per_hive\":1,\"bees_per_hive\":1,\"compost_per_graft\":1,\"graft_needs_bees\":false}}\n")?
+}
+
+priv fn pack_test_stage(out: str) needs { std.sys.Fs } fails { kit.ToolError } {
+    kit.copy_tree(kit.path_join(REPO.clone(), "mod/assets/techarium/catalog"), kit.path_join(out, "assets/techarium/catalog"))?
+}
+
+priv fn pack_test_json_ok(out: str) needs { std.sys.Fs } fails { kit.ToolError } {
+    let _ = kit.parse_json_file(kit.path_join(out, "assets/techarium/catalog/crops.json"))?
+    let _ = kit.parse_json_file(kit.path_join(out, "assets/techarium/catalog/recipes.json"))?
+    let _ = kit.parse_json_file(kit.path_join(out, "assets/techarium/catalog/rules.json"))?
+    let _ = kit.parse_json_file(kit.path_join(out, "techarium-pack.json"))?
+    let _ = kit.parse_json_file(kit.path_join(out, "techarium-quests.json"))?
+}
+
+priv fn pack_test_recipe(text: str) -> Result<(), kit.ToolError> {
+    try pack_recipe(pack_test_parse(text), "test")
+}
+
+priv fn pack_test_recipe_ok(text: str) -> bool {
+    match pack_test_recipe(text) {
+        .Ok { .. } => true,
+        .Err { .. } => false
+    }
+}
+
+priv fn pack_test_diet_rules(diet_json: str) -> std.json.Value {
+    let prefix: str = "{\"id\":\"techarium:t\",\"max_plots_per_owner\":16,\"max_span\":128,\"storage_per_crate\":1024,\"workers_per_plot\":8,\"require_rows\":true,\"require_harvest_tool\":false,\"allow_automation\":true,\"allow_kitchen\":true,\"allow_estate\":true,\"allow_field_upgrades\":true,\"allow_seed_market\":true,\"charge_item\":\"\",\"work_per_charge\":64,\"season_provider\":\"\",\"weather_provider\":\"\",\"allow_miniature\":false,\"miniature_provider\":\"\",\"estate\":{\"milk_ticks\":0,\"wool_ticks\":0,\"egg_ticks\":0,\"honey_ticks\":0,\"catch_ticks\":0,\"graft_ticks\":0,\"allow_plain_feed\":true,\"feed_per_animal\":1,\"feed_per_fish\":1,\"water_per_trough\":1,\"water_per_fishery\":1,\"flowers_per_hive\":1,\"bees_per_hive\":1,\"compost_per_graft\":1,\"graft_needs_bees\":false}"
+    if diet_json == "" {
+        pack_test_parse("$prefix}")
+    } else {
+        pack_test_parse("$prefix,\"diet\":$diet_json}")
+    }
+}
+
+priv fn pack_test_diet_ok(diet_json: str) -> bool {
+    let providers: Set<str> = Set.new<str>()
+    match try pack_rules(pack_test_diet_rules(diet_json), providers) {
+        .Ok { .. } => true,
+        .Err { .. } => false
+    }
+}
+
+priv fn pack_test_assemble(out: str, pack: str) -> Result<AssembleSummary, kit.ToolError> needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } {
+    let prism: Option<str> = .Some(PRISM.clone())
+    try assemble(pack, out, prism, true)
+}
+
+test "synthetic pack assembles with one crop and one recipe" {
+    provide { std.sys.Host } {
+    let dir: str = kit.make_temp_dir("/tmp", "test-pack-")?
+    let staged: Result<(), kit.ToolError> = try pack_test_synth_pack(dir)
+    assert staged.is_ok()
+    let done: Result<AssembleSummary, kit.ToolError> = pack_test_assemble(dir, "")
+    match done {
+        .Ok { value } => {
+            assert value.enabled_crops == 1u64
+            assert value.total_crops == 1u64
+            assert value.active_recipes == 1u64
+            assert value.total_recipes == 1u64
+            assert std.text.join(value.stations, ",") == "oven"
+            assert std.text.join(value.habits, ",") == "field"
+        },
+        .Err { .. } => assert false
+    }
+    let json: Result<(), kit.ToolError> = try pack_test_json_ok(dir)
+    assert json.is_ok()
+    let missing: Result<AssembleSummary, kit.ToolError> = pack_test_assemble(kit.path_join(dir, "missing"), "")
+    assert missing.is_err()
+    kit.remove_tree_if_exists(dir)?
+    }
+}
+
+test "base pack assembles 102 of 106 crops and 732 of 732 recipes" {
+    provide { std.sys.Host } {
+    let out: str = kit.make_temp_dir("/tmp", "test-pack-")?
+    let staged: Result<(), kit.ToolError> = try pack_test_stage(out)
+    assert staged.is_ok()
+    let done: Result<AssembleSummary, kit.ToolError> = pack_test_assemble(out, "")
+    match done {
+        .Ok { value } => {
+            assert value.enabled_crops == 102u64
+            assert value.total_crops == 106u64
+            assert value.active_recipes == 732u64
+            assert value.total_recipes == 732u64
+            assert std.text.join(value.stations, ",") == "counter,fermenter,fryer,loom,mill,oven,press,steamer,vat,wok"
+            assert std.text.join(value.habits, ",") == "bush,canopy,field,fungus,root,tree,vine,wet"
+        },
+        .Err { .. } => assert false
+    }
+    let json: Result<(), kit.ToolError> = try pack_test_json_ok(out)
+    assert json.is_ok()
+    let manifest: std.json.Value = kit.parse_json_file(kit.path_join(out, "techarium-pack.json"))?
+    match kit.json_obj_get(manifest, "rules") {
+        .Some(rules_doc) => match kit.json_obj_get(rules_doc, "sources") {
+            .Some(srcs) => {
+                assert !kit.json_obj_has(srcs, "diet")
+                assert kit.json_obj_has(srcs, "diet.enabled")
+            },
+            .None => assert false
+        },
+        .None => assert false
+    }
+    kit.remove_tree_if_exists(out)?
+    }
+}
+
+test "orchard and expert packs assemble with exact counts" {
+    provide { std.sys.Host } {
+    let orchard: str = kit.make_temp_dir("/tmp", "test-pack-")?
+    let staged_orchard: Result<(), kit.ToolError> = try pack_test_stage(orchard)
+    assert staged_orchard.is_ok()
+    let done: Result<AssembleSummary, kit.ToolError> = pack_test_assemble(orchard, kit.path_join(REPO.clone(), "examples/orchard"))
+    match done {
+        .Ok { value } => {
+            assert value.enabled_crops == 103u64
+            assert value.total_crops == 107u64
+            assert value.active_recipes == 732u64
+            assert value.total_recipes == 732u64
+        },
+        .Err { .. } => assert false
+    }
+    let orchard_json: Result<(), kit.ToolError> = try pack_test_json_ok(orchard)
+    assert orchard_json.is_ok()
+    kit.remove_tree_if_exists(orchard)?
+    let expert: str = kit.make_temp_dir("/tmp", "test-pack-")?
+    let staged_expert: Result<(), kit.ToolError> = try pack_test_stage(expert)
+    assert staged_expert.is_ok()
+    let done_expert: Result<AssembleSummary, kit.ToolError> = pack_test_assemble(expert, kit.path_join(REPO.clone(), "examples/expert"))
+    match done_expert {
+        .Ok { value } => {
+            assert value.enabled_crops == 103u64
+            assert value.total_crops == 106u64
+            assert value.active_recipes == 733u64
+            assert value.total_recipes == 733u64
+        },
+        .Err { .. } => assert false
+    }
+    let expert_json: Result<(), kit.ToolError> = try pack_test_json_ok(expert)
+    assert expert_json.is_ok()
+    kit.remove_tree_if_exists(expert)?
+    }
+}
+
+priv fn pack_test_base_rules(agronomy_json: str) -> std.json.Value {
+    let prefix: str = "{\"id\":\"techarium:t\",\"max_plots_per_owner\":16,\"max_span\":128,\"storage_per_crate\":1024,\"workers_per_plot\":8,\"require_rows\":true,\"require_harvest_tool\":false,\"allow_automation\":true,\"allow_kitchen\":true,\"allow_estate\":true,\"allow_field_upgrades\":true,\"allow_seed_market\":true,\"charge_item\":\"\",\"work_per_charge\":64,\"season_provider\":\"\",\"weather_provider\":\"\",\"allow_miniature\":false,\"miniature_provider\":\"\",\"estate\":{\"milk_ticks\":0,\"wool_ticks\":0,\"egg_ticks\":0,\"honey_ticks\":0,\"catch_ticks\":0,\"graft_ticks\":0,\"allow_plain_feed\":true,\"feed_per_animal\":1,\"feed_per_fish\":1,\"water_per_trough\":1,\"water_per_fishery\":1,\"flowers_per_hive\":1,\"bees_per_hive\":1,\"compost_per_graft\":1,\"graft_needs_bees\":false}"
+    if agronomy_json == "" {
+        pack_test_parse("$prefix}")
+    } else {
+        pack_test_parse("$prefix,\"agronomy\":$agronomy_json}")
+    }
+}
+
+priv fn pack_test_agronomy_ok(agronomy_json: str) -> bool {
+    let providers: Set<str> = Set.new<str>()
+    let res: Result<(), kit.ToolError> = try pack_rules(pack_test_base_rules(agronomy_json), providers)
+    res.is_ok()
+}
+
+test "schema validates full agronomy rules and rejects bad knobs" {
+    let full: str = "{\"allow_grades\":true,\"botanical_pollination\":false,\"legume_nitrogen\":false,\"soil_depletion\":false,\"weeds\":false,\"weed_spread\":false,\"plant_hazards\":false,\"blight_spread\":false,\"grade_select_cost\":4,\"grade_max\":3,\"soil_drain_per_harvest\":25,\"soil_fallow_recovery\":5,\"crop_rotation_penalty\":20,\"weed_interval_ticks\":800,\"mulch_suppression\":75,\"drought_stress_ticks\":1200,\"lethal_stress\":0,\"overripe_rot_ticks\":0}"
+    assert pack_test_agronomy_ok(full)
+    assert !pack_test_agronomy_ok("true")
+    assert !pack_test_agronomy_ok("{\"allow_grades\":true}")
+    assert !pack_test_agronomy_ok(full.replace("\"grade_max\":3", "\"grade_max\":4"))
+    assert !pack_test_agronomy_ok(full.replace("\"lethal_stress\":0", "\"lethal_stress\":6"))
+    assert !pack_test_agronomy_ok(full.replace("\"weed_interval_ticks\":800", "\"weed_interval_ticks\":50"))
+    assert !pack_test_agronomy_ok(full.replace("\"grade_select_cost\":4", "\"grade_select_cost\":0"))
+    assert !pack_test_agronomy_ok(full.replace("\"weeds\":false", "\"weeds\":1"))
+    assert !pack_test_agronomy_ok(full.replace("\"overripe_rot_ticks\":0}", "\"overripe_rot_ticks\":0,\"bogus\":true}"))
+}
+
+test "agronomy partial overrides merge cleanly and detect conflicts" {
+    let providers: Set<str> = Set.new<str>()
+    let policy: std.json.Value = pack_test_base_rules("{\"allow_grades\":true,\"botanical_pollination\":false,\"legume_nitrogen\":false,\"soil_depletion\":false,\"weeds\":false,\"weed_spread\":false,\"plant_hazards\":false,\"blight_spread\":false,\"grade_select_cost\":4,\"grade_max\":3,\"soil_drain_per_harvest\":25,\"soil_fallow_recovery\":5,\"crop_rotation_penalty\":20,\"weed_interval_ticks\":800,\"mulch_suppression\":75,\"drought_stress_ticks\":1200,\"lethal_stress\":0,\"overripe_rot_ticks\":0}")
+    let sources: Map<str, str> = Map.new<str, str>()
+    let p1: std.json.Value = pack_test_parse("{\"agronomy\":{\"weeds\":true,\"lethal_stress\":2}}")
+    let r1: Result<(), kit.ToolError> = try asm_apply_rules(mut policy, p1, mut sources, "1-a/rules.json", "")
+    assert r1.is_ok()
+    let p2: std.json.Value = pack_test_parse("{\"agronomy\":{\"blight_spread\":true}}")
+    let r2: Result<(), kit.ToolError> = try asm_apply_rules(mut policy, p2, mut sources, "2-b/rules.json", "")
+    assert r2.is_ok()
+    let valid: Result<(), kit.ToolError> = try pack_rules(policy, providers)
+    assert valid.is_ok()
+    match kit.json_obj_get(policy, "agronomy") {
+        .Some(ag) => {
+            assert kit.json_opt_bool(ag, "weeds", false)
+            assert kit.json_opt_bool(ag, "blight_spread", false)
+            assert kit.json_opt_bool(ag, "allow_grades", false)
+            assert kit.json_opt_u64(ag, "lethal_stress", 99u64) == 2u64
+            assert kit.json_opt_u64(ag, "weed_interval_ticks", 0u64) == 800u64
+        },
+        .None => assert false
+    }
+    let conflict: std.json.Value = pack_test_parse("{\"agronomy\":{\"weeds\":false}}")
+    let rc: Result<(), kit.ToolError> = try asm_apply_rules(mut policy, conflict, mut sources, "3-c/rules.json", "")
+    assert rc.is_err()
+    let bogus: std.json.Value = pack_test_parse("{\"agronomy\":{\"unknown_knob\":true}}")
+    let rb: Result<(), kit.ToolError> = try asm_apply_rules(mut policy, bogus, mut sources, "4-d/rules.json", "")
+    assert rb.is_err()
+    let legacy: std.json.Value = pack_test_base_rules("")
+    let legacy_src: Map<str, str> = Map.new<str, str>()
+    let pl: std.json.Value = pack_test_parse("{\"agronomy\":{\"weeds\":true}}")
+    let rl: Result<(), kit.ToolError> = try asm_apply_rules(mut legacy, pl, mut legacy_src, "1-l/rules.json", "")
+    assert rl.is_ok()
+    let legacy_valid: Result<(), kit.ToolError> = try pack_rules(legacy, providers)
+    assert legacy_valid.is_ok()
+}
+
+test "culinary recipe metadata validates" {
+    let base: str = "{\"id\":\"t:ramen\",\"name\":\"Ramen\",\"station\":\"wok\",\"output\":\"techarium:ramen\",\"count\":1,\"ticks\":120,\"inputs\":[{\"item\":\"minecraft:wheat\",\"count\":1}]}"
+    assert pack_test_recipe_ok(base)
+    let full: str = "{\"id\":\"t:ramen\",\"name\":\"Ramen\",\"station\":\"wok\",\"output\":\"techarium:ramen\",\"count\":1,\"ticks\":120,\"inputs\":[{\"item\":\"minecraft:wheat\",\"count\":1}],\"cuisine\":\"japanese\",\"course\":\"noodle\",\"nutrients\":[\"grain\",\"protein\"],\"saturation\":60,\"consume_ticks\":24,\"effects\":[\"warmth\"]}"
+    assert pack_test_recipe_ok(full)
+    assert pack_test_recipe_ok(full.replace("\"cuisine\":\"japanese\"", "\"cuisine\":\"\""))
+    assert !pack_test_recipe_ok(full.replace("\"cuisine\":\"japanese\"", "\"cuisine\":\"martian\""))
+    assert !pack_test_recipe_ok(full.replace("\"course\":\"noodle\"", "\"course\":\"brunch\""))
+    assert !pack_test_recipe_ok(full.replace("\"nutrients\":[\"grain\",\"protein\"]", "\"nutrients\":[\"grain\",\"candy\"]"))
+    assert !pack_test_recipe_ok(full.replace("\"nutrients\":[\"grain\",\"protein\"]", "\"nutrients\":[\"grain\",\"grain\"]"))
+    assert !pack_test_recipe_ok(full.replace("\"nutrients\":[\"grain\",\"protein\"]", "\"nutrients\":[\"grain\",\"protein\",\"vegetable\",\"fruit\",\"dairy_oil\",\"spice_ferment\",\"grain\"]"))
+    assert !pack_test_recipe_ok(full.replace("\"saturation\":60", "\"saturation\":201"))
+    assert !pack_test_recipe_ok(full.replace("\"consume_ticks\":24", "\"consume_ticks\":5"))
+    assert !pack_test_recipe_ok(full.replace("\"consume_ticks\":24", "\"consume_ticks\":65"))
+    assert pack_test_recipe_ok(full.replace("\"consume_ticks\":24", "\"consume_ticks\":0"))
+    assert !pack_test_recipe_ok(full.replace("\"effects\":[\"warmth\"]", "\"effects\":[\"warp\"]"))
+    assert !pack_test_recipe_ok(full.replace("\"effects\":[\"warmth\"]", "\"effects\":[\"warmth\",\"warmth\"]"))
+    assert !pack_test_recipe_ok(full.replace("\"station\":\"wok\"", "\"station\":\"microwave\""))
+}
+
+test "diet rules validate, merge and reject bounds" {
+    let full: str = "{\"enabled\":true,\"reward_buffs\":true,\"fatigue\":false,\"decay_per_meal\":8,\"gain_per_group\":28,\"buff_threshold_groups\":4,\"fatigue_window\":10,\"fatigue_floor_pct\":50}"
+    assert pack_test_diet_ok(full)
+    assert pack_test_diet_ok("")
+    assert !pack_test_diet_ok("true")
+    assert !pack_test_diet_ok(full.replace("\"decay_per_meal\":8", "\"decay_per_meal\":51"))
+    assert !pack_test_diet_ok(full.replace("\"gain_per_group\":28", "\"gain_per_group\":0"))
+    assert !pack_test_diet_ok(full.replace("\"buff_threshold_groups\":4", "\"buff_threshold_groups\":7"))
+    assert !pack_test_diet_ok(full.replace("\"fatigue_window\":10", "\"fatigue_window\":33"))
+    assert !pack_test_diet_ok(full.replace("\"fatigue_floor_pct\":50", "\"fatigue_floor_pct\":9"))
+    assert !pack_test_diet_ok(full.replace("\"fatigue_floor_pct\":50}", "\"fatigue_floor_pct\":50,\"bogus\":true}"))
+    let providers: Set<str> = Set.new<str>()
+    let policy: std.json.Value = pack_test_diet_rules("")
+    let sources: Map<str, str> = Map.new<str, str>()
+    let p1: std.json.Value = pack_test_parse("{\"diet\":{\"fatigue\":true,\"decay_per_meal\":12}}")
+    let r1: Result<(), kit.ToolError> = try asm_apply_rules(mut policy, p1, mut sources, "1-a/rules.json", "")
+    assert r1.is_ok()
+    let p2: std.json.Value = pack_test_parse("{\"diet\":{\"gain_per_group\":40}}")
+    let r2: Result<(), kit.ToolError> = try asm_apply_rules(mut policy, p2, mut sources, "2-b/rules.json", "")
+    assert r2.is_ok()
+    let valid: Result<(), kit.ToolError> = try pack_rules(policy, providers)
+    assert valid.is_ok()
+    match kit.json_obj_get(policy, "diet") {
+        .Some(diet) => {
+            assert kit.json_opt_bool(diet, "fatigue", false)
+            assert kit.json_opt_u64(diet, "decay_per_meal", 0u64) == 12u64
+            assert kit.json_opt_u64(diet, "gain_per_group", 0u64) == 40u64
+            assert kit.json_opt_u64(diet, "buff_threshold_groups", 0u64) == 4u64
+        },
+        .None => assert false
+    }
+    let conflict: std.json.Value = pack_test_parse("{\"diet\":{\"fatigue\":false}}")
+    let rc: Result<(), kit.ToolError> = try asm_apply_rules(mut policy, conflict, mut sources, "3-c/rules.json", "")
+    assert rc.is_err()
+}
+
+test "modular recipes dir loads and quests export groups dishes" {
+    provide { std.sys.Host } {
+    let dir: str = kit.make_temp_dir("/tmp", "test-pack-")?
+    let staged: Result<(), kit.ToolError> = try pack_test_synth_pack(dir)
+    assert staged.is_ok()
+    let catalog: str = kit.path_join(dir, "assets/techarium/catalog")
+    kit.write_text_file(kit.path_join(catalog, "recipes/extra.json"), "{\"recipes\":[{\"id\":\"test:extra\",\"name\":\"Extra Noodles\",\"station\":\"wok\",\"output\":\"techarium:extra_dish\",\"count\":1,\"ticks\":100,\"inputs\":[{\"item\":\"minecraft:potato\",\"count\":1}],\"nutrition\":6,\"cuisine\":\"chinese\",\"course\":\"noodle\",\"nutrients\":[\"grain\"],\"saturation\":20,\"consume_ticks\":24,\"effects\":[\"warmth\"]},{\"id\":\"test:plain\",\"name\":\"Plain Loaf\",\"station\":\"counter\",\"output\":\"techarium:plain_dish\",\"count\":1,\"ticks\":60,\"inputs\":[{\"item\":\"minecraft:potato\",\"count\":1}],\"nutrition\":3},{\"id\":\"test:plain_alt\",\"name\":\"Alt Loaf\",\"station\":\"oven\",\"output\":\"techarium:plain_dish\",\"count\":1,\"ticks\":60,\"inputs\":[{\"item\":\"minecraft:potato\",\"count\":1}],\"nutrition\":3}]}\n")?
+    let done: Result<AssembleSummary, kit.ToolError> = pack_test_assemble(dir, "")
+    match done {
+        .Ok { value } => {
+            assert value.total_recipes == 4u64
+            assert value.active_recipes == 4u64
+        },
+        .Err { .. } => assert false
+    }
+    let json: Result<(), kit.ToolError> = try pack_test_json_ok(dir)
+    assert json.is_ok()
+    let quests: std.json.Value = kit.parse_json_file(kit.path_join(dir, "techarium-quests.json"))?
+    match kit.json_obj_get(quests, "total_dishes") {
+        .Some(total) => {
+            let got: u64 = pack_integer_u(total, "quests.total_dishes", 2u64, 2u64)?
+            assert got == 2u64
+        },
+        .None => assert false
+    }
+    match kit.json_obj_get(quests, "cuisines") {
+        .Some(groups) => {
+            assert kit.json_obj_has(groups, "chinese")
+            assert kit.json_obj_has(groups, "farmhouse")
+        },
+        .None => assert false
+    }
+    kit.remove_tree_if_exists(dir)?
+    let layered: str = kit.make_temp_dir("/tmp", "test-pack-")?
+    let staged_layer: Result<(), kit.ToolError> = try pack_test_synth_pack(layered)
+    assert staged_layer.is_ok()
+    let packdir: str = kit.make_temp_dir("/tmp", "test-layer-")?
+    kit.write_text_file(kit.path_join(packdir, "recipes/overlay.json"), "{\"recipes\":[{\"id\":\"test:overlay\",\"name\":\"Overlay\",\"station\":\"steamer\",\"output\":\"techarium:overlay_dish\",\"count\":1,\"ticks\":100,\"inputs\":[{\"item\":\"minecraft:potato\",\"count\":1}],\"nutrition\":4,\"cuisine\":\"indian\",\"course\":\"rice\"}]}\n")?
+    let done_layer: Result<AssembleSummary, kit.ToolError> = pack_test_assemble(layered, packdir)
+    match done_layer {
+        .Ok { value } => {
+            assert value.total_recipes == 2u64
+            assert value.active_recipes == 2u64
+        },
+        .Err { .. } => assert false
+    }
+    let layer_json: Result<(), kit.ToolError> = try pack_test_json_ok(layered)
+    assert layer_json.is_ok()
+    kit.remove_tree_if_exists(layered)?
+    kit.remove_tree_if_exists(packdir)?
+    }
+}
+
+test "agronomy example pack assembles cleanly" {
+    provide { std.sys.Host } {
+    let out: str = kit.make_temp_dir("/tmp", "test-pack-")?
+    let staged: Result<(), kit.ToolError> = try pack_test_stage(out)
+    assert staged.is_ok()
+    let done: Result<AssembleSummary, kit.ToolError> = pack_test_assemble(out, kit.path_join(REPO.clone(), "examples/agronomy"))
+    match done {
+        .Ok { value } => {
+            assert value.enabled_crops == 102u64
+            assert value.total_crops == 106u64
+            assert value.active_recipes == 732u64
+            assert value.total_recipes == 732u64
+        },
+        .Err { .. } => assert false
+    }
+    let json: Result<(), kit.ToolError> = try pack_test_json_ok(out)
+    assert json.is_ok()
+    let rules_out: std.json.Value = kit.parse_json_file(kit.path_join(out, "assets/techarium/catalog/rules.json"))?
+    match kit.json_obj_get(rules_out, "agronomy") {
+        .Some(ag) => {
+            assert kit.json_opt_bool(ag, "allow_grades", false)
+            assert kit.json_opt_bool(ag, "botanical_pollination", false)
+            assert kit.json_opt_bool(ag, "legume_nitrogen", false)
+            assert kit.json_opt_bool(ag, "soil_depletion", false)
+            assert kit.json_opt_bool(ag, "weeds", false)
+            assert kit.json_opt_bool(ag, "weed_spread", false)
+            assert kit.json_opt_bool(ag, "plant_hazards", false)
+            assert kit.json_opt_bool(ag, "blight_spread", false)
+            assert kit.json_opt_u64(ag, "lethal_stress", 0u64) == 4u64
+            assert kit.json_opt_u64(ag, "overripe_rot_ticks", 0u64) == 4800u64
+        },
+        .None => assert false
+    }
+    kit.remove_tree_if_exists(out)?
+    }
+}

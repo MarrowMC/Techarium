@@ -1,0 +1,437 @@
+{
+  "almond": {
+    "mats": [
+      "burlap_sack",
+      "sage_soft"
+    ],
+    "preset": "fruit_oval"
+  },
+  "avocado": {
+    "mats": [
+      "fern_green",
+      "avocado_green"
+    ],
+    "preset": "iconic_avocado"
+  },
+  "azuki": {
+    "mats": [
+      "ruby_berry",
+      "cocoa_rich"
+    ],
+    "preset": "beans_crop"
+  },
+  "basil": {
+    "mats": [
+      "fern_green",
+      "herb_leaf"
+    ],
+    "preset": "herb_crop"
+  },
+  "black_bean": {
+    "mats": [
+      "coffee_dark",
+      "ceramic_slate"
+    ],
+    "preset": "beans_crop"
+  },
+  "black_pepper": {
+    "mats": [
+      "coffee_dark",
+      "ceramic_pine"
+    ],
+    "preset": "pod_crop"
+  },
+  "bok_choy": {
+    "mats": [
+      "herb_leaf",
+      "milk_white"
+    ],
+    "preset": "leafy_crop"
+  },
+  "buckwheat": {
+    "mats": [
+      "cocoa_rich",
+      "ceramic_slate"
+    ],
+    "preset": "grain_bundle"
+  },
+  "cabbage": {
+    "mats": [
+      "sage_soft",
+      "milk_white"
+    ],
+    "preset": "cabbage_crop"
+  },
+  "cardamom": {
+    "mats": [
+      "sage_soft",
+      "fern_green"
+    ],
+    "preset": "pod_crop"
+  },
+  "cassava": {
+    "mats": [
+      "burlap_sack",
+      "ceramic_pine"
+    ],
+    "preset": "long_veg"
+  },
+  "cauliflower": {
+    "mats": [
+      "milk_white",
+      "herb_leaf"
+    ],
+    "preset": "iconic_cauliflower"
+  },
+  "celery": {
+    "mats": [
+      "lime_bright",
+      "fern_green"
+    ],
+    "preset": "stalk_crop"
+  },
+  "chickpea": {
+    "mats": [
+      "cream_warm",
+      "copper_ware"
+    ],
+    "preset": "beans_crop"
+  },
+  "chili_pepper": {
+    "mats": [
+      "chili_crimson",
+      "herb_leaf"
+    ],
+    "preset": "iconic_chili"
+  },
+  "cilantro": {
+    "mats": [
+      "fern_green",
+      "milk_white"
+    ],
+    "preset": "herb_crop"
+  },
+  "cinnamon": {
+    "mats": [
+      "copper_ware",
+      "brioche_honey"
+    ],
+    "preset": "bark_spice"
+  },
+  "clove": {
+    "mats": [
+      "cocoa_rich",
+      "tomato_red"
+    ],
+    "preset": "bark_spice"
+  },
+  "coconut": {
+    "mats": [
+      "cocoa_rich",
+      "milk_white"
+    ],
+    "preset": "iconic_coconut"
+  },
+  "cucumber": {
+    "mats": [
+      "herb_leaf",
+      "fern_green"
+    ],
+    "preset": "long_veg"
+  },
+  "cumin": {
+    "mats": [
+      "burlap_sack",
+      "copper_ware"
+    ],
+    "preset": "grain_bundle"
+  },
+  "curry_leaf": {
+    "mats": [
+      "ceramic_pine",
+      "herb_leaf"
+    ],
+    "preset": "herb_crop"
+  },
+  "daikon": {
+    "mats": [
+      "milk_white",
+      "herb_leaf"
+    ],
+    "preset": "long_veg"
+  },
+  "date": {
+    "mats": [
+      "cocoa_rich",
+      "ceramic_pine"
+    ],
+    "preset": "fruit_oval"
+  },
+  "eggplant": {
+    "mats": [
+      "eggplant_plum",
+      "herb_leaf"
+    ],
+    "preset": "iconic_eggplant"
+  },
+  "fenugreek": {
+    "mats": [
+      "herb_leaf",
+      "lemon_yellow"
+    ],
+    "preset": "herb_crop"
+  },
+  "fig": {
+    "mats": [
+      "violet_ube",
+      "herb_leaf"
+    ],
+    "preset": "fruit_oval"
+  },
+  "garlic": {
+    "mats": [
+      "milk_white",
+      "sage_soft"
+    ],
+    "preset": "bulb_crop"
+  },
+  "ginger": {
+    "mats": [
+      "dough_gold",
+      "fern_green"
+    ],
+    "preset": "root_crop"
+  },
+  "lemongrass": {
+    "mats": [
+      "bamboo_wood",
+      "sage_soft"
+    ],
+    "preset": "stalk_crop"
+  },
+  "lentil": {
+    "mats": [
+      "curry_orange",
+      "burlap_sack"
+    ],
+    "preset": "beans_crop"
+  },
+  "lettuce": {
+    "mats": [
+      "lime_bright",
+      "cream_warm"
+    ],
+    "preset": "cabbage_crop"
+  },
+  "lime": {
+    "mats": [
+      "lime_bright",
+      "herb_leaf"
+    ],
+    "preset": "fruit_oval"
+  },
+  "lotus_root": {
+    "mats": [
+      "cream_warm",
+      "burlap_sack"
+    ],
+    "preset": "iconic_lotus_root"
+  },
+  "mango": {
+    "mats": [
+      "curry_orange",
+      "herb_leaf"
+    ],
+    "preset": "fruit_oval"
+  },
+  "mint": {
+    "mats": [
+      "mint_fresh",
+      "sage_soft"
+    ],
+    "preset": "herb_crop"
+  },
+  "mung_bean": {
+    "mats": [
+      "herb_leaf",
+      "ceramic_pine"
+    ],
+    "preset": "beans_crop"
+  },
+  "mustard": {
+    "mats": [
+      "lemon_yellow",
+      "fern_green"
+    ],
+    "preset": "grain_bundle"
+  },
+  "okra": {
+    "mats": [
+      "herb_leaf",
+      "lime_bright"
+    ],
+    "preset": "pod_crop"
+  },
+  "oregano": {
+    "mats": [
+      "sage_soft",
+      "rose_petal"
+    ],
+    "preset": "herb_crop"
+  },
+  "oyster_mushroom": {
+    "mats": [
+      "milk_white",
+      "ceramic_cream"
+    ],
+    "preset": "mushroom_cap"
+  },
+  "pea": {
+    "mats": [
+      "fern_green",
+      "lime_bright"
+    ],
+    "preset": "iconic_pea_pod"
+  },
+  "pineapple": {
+    "mats": [
+      "turmeric_gold",
+      "fern_green"
+    ],
+    "preset": "iconic_pineapple"
+  },
+  "pistachio": {
+    "mats": [
+      "cream_warm",
+      "herb_leaf"
+    ],
+    "preset": "fruit_oval"
+  },
+  "plantain": {
+    "mats": [
+      "lemon_yellow",
+      "ceramic_pine"
+    ],
+    "preset": "iconic_plantain"
+  },
+  "pomegranate": {
+    "mats": [
+      "ruby_berry",
+      "tomato_red"
+    ],
+    "preset": "iconic_pomegranate"
+  },
+  "raspberry": {
+    "mats": [
+      "tomato_red",
+      "ruby_berry",
+      "herb_leaf"
+    ],
+    "preset": "fruit_round"
+  },
+  "saffron": {
+    "mats": [
+      "saffron_amber",
+      "tomato_red"
+    ],
+    "preset": "herb_crop"
+  },
+  "scallion": {
+    "mats": [
+      "milk_white",
+      "herb_leaf"
+    ],
+    "preset": "stalk_crop"
+  },
+  "sesame": {
+    "mats": [
+      "cream_warm",
+      "bamboo_wood"
+    ],
+    "preset": "grain_bundle"
+  },
+  "shiitake": {
+    "mats": [
+      "cocoa_rich",
+      "cream_warm"
+    ],
+    "preset": "mushroom_cap"
+  },
+  "sichuan_pepper": {
+    "mats": [
+      "chili_crimson",
+      "cocoa_rich"
+    ],
+    "preset": "pod_crop"
+  },
+  "spinach": {
+    "mats": [
+      "spinach_deep",
+      "herb_leaf"
+    ],
+    "preset": "leafy_crop"
+  },
+  "star_anise": {
+    "mats": [
+      "cocoa_rich",
+      "saffron_amber"
+    ],
+    "preset": "iconic_star_anise"
+  },
+  "sweet_potato": {
+    "mats": [
+      "curry_orange",
+      "herb_leaf"
+    ],
+    "preset": "long_veg"
+  },
+  "tamarind": {
+    "mats": [
+      "tamarind_brown",
+      "ceramic_pine"
+    ],
+    "preset": "pod_crop"
+  },
+  "taro": {
+    "mats": [
+      "lavender_taro",
+      "fern_green"
+    ],
+    "preset": "root_crop"
+  },
+  "tomatillo": {
+    "mats": [
+      "lime_bright",
+      "sage_soft"
+    ],
+    "preset": "fruit_oval"
+  },
+  "turmeric": {
+    "mats": [
+      "turmeric_gold",
+      "herb_leaf"
+    ],
+    "preset": "root_crop"
+  },
+  "urad": {
+    "mats": [
+      "ceramic_slate",
+      "cast_iron"
+    ],
+    "preset": "beans_crop"
+  },
+  "wasabi": {
+    "mats": [
+      "lime_bright",
+      "fern_green"
+    ],
+    "preset": "root_crop"
+  },
+  "zucchini": {
+    "mats": [
+      "fern_green",
+      "herb_leaf"
+    ],
+    "preset": "long_veg"
+  }
+}

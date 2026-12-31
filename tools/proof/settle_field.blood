@@ -1,0 +1,225 @@
+namespace proof
+
+// Raising the starter field: status parsing, bed verification and the
+// establish sequence built on the settle placement primitives.
+@derive(Copy)
+priv struct StlStatus {
+    rows: i64
+    ripe: i64
+    sites: i64
+}
+
+priv fn stl_parse_status(status: str) -> StlStatus fails { kit.ToolError } {
+    let dot: i64 = stl_find(status, "·")
+    if dot < 0i64 {
+        fail kit.tool_err("Starter plot status does not match one marked row with one young plant")
+    }
+    let left: str = kit.slice_str(status, 0u64, dot.to_u64())
+    let right: str = kit.slice_str(status, dot.to_u64() + 2u64, status.len())
+    let rows: i64 = stl_trailing_int(left)
+    let slash: i64 = stl_find(right, "/")
+    if slash < 0i64 {
+        fail kit.tool_err("Starter plot status does not match one marked row with one young plant")
+    }
+    let ripe: i64 = stl_trailing_int(kit.slice_str(right, 0u64, slash.to_u64()))
+    let after: str = kit.slice_str(right, slash.to_u64() + 1u64, right.len())
+    let sites: i64 = stl_leading_int(after)
+    StlStatus { rows: rows, ripe: ripe, sites: sites }
+}
+
+priv fn establish_check_ground(initial: Map<str, str>) fails { kit.ToolError } {
+    let clear_spots: Vec<Pos3> = Vec.new<Pos3>()
+    clear_spots.push(stl_nw())
+    clear_spots.push(stl_se())
+    clear_spots.push(stl_gate())
+    clear_spots.push(stl_sprout())
+    let ci: u64 = 0u64
+    while ci < clear_spots.len() {
+        let got: str = match initial.lookup(pos_key(clear_spots[ci])) {
+            .Some(b) => b.clone(),
+            .None => fail kit.tool_err("Missing block probe ${pos_key(clear_spots[ci])}"),
+        }
+        if got != "minecraft:air" {
+            fail kit.tool_err("Starter plot already occupied")
+        }
+        ci += 1u64
+    }
+    let grass_spots: Vec<Pos3> = Vec.new<Pos3>()
+    grass_spots.push(stl_first())
+    grass_spots.push(stl_middle())
+    grass_spots.push(stl_last())
+    let gi: u64 = 0u64
+    while gi < grass_spots.len() {
+        let got: str = match initial.lookup(pos_key(grass_spots[gi])) {
+            .Some(b) => b.clone(),
+            .None => fail kit.tool_err("Missing block probe ${pos_key(grass_spots[gi])}"),
+        }
+        if got != "minecraft:grass_block" {
+            fail kit.tool_err("Starter plot needs undisturbed grass at the bed positions")
+        }
+        gi += 1u64
+    }
+}
+
+priv fn establish_corners(mut live: Live, slots: Map<str, i64>) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { kit.ToolError } {
+    live_teleport(mut live, -10.5, -60.0, 1.5, 135.0, 49.0)?
+    stl_hold(mut live, slots, .Some(stl_stake()))?
+    stl_place(mut live, stl_nw(), stl_stake())?
+    stl_hold(mut live, slots, .None)?
+    stl_use(mut live, stl_nw(), "First corner at")?
+    live_teleport(mut live, -6.5, -60.0, 5.5, -45.0, 49.0)?
+    stl_hold(mut live, slots, .Some(stl_stake()))?
+    stl_place(mut live, stl_se(), stl_stake())?
+    stl_hold(mut live, slots, .None)?
+    stl_use(mut live, stl_se(), "7 × 7 blocks")?
+    live_teleport(mut live, -8.5, -60.0, 2.5, 180.0, 39.0)?
+    stl_hold(mut live, slots, .Some(stl_door()))?
+    stl_place(mut live, stl_gate(), stl_door())?
+    live_cmd(mut live, "fill -11 -60 0 -10 -60 0 techarium:hedge")?
+    live_cmd(mut live, "fill -8 -60 0 -6 -60 0 techarium:hedge")?
+    live_cmd(mut live, "fill -6 -60 1 -6 -60 5 techarium:hedge")?
+    live_cmd(mut live, "fill -12 -60 6 -7 -60 6 techarium:hedge")?
+    live_cmd(mut live, "fill -12 -60 1 -12 -60 5 techarium:hedge")?
+    stl_hold(mut live, slots, .Some(stl_surveyor()))?
+    let _ = stl_use(mut live, stl_gate(), "established")?
+}
+
+priv fn establish_beds(mut live: Live, slots: Map<str, i64>, grass_spots: Vec<Pos3>) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { kit.ToolError } {
+    live_teleport(mut live, -8.5, -60.0, 3.5, 90.0, 66.0)?
+    live_cmd(mut live, "fill -10 -61 2 -10 -61 4 minecraft:air")?
+    let bed_deadline: u64 = poll_deadline(8u64)
+    loop {
+        let beds: Map<str, str> = live_obs_blocks(mut live, grass_spots)?
+        let open: bool = true
+        let bi: u64 = 0u64
+        while bi < grass_spots.len() {
+            match beds.lookup(pos_key(grass_spots[bi])) {
+                .Some(b) => {
+                    if b != "minecraft:air" {
+                        open = false
+                    }
+                },
+                .None => {
+                    open = false
+                },
+            }
+            bi += 1u64
+        }
+        if open {
+            break
+        }
+        if poll_expired(bed_deadline) {
+            fail kit.tool_err("Three open bed positions: timed out")
+        }
+        poll_tick()
+    }
+    stl_hold(mut live, slots, .Some(stl_soil()))?
+    stl_place(mut live, stl_first(), stl_soil())?
+    stl_place(mut live, stl_middle(), stl_soil())?
+    stl_place(mut live, stl_last(), stl_soil())?
+    stl_hold(mut live, slots, .Some(stl_marker()))?
+    stl_use(mut live, stl_first(), "First bed marked")?
+    let _ = stl_use(mut live, stl_last(), "Row 1 marked")?
+}
+
+priv fn establish_plant(mut live: Live, slots: Map<str, i64>, probes: Vec<Pos3>) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { kit.ToolError } {
+    stl_hold(mut live, slots, .Some(stl_seed()))?
+    let before: Map<str, i64> = live_obs_inventory(mut live)?
+    let before_text: str = stl_totals_text(before)
+    require(stl_inv_is(before, stl_surveyor(), 1i64, stl_marker(), 1i64, stl_seed(), 2i64), "Survival construction did not consume exactly two stakes, a gate and three beds")?
+    let planting_tick: i64 = ji64_field(jfield(live_state(mut live)?, "server")?, "tick")?
+    stl_use(mut live, stl_middle(), "Planted Potato")?
+    let pay_deadline: u64 = poll_deadline(10u64)
+    let _after: Map<str, i64> = loop {
+        let current: Map<str, i64> = live_obs_inventory(mut live)?
+        if stl_inv_is(current, stl_surveyor(), 1i64, stl_marker(), 1i64, stl_seed(), 1i64) {
+            break current
+        }
+        if poll_expired(pay_deadline) {
+            fail kit.tool_err("Exactly one potato consumed by planting: timed out")
+        }
+        poll_tick()
+    }
+    wait_block_eq(mut live, stl_sprout().x, stl_sprout().y, stl_sprout().z, "techarium:crop_potato_0", 10u64, "First potato sprout above the bed")?
+    stl_hold(mut live, slots, .None)?
+    let status: str = visit_command(mut live, "status", .Some("1 row · 0/1 ripe"))?
+    let parsed: StlStatus = stl_parse_status(status)?
+    if parsed.rows != 1i64 || parsed.ripe != 0i64 || parsed.sites != 1i64 {
+        fail kit.tool_err("Starter plot status does not match one marked row with one young plant")
+    }
+    let blocks: Map<str, str> = live_obs_blocks(mut live, probes)?
+    require(stl_block_is(blocks, stl_nw(), stl_stake()) && stl_block_is(blocks, stl_se(), stl_stake()) && stl_block_is(blocks, stl_gate(), stl_door()) && stl_block_is(blocks, stl_first(), stl_soil()) && stl_block_is(blocks, stl_middle(), stl_soil()) && stl_block_is(blocks, stl_last(), stl_soil()) && stl_block_is(blocks, stl_sprout(), "techarium:crop_potato_0"), "The established field no longer matches its physical placements")?
+    let player: std.json.Value = stl_player(mut live)?
+    let mode: str = jstr_field(player, "game_mode")?
+    live_teleport(mut live, -6.5, -60.0, 5.5, 133.0, 24.0)?
+    live_wait_ticks(mut live, 6i64)?
+    let shot_path: str = live_shot(mut live, "survival-plot")?
+    let o: std.json.ObjectBuilder = obj_new()
+    o.push("mode", kit.json_str(mode))
+    o.push("rows", kit.json_i64(parsed.rows))
+    o.push("sites", kit.json_i64(parsed.sites))
+    o.push("ripe", kit.json_i64(parsed.ripe))
+    o.push("seed", kit.json_str(stl_seed()))
+    o.push("planting_tick", kit.json_i64(planting_tick))
+    o.push("before", kit.json_i64(2i64))
+    o.push("after", kit.json_i64(1i64))
+    o.push("crop", kit.json_str("techarium:crop_potato_0"))
+    o.push("gate", kit.json_str("[-9,-60,0]"))
+    o.push("capture", kit.json_str(kit.path_name(shot_path)))
+    o.push("inventory_before", kit.json_str(before_text))
+    obj_finish(move o)
+}
+
+priv fn establish(mut live: Live) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { kit.ToolError } {
+    let slots: Map<str, i64> = stl_kit(mut live)?
+    let probes: Vec<Pos3> = settle_probes()
+    let initial: Map<str, str> = live_obs_blocks(mut live, probes)?
+    establish_check_ground(initial)?
+    establish_corners(mut live, slots)?
+    let grass_spots: Vec<Pos3> = Vec.new<Pos3>()
+    grass_spots.push(stl_first())
+    grass_spots.push(stl_middle())
+    grass_spots.push(stl_last())
+    establish_beds(mut live, slots, grass_spots)?
+    establish_plant(mut live, slots, probes)?
+}
+
+priv fn stl_inv_is(inv: Map<str, i64>, a: str, na: i64, b: str, nb: i64, c: str, nc: i64) -> bool {
+    let xa: i64 = match inv.lookup(a) {
+        .Some(v) => v,
+        .None => 0i64,
+    }
+    let xb: i64 = match inv.lookup(b) {
+        .Some(v) => v,
+        .None => 0i64,
+    }
+    let xc: i64 = match inv.lookup(c) {
+        .Some(v) => v,
+        .None => 0i64,
+    }
+    xa == na && xb == nb && xc == nc
+}
+
+priv fn stl_block_is(blocks: Map<str, str>, p: Pos3, want: str) -> bool {
+    match blocks.lookup(pos_key(p)) {
+        .Some(b) => b == want,
+        .None => false,
+    }
+}
+
+priv fn stl_totals_text(inv: Map<str, i64>) -> str {
+    let a: i64 = match inv.lookup(stl_surveyor()) {
+        .Some(v) => v,
+        .None => 0i64,
+    }
+    let b: i64 = match inv.lookup(stl_marker()) {
+        .Some(v) => v,
+        .None => 0i64,
+    }
+    let c: i64 = match inv.lookup(stl_seed()) {
+        .Some(v) => v,
+        .None => 0i64,
+    }
+    "surveyor=$a marker=$b potato=$c"
+}
+

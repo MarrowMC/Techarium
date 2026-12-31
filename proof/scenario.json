@@ -1,0 +1,640 @@
+{
+  "version": 1,
+  "mc_versions": [
+    "26.4.1"
+  ],
+  "seed": "0x6D6172726F77",
+  "seed_u64": 120265299357559,
+  "viewport": [
+    1280,
+    720
+  ],
+  "gui_scale": 2,
+  "env": {
+    "ALSOFT_DRIVERS": "null"
+  },
+  "forbidden_log_patterns": [
+    "MC_FONT_NOT_LOADED",
+    "MC_FONT_MISSING"
+  ],
+  "version_notes": {
+    "1.7.10": "Requires JRE 8 with MinecraftAdapter17 wired into HostCoreAgent.Boot.install (W5-P0-03); runner adapts modern 1.13+ gamerule names if absent."
+  },
+  "id": "techarium",
+  "title": "Techarium field visit",
+  "mods": [],
+  "gates": [],
+  "world": {
+    "preset": "superflat",
+    "mode": "creative",
+    "cheats": true,
+    "time": 6000,
+    "weather": "clear",
+    "name": "techarium"
+  },
+  "options": {
+    "tutorialStep": "none",
+    "narrator": 0,
+    "soundCategory_master": 0,
+    "guiScale": 2,
+    "overrideWidth": 1280,
+    "overrideHeight": 720,
+    "renderClouds": "false",
+    "graphicsMode": 1,
+    "bobView": false,
+    "fov": 70,
+    "gamma": 0.5,
+    "pauseOnLostFocus": false,
+    "renderDistance": 6,
+    "simulationDistance": 5,
+    "maxFps": 60
+  },
+  "preamble": [
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/gamerule send_command_feedback false"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/gamerule command_block_output false"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/gamerule show_advancement_messages false"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/gamerule advance_time false"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/gamerule advance_weather false"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/gamerule spawn_mobs false"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/gamerule spawn_phantoms false"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/gamerule spawn_wandering_traders false"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/gamerule spawn_patrols false"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/gamerule immediate_respawn true"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/time set 6000"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/weather clear 1000000"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/difficulty peaceful"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/kill @e[type=!minecraft:player]"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/gamemode creative @p"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/clear @p"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "select_hotbar",
+        "slot": 0
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "frames": 20
+      }
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        8,
+        -60,
+        0
+      ],
+      "block": "minecraft:air"
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        9,
+        -60,
+        13
+      ],
+      "block": "minecraft:air"
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        1,
+        -60,
+        15
+      ],
+      "block": "minecraft:air"
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        2,
+        -60,
+        15
+      ],
+      "block": "minecraft:air"
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        4,
+        -60,
+        15
+      ],
+      "block": "minecraft:air"
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        5,
+        -60,
+        15
+      ],
+      "block": "minecraft:air"
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        14,
+        -57,
+        2
+      ],
+      "block": "minecraft:air"
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        11,
+        -57,
+        3
+      ],
+      "block": "minecraft:air"
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        9,
+        -60,
+        5
+      ],
+      "block": "minecraft:air"
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        16,
+        -60,
+        8
+      ],
+      "block": "minecraft:air"
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        16,
+        -60,
+        13
+      ],
+      "block": "minecraft:air"
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        16,
+        -57,
+        8
+      ],
+      "block": "minecraft:air"
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        15,
+        -58,
+        8
+      ],
+      "block": "minecraft:air"
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        15,
+        -58,
+        13
+      ],
+      "block": "minecraft:air"
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        6,
+        -61,
+        3
+      ],
+      "block": "minecraft:grass_block"
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        6,
+        -60,
+        3
+      ],
+      "block": "minecraft:air"
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        11,
+        -58,
+        3
+      ],
+      "block": "minecraft:air"
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        9,
+        -60,
+        6
+      ],
+      "block": "minecraft:air"
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        19,
+        -60,
+        10
+      ],
+      "block": "minecraft:air"
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        4,
+        -60,
+        13
+      ],
+      "block": "minecraft:air"
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        6,
+        -60,
+        4
+      ],
+      "block": "minecraft:air"
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        15,
+        -60,
+        4
+      ],
+      "block": "minecraft:air"
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        19,
+        -60,
+        6
+      ],
+      "block": "minecraft:air"
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        -12,
+        -60,
+        0
+      ],
+      "block": "minecraft:air"
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        -6,
+        -60,
+        6
+      ],
+      "block": "minecraft:air"
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        -9,
+        -60,
+        0
+      ],
+      "block": "minecraft:air"
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        -10,
+        -61,
+        2
+      ],
+      "block": "minecraft:grass_block"
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        -10,
+        -61,
+        3
+      ],
+      "block": "minecraft:grass_block"
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        -10,
+        -61,
+        4
+      ],
+      "block": "minecraft:grass_block"
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        -10,
+        -60,
+        3
+      ],
+      "block": "minecraft:air"
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        -10,
+        -60,
+        5
+      ],
+      "block": "minecraft:air"
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        -8,
+        -61,
+        3
+      ],
+      "block": "minecraft:grass_block"
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        -8,
+        -61,
+        4
+      ],
+      "block": "minecraft:grass_block"
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        -8,
+        -61,
+        1
+      ],
+      "block": "minecraft:grass_block"
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        -7,
+        -61,
+        1
+      ],
+      "block": "minecraft:grass_block"
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        -11,
+        -60,
+        2
+      ],
+      "block": "minecraft:air"
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        -11,
+        -60,
+        3
+      ],
+      "block": "minecraft:air"
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        -10,
+        -60,
+        2
+      ],
+      "block": "minecraft:air"
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        -10,
+        -60,
+        4
+      ],
+      "block": "minecraft:air"
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        -8,
+        -60,
+        3
+      ],
+      "block": "minecraft:air"
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        -8,
+        -60,
+        1
+      ],
+      "block": "minecraft:air"
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        3,
+        -60,
+        1
+      ],
+      "block": "minecraft:air"
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        4,
+        -60,
+        1
+      ],
+      "block": "minecraft:air"
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        5,
+        -60,
+        1
+      ],
+      "block": "minecraft:air"
+    },
+    {
+      "type": "wait_state",
+      "field": "client.player.selected_slot",
+      "poll_ms": 200,
+      "value": 0,
+      "timeout_ms": 10000
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/say prepared"
+      }
+    }
+  ],
+  "steps": [
+    {
+      "type": "wait_state",
+      "field": "client.player.selected_slot",
+      "poll_ms": 200,
+      "value": 8,
+      "timeout_ms": 600000
+    }
+  ],
+  "assertions": [
+    {
+      "type": "state_eq",
+      "field": "trap_count",
+      "value": 0
+    },
+    {
+      "type": "state_eq",
+      "field": "quarantined_count",
+      "value": 0
+    },
+    {
+      "type": "ring_counters",
+      "dropped_commands": 0,
+      "ring_corruption": 0,
+      "requires": "W5-P0-01: expose DualSpscRing dropped_commands in GET /state"
+    },
+    {
+      "type": "process_exit",
+      "code": 0,
+      "max_ms": 15000
+    }
+  ]
+}

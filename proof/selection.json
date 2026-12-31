@@ -1,0 +1,47 @@
+{
+  "Sunfield overview and orchards": [
+    ["sunfield", "Sunfield overview", "Full 21x17 farm with flush emerald root rows, airy vine pergola, glasshouse, rounded Apple and Pear orchard trees, and kitchen apron."],
+    ["orchard", "Standing orchard bay", "Full 16x16 bark trunks, airy cutout leaf domes, blooming and fruiting Apple and Pear boughs, and golden wheat and barley behind."],
+    ["pear-tree", "Under the pear crown", "Close view of golden teardrop pears nestled inside airy cutout leafy boughs beside full-width vertical oak bark."],
+    ["apple-tree", "Apple orchard canopy", "Glossy crimson apples nestled inside the lower leafy boughs at picking height against the glasshouse and wheat strip."],
+    ["sunrise", "Sunfield at sunrise", "Early-morning lighting across the rounded orchard domes, airy pergola, hedged rows, and surrounding Plains woodland."],
+    ["evening", "Sunfield at dusk", "Warm lantern glow along the stone gate posts, Seed Market stall, and kitchen stations."],
+    ["gate", "Farm gate and path", "Packed-mud approach leading to the Farm Gate, living hedges, and central walking lane."],
+    ["rows", "Irrigated root rows", "Flush 4-plane emerald potato foliage rooted at y=-1 into 15px Soil Beds, with lilac blossoms and subtle furrow tubers."],
+    ["kiwi", "Overhead kiwi pergola", "Airy 2D kiwi and grape vine curtains draping beneath honey-oak pergola beams with clear walking light below."],
+    ["vineyard", "Pergola grapes and tomatoes", "Draping grape curtains, upright tomato trellis, glasshouse berries, and blooming orchard trees behind."],
+    ["berries", "Sheltered berry bushes", "Lush rounded blueberry and strawberry bushes inside the glasshouse modeled on vanilla sweet berry craft."],
+    ["workbench", "Sunfield kitchen apron", "Brick oven, mill, counter, press, harvest crate, and Farmer dock lined cleanly along the south edge."],
+    ["world-kitchen", "Wok Range and Bamboo Steamer", "Player-placed Wok Range, Bamboo Steamer, and Crafting Table on Sunfield's north terrace ready for world cooking."],
+    ["stall-front", "Two-block Seed Market", "Walk-up timber and striped emerald-linen Seed Market stall standing at full player height."]
+  ],
+  "Farmer robot in action": [
+    ["dock", "Dock and Harvest Crate", "Linen and Copper Farmer stationed beside its Dock and Harvest Crate on the southern lane."],
+    ["farmer-at-rest", "Farmer Option A detail", "Sun-bleached linen chassis, copper pauldrons, botanical emerald apron, seafoam visor eyes, and tilted straw hat."],
+    ["farmer", "Farmer harvesting row 2", "Active Farmer advancing along the root lane to pick and replant potatoes."],
+    ["replanted", "Replanted potato bed", "Fresh sprout left behind immediately after the Farmer harvested row 2 and delivered produce to the crate."],
+    ["aisle", "Central walkway", "Clear 1-block lane passing the upright tomato trellis, beehives, and orchard edge."]
+  ],
+  "Marrow native UI and Field Almanac": [
+    ["guide", "Field Almanac spread", "Botanical forest-cloth hardcover and rag-ivory pages opened with G, showing the Sunfield route diagram and 6-item legend."],
+    ["craft", "Craft chapter", "Starter field kit recipe list inside the Field Almanac."],
+    ["shopping-list", "Field Notes checklist", "Pinned shopping list and note controls inside Field Notes."],
+    ["map", "Field Desk Map", "Sunfield 21x17 map showing 16 rows, 11 varieties, and dedicated green crown and oak trunk orchard glyphs."],
+    ["irrigation", "Water coverage layer", "Field Desk Water layer highlighting channels, sprinklers, and irrigated beds."],
+    ["row-list", "Rows tab", "Row assignments and Locate controls across Sunfield's 16 marked rows."],
+    ["workers", "Farmers tab", "Farmer status, job settings, and Start/Pause controls on the Field Desk."],
+    ["recipes", "Kitchen tab", "Kitchen recipes (732 active across 10 stations and 12 cuisines) with single-bevel Mojang buttons and centered typography."],
+    ["custom-sandwich", "Custom Sandwich crafting and tooltip", "Live Crafting Table assembling Mantou, Cooked Beef, Sliced Tomato, and Honey Bottle into a Custom Sandwich with dynamic gold and sage nutrient tooltip."],
+    ["pantry", "Pantry tab", "Plot pantry stock and deposit controls inside the Field Desk."],
+    ["orders", "Orders tab", "Queued kitchen batch progress for Baked Potato at the Brick Oven."],
+    ["market", "Seed Market stall menu", "Alphabetical Seed Market starting with Apple saplings, Beetroot selected for the emerald Buy 2 CTA."],
+    ["market-receipt", "Seed Market purchase receipt", "Exact trade deduction of 4 wheat for 2 beetroot seeds with zero double-charge."]
+  ],
+  "Survival progression and live harvests": [
+    ["hand-pick", "Direct right-click harvest", "Single right-click picking 3 potatoes from row 3 with Techarium's 32px HUD toast beside vanilla's recipe toast."],
+    ["survival-plot", "Survival starter plot", "Player-built 7x7 hedged plot claimed in Survival mode with three Soil Beds and first potato sprout."],
+    ["market-garden", "Mixed garden in Survival", "Player plot expanded with a Seed Market stall, paddy water beds, bushes, beehive, and flowers."],
+    ["thriving-map", "Thriving farm map", "Field Desk Map confirming Thriving farm (+50% growth) across 4 varieties and 3 planted rows."],
+    ["fuller-harvest", "Thriving harvest comparison", "Same bed ripening in 800 ticks for 4 potatoes vs 1,203 ticks for 2 potatoes in Open field."]
+  ]
+}

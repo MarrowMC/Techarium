@@ -1,0 +1,599 @@
+{
+  "soup_bowl": {
+    "roles": ["food", "vessel", "top", "garnish"],
+    "layers": [
+      { "part": "bowl_stoneware", "role": "vessel" },
+      { "part": "fill_broth", "role": "food", "clip": "bowl_cav" },
+      { "part": "top_meat_chunks", "role": "top", "ao": true },
+      { "part": "garnish_herbs", "role": "garnish", "ao": true }
+    ]
+  },
+  "ramen_bowl": {
+    "roles": ["food", "vessel", "top", "garnish"],
+    "layers": [
+      { "part": "bowl_ramen", "role": "vessel" },
+      { "part": "fill_broth", "role": "food", "clip": "bowl_ramen_cav" },
+      { "part": "top_egg_half", "role": "@milk_white", "role2": "top", "ao": true },
+      { "part": "garnish_scallions", "role": "garnish", "ao": true },
+      { "part": "prop_chopsticks", "role": "@bamboo_wood", "ao": true }
+    ]
+  },
+  "curry_handi": {
+    "roles": ["food", "vessel", "top", "garnish"],
+    "layers": [
+      { "part": "handi_pot", "role": "vessel" },
+      { "part": "fill_curry", "role": "food", "clip": "handi_cav" },
+      { "part": "top_curry_swirl", "role": "top", "ao": true },
+      { "part": "garnish_herbs", "role": "garnish", "ao": true }
+    ]
+  },
+  "rice_bowl": {
+    "roles": ["food", "vessel", "top", "garnish"],
+    "layers": [
+      { "part": "bowl_stoneware", "role": "vessel" },
+      { "part": "fill_rice_mound", "role": "food", "ao": true },
+      { "part": "top_meat_chunks", "role": "top", "ao": true },
+      { "part": "garnish_scallions", "role": "garnish", "ao": true }
+    ]
+  },
+  "wok_plate": {
+    "roles": ["food", "vessel", "top", "garnish"],
+    "layers": [
+      { "part": "plate_wok", "role": "vessel" },
+      { "part": "fill_stir_fry", "role": "food", "clip": "plate_wok_cav", "ao": true },
+      { "part": "top_meat_chunks", "role": "top", "ao": true },
+      { "part": "garnish_scallions", "role": "garnish", "ao": true }
+    ]
+  },
+  "pasta_plate": {
+    "roles": ["food", "vessel", "top", "garnish"],
+    "layers": [
+      { "part": "plate_oval", "role": "vessel" },
+      { "part": "fill_noodle_nest", "role": "food" },
+      { "part": "top_sauce_glaze", "role": "top", "ao": true },
+      { "part": "garnish_herbs", "role": "garnish", "ao": true }
+    ]
+  },
+  "roast_plate": {
+    "roles": ["food", "vessel", "top", "garnish"],
+    "layers": [
+      { "part": "food_roast_meat", "role": "food" },
+      { "part": "garnish_lemon_wedge", "role": "top", "role2": "@milk_white", "ao": true },
+      { "part": "garnish_herbs", "role": "garnish", "ao": true }
+    ]
+  },
+  "skillet_dish": {
+    "roles": ["food", "vessel", "top", "garnish"],
+    "layers": [
+      { "part": "skillet_pan", "role": "vessel" },
+      { "part": "fill_stir_fry", "role": "food", "clip": "skillet_cav", "ao": true },
+      { "part": "top_cheese_melt", "role": "top", "ao": true },
+      { "part": "garnish_herbs", "role": "garnish", "ao": true }
+    ]
+  },
+  "salad_bowl": {
+    "roles": ["food", "vessel", "top", "garnish"],
+    "layers": [
+      { "part": "bowl_stoneware", "role": "vessel" },
+      { "part": "fill_salad_mound", "role": "food", "ao": true },
+      { "part": "top_salad_medley", "role": "top", "ao": true },
+      { "part": "garnish_chili_flecks", "role": "garnish", "ao": true }
+    ]
+  },
+  "steamer_dish": {
+    "roles": ["food", "vessel", "garnish"],
+    "layers": [
+      { "part": "steamer_basket", "role": "vessel" },
+      { "part": "food_buns_pair", "role": "food", "ao": true },
+      { "part": "garnish_herbs", "role": "garnish", "ao": true }
+    ]
+  },
+  "dumpling_plate": {
+    "roles": ["food", "vessel", "top"],
+    "layers": [
+      { "part": "plate_oval", "role": "vessel" },
+      { "part": "food_dumpling_trio", "role": "food", "ao": true },
+      { "part": "garnish_chutney_dip", "role": "top", "ao": true }
+    ]
+  },
+  "fried_dish": {
+    "roles": ["food", "vessel", "top"],
+    "layers": [
+      { "part": "plate_oval", "role": "vessel" },
+      { "part": "food_fried_pile", "role": "food", "ao": true },
+      { "part": "garnish_chutney_dip", "role": "top", "ao": true }
+    ]
+  },
+  "sandwich_cut": {
+    "roles": ["bread", "fill", "accent"],
+    "layers": [
+      { "part": "food_sandwich_cut", "role": "bread", "role2": "fill" },
+      { "part": "garnish_chili_flecks", "role": "accent", "ao": true }
+    ]
+  },
+  "burger": {
+    "roles": ["bun", "patty", "cheese"],
+    "layers": [
+      { "part": "food_burger_stack", "role": "bun", "role2": "patty" },
+      { "part": "top_cheese_melt", "role": "cheese", "ao": true }
+    ]
+  },
+  "panini": {
+    "roles": ["bread", "fill", "accent"],
+    "layers": [
+      { "part": "food_panini", "role": "bread", "role2": "fill" },
+      { "part": "garnish_panini_inner", "role": "accent" }
+    ]
+  },
+  "sub_roll": {
+    "roles": ["bread", "fill", "accent"],
+    "layers": [
+      { "part": "food_sub_roll", "role": "bread", "role2": "fill" },
+      { "part": "garnish_herbs", "role": "accent", "ao": true }
+    ]
+  },
+  "toast_slice": {
+    "roles": ["bread", "spread", "accent"],
+    "layers": [
+      { "part": "food_toast", "role": "bread", "role2": "spread" },
+      { "part": "garnish_chili_flecks", "role": "accent", "ao": true }
+    ]
+  },
+  "wrap_roll": {
+    "roles": ["wrap", "fill", "sauce"],
+    "layers": [
+      { "part": "food_wrap_roll", "role": "wrap", "role2": "fill" },
+      { "part": "garnish_wrap_top", "role": "sauce", "ao": true }
+    ]
+  },
+  "pita_pocket": {
+    "roles": ["wrap", "fill", "sauce"],
+    "layers": [
+      { "part": "food_pita_pocket", "role": "wrap", "role2": "fill" },
+      { "part": "top_cream_dollop", "role": "sauce", "ao": true }
+    ]
+  },
+  "flatbread": {
+    "roles": ["dough", "char", "herb"],
+    "layers": [
+      { "part": "food_flatbread", "role": "dough" },
+      { "part": "garnish_herbs", "role": "herb", "ao": true },
+      { "part": "garnish_sesame", "role": "char" }
+    ]
+  },
+  "loaf": {
+    "roles": ["crust", "crumb"],
+    "layers": [
+      { "part": "food_loaf", "role": "crust" },
+      { "part": "garnish_sesame", "role": "crumb" }
+    ]
+  },
+  "taco": {
+    "roles": ["shell", "meat", "garnish"],
+    "layers": [
+      { "part": "top_taco_filling", "role": "meat" },
+      { "part": "food_taco_shell", "role": "shell", "ao": true },
+      { "part": "garnish_herbs", "role": "garnish", "ao": true }
+    ]
+  },
+  "pizza_slice": {
+    "roles": ["crust", "sauce", "cheese", "top"],
+    "layers": [
+      { "part": "food_pizza_slice", "role": "crust", "role2": "cheese" },
+      { "part": "top_pizza_dots", "role": "top", "ao": true },
+      { "part": "garnish_chili_flecks", "role": "sauce" }
+    ]
+  },
+  "pizza_pie": {
+    "roles": ["crust", "sauce", "cheese", "herb"],
+    "layers": [
+      { "part": "food_pizza_round", "role": "crust", "role2": "sauce" },
+      { "part": "top_pizza_dots", "role": "cheese", "ao": true },
+      { "part": "garnish_herbs", "role": "herb", "ao": true }
+    ]
+  },
+  "skewer": {
+    "roles": ["meat", "stick", "glaze"],
+    "layers": [
+      { "part": "food_skewer_body", "role": "meat", "role2": "stick" },
+      { "part": "garnish_chili_flecks", "role": "glaze", "ao": true }
+    ]
+  },
+  "dosa_plate": {
+    "roles": ["crepe", "leaf", "fill", "dip"],
+    "layers": [
+      { "part": "leaf_platter", "role": "leaf" },
+      { "part": "food_dosa_cone", "role": "crepe", "role2": "fill", "ao": true },
+      { "part": "garnish_chutney_dip", "role": "dip", "ao": true }
+    ]
+  },
+  "samosa_plate": {
+    "roles": ["pastry", "plate", "dip"],
+    "layers": [
+      { "part": "plate_oval", "role": "plate" },
+      { "part": "food_samosa_pair", "role": "pastry", "ao": true },
+      { "part": "garnish_chutney_dip", "role": "dip", "ao": true }
+    ]
+  },
+  "nigiri": {
+    "roles": ["fish", "rice", "nori"],
+    "layers": [
+      { "part": "food_nigiri_base", "role": "fish", "role2": "rice" },
+      { "part": "garnish_sesame", "role": "nori" }
+    ]
+  },
+  "maki": {
+    "roles": ["nori", "fill", "rice"],
+    "layers": [
+      { "part": "food_maki_pair", "role": "nori", "role2": "rice" },
+      { "part": "garnish_chili_flecks", "role": "fill" }
+    ]
+  },
+  "onigiri": {
+    "roles": ["rice", "fill", "nori"],
+    "layers": [
+      { "part": "food_onigiri_base", "role": "rice", "role2": "nori" },
+      { "part": "top_berry_cherry", "role": "fill", "ao": true }
+    ]
+  },
+  "sweet_plate": {
+    "roles": ["sweet", "plate", "accent"],
+    "layers": [
+      { "part": "plate_oval", "role": "plate" },
+      { "part": "food_mochi_pair", "role": "sweet", "ao": true },
+      { "part": "garnish_herbs", "role": "accent", "ao": true }
+    ]
+  },
+  "cake_slice": {
+    "roles": ["sponge", "plate", "cream", "top"],
+    "layers": [
+      { "part": "plate_oval", "role": "plate" },
+      { "part": "food_cake_slice", "role": "sponge", "role2": "cream", "ao": true },
+      { "part": "top_berry_cherry", "role": "top", "ao": true }
+    ]
+  },
+  "pancake_stack": {
+    "roles": ["cake", "syrup", "butter"],
+    "layers": [
+      { "part": "food_pancake_stack", "role": "cake" },
+      { "part": "top_syrup_drip", "role": "syrup", "ao": true },
+      { "part": "top_butter_pat", "role": "butter", "ao": true }
+    ]
+  },
+  "donut": {
+    "roles": ["dough", "glaze", "sprinkle"],
+    "layers": [
+      { "part": "food_donut_ring", "role": "dough", "role2": "glaze" },
+      { "part": "garnish_sesame", "role": "sprinkle" }
+    ]
+  },
+  "ice_cream": {
+    "roles": ["scoop", "cone", "top", "accent"],
+    "layers": [
+      { "part": "food_icecream_cone", "role": "cone", "role2": "scoop" },
+      { "part": "top_berry_cherry", "role": "top", "ao": true }
+    ]
+  },
+  "pie_dish": {
+    "roles": ["crust", "fill", "accent"],
+    "layers": [
+      { "part": "food_pie_dish", "role": "crust", "role2": "fill" },
+      { "part": "top_cream_dollop", "role": "accent", "ao": true }
+    ]
+  },
+  "custard_cup": {
+    "roles": ["custard", "cup", "top", "accent"],
+    "layers": [
+      { "part": "bowl_stoneware", "role": "cup" },
+      { "part": "fill_curry", "role": "custard", "clip": "bowl_cav" },
+      { "part": "top_cream_dollop", "role": "top", "ao": true },
+      { "part": "garnish_herbs", "role": "accent", "ao": true }
+    ]
+  },
+  "drink_cup": {
+    "roles": ["drink", "glass", "accent"],
+    "layers": [
+      { "part": "glass_tall", "role": "glass" },
+      { "part": "fill_liquid_tall", "role": "drink", "clip": "glass_cav" },
+      { "part": "prop_straw", "role": "accent", "ao": true }
+    ]
+  },
+  "boba_cup": {
+    "roles": ["drink", "glass", "pearls", "straw"],
+    "layers": [
+      { "part": "glass_tall", "role": "glass" },
+      { "part": "fill_liquid_tall", "role": "drink", "clip": "glass_cav" },
+      { "part": "prop_boba_pearls", "role": "pearls" },
+      { "part": "prop_straw", "role": "straw", "ao": true }
+    ]
+  },
+  "hot_mug": {
+    "roles": ["drink", "mug", "foam"],
+    "layers": [
+      { "part": "mug_warm", "role": "mug" },
+      { "part": "fill_broth", "role": "drink", "clip": "mug_cav" },
+      { "part": "top_cream_dollop", "role": "foam", "ao": true }
+    ]
+  },
+  "jar": {
+    "roles": ["content", "lid", "label"],
+    "layers": [
+      { "part": "jar_body", "role": "@glass_clear", "role2": "lid" },
+      { "part": "fill_jar_content", "role": "content", "clip": "jar_cav" },
+      { "part": "garnish_jar_bits", "role": "label", "clip": "jar_cav" }
+    ]
+  },
+  "bottle": {
+    "roles": ["liquid", "glass", "label"],
+    "layers": [
+      { "part": "bottle_body", "role": "glass", "role2": "label" },
+      { "part": "fill_bottle_liquid", "role": "liquid", "clip": "bottle_cav" },
+      { "part": "label_bottle_tag", "role": "label", "ao": true }
+    ]
+  },
+  "sack": {
+    "roles": ["content", "sack", "tie"],
+    "layers": [
+      { "part": "sack_body", "role": "sack", "role2": "tie" },
+      { "part": "label_sack_badge", "role": "content", "ao": true }
+    ]
+  },
+  "spice_dish": {
+    "roles": ["spice", "dish", "fleck"],
+    "layers": [
+      { "part": "dish_spice", "role": "dish" },
+      { "part": "fill_spice_mound", "role": "spice", "clip": "dish_spice_cav", "ao": true },
+      { "part": "garnish_chili_flecks", "role": "fleck" }
+    ]
+  },
+  "block_slab": {
+    "roles": ["block", "accent"],
+    "layers": [
+      { "part": "food_block_slab", "role": "block" },
+      { "part": "garnish_herbs", "role": "accent", "ao": true }
+    ]
+  },
+  "noodle_bundle": {
+    "roles": ["noodle", "tie"],
+    "layers": [
+      { "part": "food_noodle_bundle", "role": "noodle" },
+      { "part": "garnish_herbs", "role": "tie", "ao": true }
+    ]
+  },
+  "cheese_wedge": {
+    "roles": ["cheese", "rind"],
+    "layers": [
+      { "part": "food_cheese_wedge", "role": "cheese" }
+    ]
+  },
+  "chocolate_bar": {
+    "roles": ["cocoa", "foil"],
+    "layers": [
+      { "part": "food_chocolate_bar", "role": "cocoa", "role2": "foil" }
+    ]
+  },
+  "root_crop": {
+    "roles": ["body", "leaf"],
+    "layers": [{ "part": "bot_root", "role": "body", "role2": "leaf" }]
+  },
+  "bulb_crop": {
+    "roles": ["body", "leaf"],
+    "layers": [{ "part": "bot_bulb", "role": "body", "role2": "leaf" }]
+  },
+  "stalk_crop": {
+    "roles": ["body", "leaf"],
+    "layers": [{ "part": "bot_stalk", "role": "body", "role2": "leaf" }]
+  },
+  "pod_crop": {
+    "roles": ["body", "leaf"],
+    "layers": [{ "part": "bot_pod", "role": "body", "role2": "leaf" }]
+  },
+  "grain_bundle": {
+    "roles": ["body", "tie"],
+    "layers": [{ "part": "bot_grain", "role": "body", "role2": "tie" }]
+  },
+  "beans_crop": {
+    "roles": ["body", "accent"],
+    "layers": [{ "part": "bot_beans", "role": "body", "role2": "accent" }]
+  },
+  "leafy_crop": {
+    "roles": ["leaf", "stem"],
+    "layers": [{ "part": "bot_leafy", "role": "leaf", "role2": "stem" }]
+  },
+  "cabbage_crop": {
+    "roles": ["outer", "inner"],
+    "layers": [{ "part": "bot_cabbage", "role": "outer", "role2": "inner" }]
+  },
+  "herb_crop": {
+    "roles": ["leaf", "stem"],
+    "layers": [{ "part": "bot_herb", "role": "leaf", "role2": "stem" }]
+  },
+  "fruit_oval": {
+    "roles": ["body", "leaf"],
+    "layers": [{ "part": "bot_fruit_oval", "role": "body", "role2": "leaf" }]
+  },
+  "fruit_round": {
+    "roles": ["body", "leaf"],
+    "layers": [{ "part": "bot_fruit_round", "role": "body", "role2": "leaf" }]
+  },
+  "long_veg": {
+    "roles": ["body", "leaf"],
+    "layers": [{ "part": "bot_long_veg", "role": "body", "role2": "leaf" }]
+  },
+  "bark_spice": {
+    "roles": ["bark", "accent"],
+    "layers": [{ "part": "bot_bark_spice", "role": "bark", "role2": "accent" }]
+  },
+  "mushroom_cap": {
+    "roles": ["cap", "stem"],
+    "layers": [{ "part": "bot_mushroom", "role": "cap", "role2": "stem" }]
+  },
+  "seed_packet": {
+    "roles": ["badge", "ribbon"],
+    "layers": [
+      { "part": "seed_packet_base", "role": "@parchment" },
+      { "part": "seed_packet_ribbon", "role": "ribbon", "ao": true },
+      { "part": "seed_packet_badge", "role": "badge", "ao": true }
+    ]
+  },
+  "sapling": {
+    "roles": ["bud", "foliage"],
+    "layers": [
+      { "part": "bot_sapling", "role": "foliage", "role2": "@oak_wood" },
+      { "part": "bot_sapling_bud", "role": "bud", "ao": true }
+    ]
+  },
+  "cutting": {
+    "roles": ["bud", "foliage"],
+    "layers": [
+      { "part": "bot_cutting", "role": "foliage", "role2": "@oak_wood" },
+      { "part": "bot_cutting_bud", "role": "bud", "ao": true }
+    ]
+  },
+  "corm": {
+    "roles": ["body", "shoot"],
+    "layers": [
+      { "part": "bot_corm", "role": "body", "role2": "shoot" }
+    ]
+  },
+  "spore_pouch": {
+    "roles": ["spore", "pouch"],
+    "layers": [
+      { "part": "bot_spore_pouch", "role": "pouch", "role2": "spore" }
+    ]
+  },
+  "croissant": {
+    "roles": ["dough", "plate", "glaze", "accent"],
+    "layers": [
+      { "part": "food_croissant", "role": "dough" },
+      { "part": "garnish_sesame", "role": "glaze" }
+    ]
+  },
+  "pastry_roll": {
+    "roles": ["dough", "fill", "glaze"],
+    "layers": [
+      { "part": "food_pastry_roll", "role": "dough", "role2": "fill" },
+      { "part": "garnish_sesame", "role": "glaze" }
+    ]
+  },
+  "waffle": {
+    "roles": ["dough", "syrup", "butter"],
+    "layers": [
+      { "part": "food_waffle", "role": "dough" },
+      { "part": "top_syrup_drip", "role": "syrup", "ao": true },
+      { "part": "top_butter_pat", "role": "butter", "ao": true }
+    ]
+  },
+  "cookie": {
+    "roles": ["dough", "plate", "chip", "glaze"],
+    "layers": [
+      { "part": "food_cookie", "role": "dough", "role2": "chip" }
+    ]
+  },
+  "baklava": {
+    "roles": ["pastry", "plate", "fill", "pistachio"],
+    "layers": [
+      { "part": "food_baklava", "role": "pastry", "role2": "fill" },
+      { "part": "garnish_herbs", "role": "pistachio", "ao": true }
+    ]
+  },
+  "lasagna": {
+    "roles": ["pasta", "plate", "sauce", "herb"],
+    "layers": [
+      { "part": "food_lasagna", "role": "pasta", "role2": "sauce" },
+      { "part": "garnish_herbs", "role": "herb", "ao": true }
+    ]
+  },
+  "nachos": {
+    "roles": ["chips", "plate", "salsa"],
+    "layers": [
+      { "part": "plate_oval", "role": "plate" },
+      { "part": "food_nachos", "role": "chips" },
+      { "part": "garnish_nacho_top", "role": "salsa", "ao": true },
+      { "part": "garnish_herbs", "role": "@lime_bright", "ao": true }
+    ]
+  },
+  "elote": {
+    "roles": ["corn", "stick", "chili"],
+    "layers": [
+      { "part": "food_elote", "role": "corn", "role2": "stick" },
+      { "part": "top_cream_dollop", "role": "@cream_warm", "ao": true },
+      { "part": "garnish_chili_flecks", "role": "chili" }
+    ]
+  },
+  "spring_roll": {
+    "roles": ["wrap", "fill", "dip"],
+    "layers": [
+      { "part": "food_spring_roll", "role": "wrap", "role2": "fill" },
+      { "part": "garnish_chutney_dip", "role": "dip", "ao": true }
+    ]
+  },
+  "pie_wedge": {
+    "roles": ["crust", "fill", "cream"],
+    "layers": [
+      { "part": "food_pie_wedge", "role": "crust", "role2": "fill" },
+      { "part": "top_cream_dollop", "role": "cream", "ao": true }
+    ]
+  },
+  "iced_glass": {
+    "roles": ["drink", "glass", "accent"],
+    "layers": [
+      { "part": "glass_tall", "role": "glass" },
+      { "part": "fill_liquid_tall", "role": "drink", "clip": "glass_cav" },
+      { "part": "top_tofu_cubes", "role": "@milk_white", "clip": "glass_cav" },
+      { "part": "prop_straw", "role": "accent", "ao": true }
+    ]
+  },
+  "mochi_pair": {
+    "roles": ["mochi", "plate", "fill", "leaf"],
+    "layers": [
+      { "part": "plate_oval", "role": "plate" },
+      { "part": "food_mochi_pair", "role": "mochi", "ao": true },
+      { "part": "garnish_herbs", "role": "leaf", "ao": true }
+    ]
+  },
+  "iconic_avocado": {
+    "roles": ["skin", "flesh"],
+    "layers": [{ "part": "bot_avocado", "role": "skin", "role2": "flesh" }]
+  },
+  "iconic_coconut": {
+    "roles": ["shell", "meat"],
+    "layers": [{ "part": "bot_coconut", "role": "shell", "role2": "meat" }]
+  },
+  "iconic_eggplant": {
+    "roles": ["body", "cap"],
+    "layers": [{ "part": "bot_eggplant", "role": "body", "role2": "cap" }]
+  },
+  "iconic_pomegranate": {
+    "roles": ["rind", "seeds"],
+    "layers": [{ "part": "bot_pomegranate", "role": "rind", "role2": "seeds" }]
+  },
+  "iconic_star_anise": {
+    "roles": ["pod", "center"],
+    "layers": [{ "part": "bot_star_anise", "role": "pod", "role2": "center" }]
+  },
+  "iconic_chili": {
+    "roles": ["body", "stem"],
+    "layers": [{ "part": "bot_chili", "role": "body", "role2": "stem" }]
+  },
+  "iconic_lotus_root": {
+    "roles": ["body", "holes"],
+    "layers": [{ "part": "bot_lotus_root", "role": "body", "role2": "holes" }]
+  },
+  "iconic_pineapple": {
+    "roles": ["body", "crown"],
+    "layers": [{ "part": "bot_pineapple", "role": "body", "role2": "crown" }]
+  },
+  "iconic_pea_pod": {
+    "roles": ["pod", "peas"],
+    "layers": [{ "part": "bot_pea_pod", "role": "pod", "role2": "peas" }]
+  },
+  "iconic_plantain": {
+    "roles": ["body", "stem"],
+    "layers": [{ "part": "bot_plantain", "role": "body", "role2": "stem" }]
+  },
+  "iconic_cauliflower": {
+    "roles": ["floret", "leaves"],
+    "layers": [{ "part": "bot_cauliflower", "role": "floret", "role2": "leaves" }]
+  }
+}

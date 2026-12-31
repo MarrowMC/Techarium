@@ -1,0 +1,269 @@
+namespace techarium
+
+// Worker.travel reports a half block per turn. Worker.arrive takes two turns
+// to face a target and request the transfer.
+const FARMER_TURN: f32 = 4.0f32
+
+/// Visible activity chosen from the server's job and current harvest target.
+@derive(Copy, Eq)
+pub enum FarmerAction {
+    Idle
+    Travel
+    Dig
+    Reap
+    Pick
+    Reach
+    Tap
+    Plant
+    Fertilize
+    Water
+    Pollinate
+    Weed
+    Load
+    Unload
+    Sleep
+    Blocked
+}
+
+/// Position is the midpoint between the treads at ground level. Minecraft yaw
+/// is in degrees, with zero towards +Z. Use interpolated client ticks.
+@derive(Copy)
+pub struct FarmerPose {
+    pub x: f64 = 0.0f64
+    pub y: f64 = 0.0f64
+    pub z: f64 = 0.0f64
+    pub yaw: f32 = 0.0f32
+    pub ticks: f32 = 0.0f32
+    pub action: FarmerAction = .Idle
+    /// Number of items actually in the pack, including any rejected at a crate.
+    pub load: u32 = 0
+    pub capacity: u32 = 128
+    /// Fraction through the current action. A negative value cycles on the clock.
+    pub progress: f32 = -1.0f32
+    /// Cumulative path length in blocks. A negative value uses the nominal speed.
+    pub travel: f32 = -1.0f32
+    /// Worker paint in 0xRRGGBB. Applies to the torso and rear pack.
+    pub tint: u32 = 0xFFFFFFu32
+    /// Block and sky light levels at the worker, in WorldRead.light_at order.
+    pub light: (u8, u8)
+}
+
+// The source model faces local +X. All joints use its pixel units and degree
+// convention. A shoulder angle of zero drops the arm, 90 points it forward.
+@derive(Copy)
+struct FarmerArm {
+    shoulder: f32 = 38.0f32
+    elbow: f32 = 48.0f32
+    outward: f32 = 9.0f32
+    inward: f32 = 7.0f32
+    wrist: f32 = 0.0f32
+    sweep: f32 = 0.0f32
+    roll: f32 = 0.0f32
+    extension: f32 = 0.0f32
+    tool: u64 = FARMER_HOE
+    deploy: f32 = 0.0f32
+}
+
+@derive(Copy)
+struct FarmerRig {
+    lift: f32 = 0.0f32
+    lean: f32 = 0.0f32
+    turn: f32 = 0.0f32
+    neck: f32 = -10.0f32
+    tilt: f32 = 4.0f32
+    look: f32 = 0.0f32
+    work: FarmerArm = FarmerArm {}
+    other: FarmerArm = FarmerArm {}
+}
+
+fn FarmerPose.rolled(p: FarmerPose) -> f32 {
+    if p.travel >= 0.0f32 { return p.travel * 18.0f32 }
+    if p.action == .Travel { p.ticks * (9.0f32 / FARMER_TURN) } else { 0.0f32 }
+}
+
+// All strokes meet at the same relaxed wrist and elbow angles, even when
+// the next assignment starts without a turn of travel between the two.
+priv fn FarmerArm.from_rest(goal: FarmerArm, amount: f32) -> FarmerArm {
+    let rest = FarmerArm {}
+    FarmerArm {
+        shoulder: math.lerp(rest.shoulder, goal.shoulder, amount)
+        elbow: math.lerp(rest.elbow, goal.elbow, amount)
+        outward: math.lerp(rest.outward, goal.outward, amount)
+        inward: math.lerp(rest.inward, goal.inward, amount)
+        wrist: goal.wrist * amount
+        sweep: goal.sweep * amount
+        roll: goal.roll * amount
+        extension: goal.extension * amount
+        tool: goal.tool
+        deploy: goal.deploy * amount
+    }
+}
+
+priv fn FarmerPose.work_pose(p: FarmerPose) -> FarmerRig {
+    let t = if p.progress >= 0.0f32 { math.clamp01(p.progress) } else { p.ticks / (2.0f32 * FARMER_TURN) }
+    let phase = t * math.TAU
+    // Contact peaks at one turn. The signed arc separates reach from return.
+    let s = 0.5f32 - 0.5f32 * std.f32.cos(phase)
+    let arc = std.f32.sin(phase)
+    let r = FarmerRig {}
+    match p.action {
+        .Dig => {
+            let windup = math.smoothstep(0.0f32, 0.55f32, s)
+            r.lift = (1.0f32 - s) * 2.8f32 * windup
+            r.lean = -8.0f32 * s
+            r.turn = 10.0f32 * s
+            r.neck -= 7.0f32 * s
+            r.tilt -= 5.0f32 * s
+            r.work.shoulder = 85.0f32 - 19.0f32 * s + 8.0f32 * arc
+            r.work.elbow = 24.0f32
+            // Keep the blade level on contact as the torso tips forward.
+            r.work.wrist = 17.0f32 - 22.0f32 * s - r.lean - r.work.shoulder - r.work.elbow
+            r.work.deploy = 1.0f32
+            r.work = r.work.from_rest(windup)
+        }
+        .Plant => {
+            // Place one seed near the centre of the bed with a bare hand.
+            // The other hand follows on the return to tamp down the soil.
+            r.lean = -8.0f32 * s
+            r.turn = 7.0f32 * s
+            r.neck -= 8.0f32 * s
+            r.tilt -= 7.0f32 * s
+            r.work = FarmerArm {
+                shoulder: 65.0f32, elbow: 16.0f32, inward: 18.0f32
+                wrist: -44.0f32, roll: 29.0f32, extension: 10.5f32
+            }.from_rest(s)
+            let pat = math.clamp01(s * (1.0f32 - arc) * 0.75f32)
+            r.other = FarmerArm {
+                shoulder: 61.0f32, elbow: 21.0f32, inward: 12.0f32
+                wrist: -36.0f32, extension: 8.0f32
+            }.from_rest(pat)
+        }
+        .Fertilize | .Water => {
+            // Scatter compost in an arc or tip the wrist over a dry bed.
+            let scatter = p.action == .Fertilize
+            r.lean = -6.0f32 * s
+            r.tilt -= 8.0f32 * s
+            r.turn = 9.0f32 * s + (if scatter { 13.0f32 * arc } else { 0.0f32 })
+            r.work = FarmerArm {
+                shoulder: 71.0f32, elbow: 19.0f32, inward: 16.0f32
+                wrist: -55.0f32, extension: 9.0f32
+                roll: if scatter { 42.0f32 * arc } else { 95.0f32 }
+            }.from_rest(s)
+        }
+        .Reap => {
+            r.lean = -7.0f32 * s
+            r.turn = 10.0f32 * s + 8.0f32 * arc
+            r.look = 14.0f32 * arc
+            r.tilt -= 6.0f32 * s
+            // A quarter turn of the wrist lays the blade across the stalks.
+            r.work = FarmerArm {
+                shoulder: 55.0f32
+                elbow: 34.0f32
+                wrist: -101.0f32 - r.lean
+                roll: 83.0f32
+                sweep: 24.0f32 * arc
+                extension: 4.0f32 * s
+                tool: FARMER_SCYTHE
+                deploy: 1.0f32
+            }.from_rest(math.smoothstep(0.0f32, 0.55f32, s))
+        }
+        .Weed => {
+            // Chop weeds at the base with a hoe, keeping the blade level.
+            r.lean = -8.0f32 * s
+            r.turn = 8.0f32 * s + 6.0f32 * arc
+            r.neck -= 6.0f32 * s
+            r.tilt -= 5.0f32 * s
+            r.work = FarmerArm {
+                shoulder: 72.0f32, elbow: 26.0f32, inward: 14.0f32
+                wrist: -58.0f32, extension: 9.0f32
+                tool: FARMER_HOE, deploy: 1.0f32
+            }.from_rest(s)
+        }
+        .Pick | .Pollinate => {
+            r.lean = -5.0f32 * s
+            r.turn = 9.0f32 * s
+            r.tilt -= 5.0f32 * s
+            let brush = if p.action == .Pollinate { 28.0f32 * std.f32.sin(phase * 2.0f32) } else { 0.0f32 }
+            r.work = FarmerArm {
+                shoulder: 80.0f32, elbow: 10.0f32, inward: 18.0f32
+                extension: 9.0f32, sweep: brush
+            }.from_rest(s)
+        }
+        .Reach => {
+            r.lift = 7.0f32 * s
+            r.turn = 7.0f32 * s
+            r.neck += 16.0f32 * s
+            r.tilt += 21.0f32 * s
+            r.work = FarmerArm {
+                shoulder: 118.0f32
+                elbow: 22.0f32
+                outward: 10.0f32
+                inward: 17.0f32
+                extension: 13.0f32
+            }.from_rest(s)
+        }
+        .Tap => {
+            r.turn = 12.0f32 * s
+            r.lift = 1.4f32 * s
+            r.tilt -= 6.0f32 * s
+            // Seat the spout before twisting it. Withdraw on the return stroke.
+            r.work = FarmerArm {
+                shoulder: 86.0f32
+                elbow: 6.0f32
+                inward: 13.0f32
+                wrist: -92.0f32
+                roll: 70.0f32 * s * s
+                extension: 2.0f32 * s
+                tool: FARMER_TAP
+                deploy: 1.0f32
+            }.from_rest(math.smoothstep(0.0f32, 0.55f32, s))
+        }
+        .Load | .Unload => {
+            // Lift and close the hands on the loaded half of the stroke.
+            // Cargo visibility still follows the server's accepted amount.
+            let carry = if p.action == .Load { -arc } else { arc }
+            r.lift = 1.5f32 * math.clamp01(carry) * s
+            r.lean = -7.0f32 * s
+            r.tilt -= 8.0f32 * s
+            r.work = FarmerArm {
+                shoulder: 75.0f32 + 21.0f32 * carry
+                elbow: 20.0f32 + 14.0f32 * carry
+                inward: 16.0f32 + 10.0f32 * carry
+                wrist: -34.0f32 * carry
+                extension: 5.0f32
+            }.from_rest(s)
+            r.other = r.work
+        }
+        .Idle | .Travel | .Sleep | .Blocked => {}
+    }
+    r
+}
+
+fn FarmerPose.rig(p: FarmerPose) -> FarmerRig {
+    let r = FarmerRig {}
+    match p.action {
+        .Idle => {
+            r.look = 9.0f32 * std.f32.sin(p.ticks * 0.055f32)
+            r.tilt += 2.0f32 * std.f32.sin(p.ticks * 0.105f32)
+        }
+        .Travel => {
+            let bounce = std.f32.sin(p.rolled() * 0.56f32)
+            r.lift = 0.27f32 + 0.24f32 * bounce
+            r.tilt -= bounce * 2.8f32
+            r.work.shoulder += 5.0f32 * bounce
+            r.other.shoulder -= 5.0f32 * bounce
+        }
+        .Sleep => {
+            r.neck = -18.0f32
+            r.tilt = -3.0f32
+            r.work = FarmerArm { shoulder: 19.0f32, elbow: 96.0f32 }
+            r.other = r.work
+        }
+        .Blocked => {
+            r.look = 13.0f32 * std.f32.sin(p.ticks * 0.17f32)
+            r.tilt = -5.0f32
+        }
+        _ => return p.work_pose()
+    }
+    r
+}

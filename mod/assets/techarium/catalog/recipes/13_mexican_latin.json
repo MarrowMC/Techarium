@@ -1,0 +1,1793 @@
+{
+  "recipes": [
+    {
+      "id": "techarium:tacos_al_pastor",
+      "name": "Tacos al Pastor",
+      "station": "counter",
+      "output": "techarium:tacos_al_pastor",
+      "count": 2,
+      "ticks": 30,
+      "inputs": [
+        {
+          "item": "techarium:corn_tortilla",
+          "count": 1
+        },
+        {
+          "item": "minecraft:porkchop",
+          "count": 1
+        },
+        {
+          "item": "techarium:pineapple",
+          "count": 1
+        },
+        {
+          "item": "techarium:onion",
+          "count": 1
+        },
+        {
+          "item": "techarium:cilantro",
+          "count": 1
+        }
+      ],
+      "nutrition": 10,
+      "cuisine": "mexican_latin",
+      "course": "sandwich",
+      "nutrients": [
+        "grain",
+        "protein",
+        "fruit"
+      ],
+      "saturation": 80,
+      "consume_ticks": 32
+    },
+    {
+      "id": "techarium:carnitas_tacos",
+      "name": "Carnitas Tacos",
+      "station": "counter",
+      "output": "techarium:carnitas_tacos",
+      "count": 2,
+      "ticks": 30,
+      "inputs": [
+        {
+          "item": "techarium:corn_tortilla",
+          "count": 1
+        },
+        {
+          "item": "minecraft:cooked_porkchop",
+          "count": 1
+        },
+        {
+          "item": "techarium:onion",
+          "count": 1
+        },
+        {
+          "item": "techarium:cilantro",
+          "count": 1
+        },
+        {
+          "item": "techarium:lime_juice",
+          "count": 1,
+          "returns": "minecraft:glass_bottle"
+        }
+      ],
+      "nutrition": 10,
+      "cuisine": "mexican_latin",
+      "course": "sandwich",
+      "nutrients": [
+        "grain",
+        "protein"
+      ],
+      "saturation": 82,
+      "consume_ticks": 32
+    },
+    {
+      "id": "techarium:barbacoa_tacos",
+      "name": "Barbacoa Tacos",
+      "station": "counter",
+      "output": "techarium:barbacoa_tacos",
+      "count": 2,
+      "ticks": 30,
+      "inputs": [
+        {
+          "item": "techarium:corn_tortilla",
+          "count": 1
+        },
+        {
+          "item": "minecraft:beef",
+          "count": 1
+        },
+        {
+          "item": "techarium:onion",
+          "count": 1
+        },
+        {
+          "item": "techarium:garlic",
+          "count": 1
+        },
+        {
+          "item": "techarium:lime_juice",
+          "count": 1,
+          "returns": "minecraft:glass_bottle"
+        }
+      ],
+      "nutrition": 11,
+      "cuisine": "mexican_latin",
+      "course": "sandwich",
+      "nutrients": [
+        "grain",
+        "protein"
+      ],
+      "saturation": 85,
+      "consume_ticks": 32
+    },
+    {
+      "id": "techarium:crispy_fish_tacos",
+      "name": "Crispy Fish Tacos",
+      "station": "fryer",
+      "output": "techarium:crispy_fish_tacos",
+      "count": 2,
+      "ticks": 130,
+      "inputs": [
+        {
+          "item": "minecraft:cod",
+          "count": 1
+        },
+        {
+          "item": "techarium:flour",
+          "count": 1
+        },
+        {
+          "item": "techarium:corn_tortilla",
+          "count": 1
+        },
+        {
+          "item": "techarium:cabbage",
+          "count": 1
+        },
+        {
+          "item": "techarium:lime_juice",
+          "count": 1,
+          "returns": "minecraft:glass_bottle"
+        }
+      ],
+      "nutrition": 10,
+      "cuisine": "mexican_latin",
+      "course": "sandwich",
+      "nutrients": [
+        "grain",
+        "protein",
+        "vegetable"
+      ],
+      "saturation": 80,
+      "consume_ticks": 32
+    },
+    {
+      "id": "techarium:rajas_con_crema_tacos",
+      "name": "Rajas con Crema Tacos",
+      "station": "counter",
+      "output": "techarium:rajas_con_crema_tacos",
+      "count": 2,
+      "ticks": 30,
+      "inputs": [
+        {
+          "item": "techarium:corn_tortilla",
+          "count": 1
+        },
+        {
+          "item": "techarium:pepper",
+          "count": 1
+        },
+        {
+          "item": "techarium:cream",
+          "count": 1
+        },
+        {
+          "item": "techarium:onion",
+          "count": 1
+        }
+      ],
+      "nutrition": 9,
+      "cuisine": "mexican_latin",
+      "course": "sandwich",
+      "nutrients": [
+        "grain",
+        "vegetable",
+        "dairy_oil"
+      ],
+      "saturation": 76,
+      "consume_ticks": 32
+    },
+    {
+      "id": "techarium:black_bean_tacos",
+      "name": "Black Bean Tacos",
+      "station": "counter",
+      "output": "techarium:black_bean_tacos",
+      "count": 2,
+      "ticks": 30,
+      "inputs": [
+        {
+          "item": "techarium:corn_tortilla",
+          "count": 1
+        },
+        {
+          "item": "techarium:black_bean",
+          "count": 2
+        },
+        {
+          "item": "techarium:onion",
+          "count": 1
+        },
+        {
+          "item": "techarium:cilantro",
+          "count": 1
+        },
+        {
+          "item": "techarium:salsa_roja",
+          "count": 1,
+          "returns": "techarium:jar"
+        }
+      ],
+      "nutrition": 9,
+      "cuisine": "mexican_latin",
+      "course": "sandwich",
+      "nutrients": [
+        "grain",
+        "protein",
+        "vegetable"
+      ],
+      "saturation": 78,
+      "consume_ticks": 32
+    },
+    {
+      "id": "techarium:beef_burrito",
+      "name": "Beef Burrito",
+      "station": "counter",
+      "output": "techarium:beef_burrito",
+      "count": 1,
+      "ticks": 40,
+      "inputs": [
+        {
+          "item": "techarium:flour_tortilla",
+          "count": 1
+        },
+        {
+          "item": "minecraft:beef",
+          "count": 1
+        },
+        {
+          "item": "techarium:rice",
+          "count": 1
+        },
+        {
+          "item": "techarium:bean",
+          "count": 1
+        },
+        {
+          "item": "techarium:salsa_roja",
+          "count": 1,
+          "returns": "techarium:jar"
+        }
+      ],
+      "nutrition": 12,
+      "cuisine": "mexican_latin",
+      "course": "sandwich",
+      "nutrients": [
+        "grain",
+        "protein"
+      ],
+      "saturation": 90,
+      "consume_ticks": 32,
+      "effects": [
+        "nourish"
+      ]
+    },
+    {
+      "id": "techarium:bean_cheese_burrito",
+      "name": "Bean and Cheese Burrito",
+      "station": "counter",
+      "output": "techarium:bean_cheese_burrito",
+      "count": 1,
+      "ticks": 40,
+      "inputs": [
+        {
+          "item": "techarium:flour_tortilla",
+          "count": 1
+        },
+        {
+          "item": "techarium:bean",
+          "count": 1
+        },
+        {
+          "item": "techarium:cheese",
+          "count": 1
+        },
+        {
+          "item": "techarium:salsa_verde",
+          "count": 1,
+          "returns": "techarium:jar"
+        }
+      ],
+      "nutrition": 11,
+      "cuisine": "mexican_latin",
+      "course": "sandwich",
+      "nutrients": [
+        "grain",
+        "protein",
+        "dairy_oil"
+      ],
+      "saturation": 86,
+      "consume_ticks": 32
+    },
+    {
+      "id": "techarium:cheese_quesadilla",
+      "name": "Cheese Quesadilla",
+      "station": "wok",
+      "output": "techarium:cheese_quesadilla",
+      "count": 2,
+      "ticks": 100,
+      "inputs": [
+        {
+          "item": "techarium:flour_tortilla",
+          "count": 1
+        },
+        {
+          "item": "techarium:cheese",
+          "count": 2
+        }
+      ],
+      "nutrition": 10,
+      "cuisine": "mexican_latin",
+      "course": "sandwich",
+      "nutrients": [
+        "grain",
+        "dairy_oil"
+      ],
+      "saturation": 82,
+      "consume_ticks": 32
+    },
+    {
+      "id": "techarium:chicken_quesadilla",
+      "name": "Chicken Quesadilla",
+      "station": "wok",
+      "output": "techarium:chicken_quesadilla",
+      "count": 2,
+      "ticks": 100,
+      "inputs": [
+        {
+          "item": "techarium:flour_tortilla",
+          "count": 1
+        },
+        {
+          "item": "minecraft:chicken",
+          "count": 1
+        },
+        {
+          "item": "techarium:cheese",
+          "count": 1
+        },
+        {
+          "item": "techarium:pepper",
+          "count": 1
+        }
+      ],
+      "nutrition": 11,
+      "cuisine": "mexican_latin",
+      "course": "sandwich",
+      "nutrients": [
+        "grain",
+        "protein",
+        "vegetable"
+      ],
+      "saturation": 85,
+      "consume_ticks": 32
+    },
+    {
+      "id": "techarium:enchiladas_rojas",
+      "name": "Enchiladas Rojas",
+      "station": "oven",
+      "output": "techarium:enchiladas_rojas",
+      "count": 2,
+      "ticks": 220,
+      "inputs": [
+        {
+          "item": "techarium:corn_tortilla",
+          "count": 1
+        },
+        {
+          "item": "minecraft:chicken",
+          "count": 1
+        },
+        {
+          "item": "techarium:salsa_roja",
+          "count": 1,
+          "returns": "techarium:jar"
+        },
+        {
+          "item": "techarium:cheese",
+          "count": 1
+        }
+      ],
+      "nutrition": 11,
+      "cuisine": "mexican_latin",
+      "course": "roast_grill",
+      "nutrients": [
+        "grain",
+        "protein"
+      ],
+      "saturation": 86,
+      "consume_ticks": 36
+    },
+    {
+      "id": "techarium:enchiladas_verdes",
+      "name": "Enchiladas Verdes",
+      "station": "oven",
+      "output": "techarium:enchiladas_verdes",
+      "count": 2,
+      "ticks": 220,
+      "inputs": [
+        {
+          "item": "techarium:corn_tortilla",
+          "count": 1
+        },
+        {
+          "item": "minecraft:porkchop",
+          "count": 1
+        },
+        {
+          "item": "techarium:salsa_verde",
+          "count": 1,
+          "returns": "techarium:jar"
+        },
+        {
+          "item": "techarium:cream",
+          "count": 1
+        },
+        {
+          "item": "techarium:cheese",
+          "count": 1
+        }
+      ],
+      "nutrition": 11,
+      "cuisine": "mexican_latin",
+      "course": "roast_grill",
+      "nutrients": [
+        "grain",
+        "protein",
+        "dairy_oil"
+      ],
+      "saturation": 86,
+      "consume_ticks": 36
+    },
+    {
+      "id": "techarium:pork_tamales",
+      "name": "Pork Tamales",
+      "station": "steamer",
+      "output": "techarium:pork_tamales",
+      "count": 2,
+      "ticks": 160,
+      "inputs": [
+        {
+          "item": "techarium:masa",
+          "count": 1
+        },
+        {
+          "item": "minecraft:porkchop",
+          "count": 1
+        },
+        {
+          "item": "techarium:salsa_roja",
+          "count": 1,
+          "returns": "techarium:jar"
+        }
+      ],
+      "nutrition": 10,
+      "cuisine": "mexican_latin",
+      "course": "staple",
+      "nutrients": [
+        "grain",
+        "protein"
+      ],
+      "saturation": 80,
+      "consume_ticks": 36
+    },
+    {
+      "id": "techarium:sweet_corn_tamales",
+      "name": "Sweet Corn Tamales",
+      "station": "steamer",
+      "output": "techarium:sweet_corn_tamales",
+      "count": 2,
+      "ticks": 160,
+      "inputs": [
+        {
+          "item": "techarium:masa",
+          "count": 1
+        },
+        {
+          "item": "techarium:corn",
+          "count": 2
+        },
+        {
+          "item": "minecraft:sugar",
+          "count": 1
+        },
+        {
+          "item": "techarium:butter",
+          "count": 1
+        }
+      ],
+      "nutrition": 9,
+      "cuisine": "mexican_latin",
+      "course": "sweet",
+      "nutrients": [
+        "grain",
+        "dairy_oil"
+      ],
+      "saturation": 74,
+      "consume_ticks": 28
+    },
+    {
+      "id": "techarium:chilaquiles_verdes",
+      "name": "Chilaquiles Verdes",
+      "station": "wok",
+      "output": "techarium:chilaquiles_verdes",
+      "count": 1,
+      "ticks": 100,
+      "inputs": [
+        {
+          "item": "techarium:corn_tortilla",
+          "count": 1
+        },
+        {
+          "item": "techarium:salsa_verde",
+          "count": 1,
+          "returns": "techarium:jar"
+        },
+        {
+          "item": "minecraft:egg",
+          "count": 1
+        },
+        {
+          "item": "techarium:cream",
+          "count": 1
+        },
+        {
+          "item": "techarium:cheese",
+          "count": 1
+        }
+      ],
+      "nutrition": 11,
+      "cuisine": "mexican_latin",
+      "course": "staple",
+      "nutrients": [
+        "grain",
+        "protein",
+        "dairy_oil"
+      ],
+      "saturation": 85,
+      "consume_ticks": 36
+    },
+    {
+      "id": "techarium:huevos_rancheros",
+      "name": "Huevos Rancheros",
+      "station": "wok",
+      "output": "techarium:huevos_rancheros",
+      "count": 1,
+      "ticks": 100,
+      "inputs": [
+        {
+          "item": "minecraft:egg",
+          "count": 2
+        },
+        {
+          "item": "techarium:corn_tortilla",
+          "count": 1
+        },
+        {
+          "item": "techarium:salsa_roja",
+          "count": 1,
+          "returns": "techarium:jar"
+        },
+        {
+          "item": "techarium:bean",
+          "count": 1
+        }
+      ],
+      "nutrition": 10,
+      "cuisine": "mexican_latin",
+      "course": "staple",
+      "nutrients": [
+        "grain",
+        "protein"
+      ],
+      "saturation": 80,
+      "consume_ticks": 36
+    },
+    {
+      "id": "techarium:street_elote",
+      "name": "Street Elote",
+      "station": "oven",
+      "output": "techarium:street_elote",
+      "count": 1,
+      "ticks": 180,
+      "inputs": [
+        {
+          "item": "techarium:corn",
+          "count": 2
+        },
+        {
+          "item": "techarium:mayo",
+          "count": 1,
+          "returns": "techarium:jar"
+        },
+        {
+          "item": "techarium:cheese",
+          "count": 1
+        },
+        {
+          "item": "techarium:chili_flakes",
+          "count": 1
+        },
+        {
+          "item": "techarium:lime_juice",
+          "count": 1,
+          "returns": "minecraft:glass_bottle"
+        }
+      ],
+      "nutrition": 9,
+      "cuisine": "mexican_latin",
+      "course": "snack",
+      "nutrients": [
+        "grain",
+        "dairy_oil",
+        "spice_ferment"
+      ],
+      "saturation": 74,
+      "consume_ticks": 28,
+      "effects": [
+        "zest"
+      ]
+    },
+    {
+      "id": "techarium:tostadas",
+      "name": "Crisp Tostadas",
+      "station": "oven",
+      "output": "techarium:tostadas",
+      "count": 2,
+      "ticks": 180,
+      "inputs": [
+        {
+          "item": "techarium:corn_tortilla",
+          "count": 1
+        },
+        {
+          "item": "techarium:bean",
+          "count": 1
+        },
+        {
+          "item": "techarium:lettuce",
+          "count": 1
+        },
+        {
+          "item": "techarium:tomato",
+          "count": 1
+        },
+        {
+          "item": "techarium:cheese",
+          "count": 1
+        }
+      ],
+      "nutrition": 9,
+      "cuisine": "mexican_latin",
+      "course": "snack",
+      "nutrients": [
+        "grain",
+        "protein",
+        "vegetable"
+      ],
+      "saturation": 76,
+      "consume_ticks": 28
+    },
+    {
+      "id": "techarium:sopes",
+      "name": "Thick Sopes",
+      "station": "wok",
+      "output": "techarium:sopes",
+      "count": 2,
+      "ticks": 100,
+      "inputs": [
+        {
+          "item": "techarium:masa",
+          "count": 1
+        },
+        {
+          "item": "techarium:bean",
+          "count": 1
+        },
+        {
+          "item": "minecraft:chicken",
+          "count": 1
+        },
+        {
+          "item": "techarium:lettuce",
+          "count": 1
+        },
+        {
+          "item": "techarium:cream",
+          "count": 1
+        }
+      ],
+      "nutrition": 10,
+      "cuisine": "mexican_latin",
+      "course": "snack",
+      "nutrients": [
+        "grain",
+        "protein"
+      ],
+      "saturation": 80,
+      "consume_ticks": 28
+    },
+    {
+      "id": "techarium:nachos_supremo",
+      "name": "Nachos Supremo",
+      "station": "oven",
+      "output": "techarium:nachos_supremo",
+      "count": 1,
+      "ticks": 180,
+      "inputs": [
+        {
+          "item": "techarium:corn_tortilla",
+          "count": 1
+        },
+        {
+          "item": "techarium:cheese",
+          "count": 1
+        },
+        {
+          "item": "techarium:bean",
+          "count": 1
+        },
+        {
+          "item": "techarium:pico_de_gallo",
+          "count": 1,
+          "returns": "minecraft:bowl"
+        },
+        {
+          "item": "techarium:guacamole",
+          "count": 1,
+          "returns": "minecraft:bowl"
+        }
+      ],
+      "nutrition": 11,
+      "cuisine": "mexican_latin",
+      "course": "snack",
+      "nutrients": [
+        "grain",
+        "protein",
+        "vegetable"
+      ],
+      "saturation": 86,
+      "consume_ticks": 28
+    },
+    {
+      "id": "techarium:mole_poblano",
+      "name": "Mole Poblano",
+      "station": "vat",
+      "output": "techarium:mole_poblano",
+      "count": 1,
+      "ticks": 160,
+      "inputs": [
+        {
+          "item": "minecraft:chicken",
+          "count": 1
+        },
+        {
+          "item": "techarium:chili_pepper",
+          "count": 1
+        },
+        {
+          "item": "techarium:chocolate",
+          "count": 1
+        },
+        {
+          "item": "techarium:peanut",
+          "count": 1
+        },
+        {
+          "item": "techarium:sesame",
+          "count": 1
+        },
+        {
+          "item": "minecraft:bowl",
+          "count": 1
+        }
+      ],
+      "nutrition": 12,
+      "cuisine": "mexican_latin",
+      "course": "curry_stew",
+      "nutrients": [
+        "protein",
+        "spice_ferment"
+      ],
+      "saturation": 90,
+      "consume_ticks": 36,
+      "container": "minecraft:bowl",
+      "effects": [
+        "warmth"
+      ]
+    },
+    {
+      "id": "techarium:pork_pozole",
+      "name": "Pork Pozole",
+      "station": "vat",
+      "output": "techarium:pork_pozole",
+      "count": 1,
+      "ticks": 160,
+      "inputs": [
+        {
+          "item": "minecraft:porkchop",
+          "count": 1
+        },
+        {
+          "item": "techarium:corn",
+          "count": 1
+        },
+        {
+          "item": "techarium:cabbage",
+          "count": 1
+        },
+        {
+          "item": "techarium:onion",
+          "count": 1
+        },
+        {
+          "item": "techarium:chili_flakes",
+          "count": 1
+        },
+        {
+          "item": "minecraft:bowl",
+          "count": 1
+        }
+      ],
+      "nutrition": 11,
+      "cuisine": "mexican_latin",
+      "course": "soup",
+      "nutrients": [
+        "protein",
+        "grain",
+        "vegetable"
+      ],
+      "saturation": 86,
+      "consume_ticks": 32,
+      "container": "minecraft:bowl",
+      "effects": [
+        "warmth",
+        "nourish"
+      ]
+    },
+    {
+      "id": "techarium:tortilla_soup",
+      "name": "Smoky Tortilla Soup",
+      "station": "vat",
+      "output": "techarium:tortilla_soup",
+      "count": 1,
+      "ticks": 150,
+      "inputs": [
+        {
+          "item": "techarium:corn_tortilla",
+          "count": 1
+        },
+        {
+          "item": "techarium:crushed_tomato",
+          "count": 1
+        },
+        {
+          "item": "minecraft:chicken",
+          "count": 1
+        },
+        {
+          "item": "techarium:avocado",
+          "count": 1
+        },
+        {
+          "item": "techarium:lime_juice",
+          "count": 1,
+          "returns": "minecraft:glass_bottle"
+        },
+        {
+          "item": "minecraft:bowl",
+          "count": 1
+        }
+      ],
+      "nutrition": 10,
+      "cuisine": "mexican_latin",
+      "course": "soup",
+      "nutrients": [
+        "grain",
+        "protein",
+        "vegetable"
+      ],
+      "saturation": 82,
+      "consume_ticks": 32,
+      "container": "minecraft:bowl",
+      "effects": [
+        "warmth"
+      ]
+    },
+    {
+      "id": "techarium:chile_relleno",
+      "name": "Stuffed Chile Relleno",
+      "station": "fryer",
+      "output": "techarium:chile_relleno",
+      "count": 1,
+      "ticks": 130,
+      "inputs": [
+        {
+          "item": "techarium:pepper",
+          "count": 2
+        },
+        {
+          "item": "techarium:cheese",
+          "count": 1
+        },
+        {
+          "item": "minecraft:egg",
+          "count": 1
+        },
+        {
+          "item": "techarium:flour",
+          "count": 1
+        }
+      ],
+      "nutrition": 10,
+      "cuisine": "mexican_latin",
+      "course": "roast_grill",
+      "nutrients": [
+        "vegetable",
+        "protein",
+        "dairy_oil"
+      ],
+      "saturation": 82,
+      "consume_ticks": 36
+    },
+    {
+      "id": "techarium:carne_asada_plate",
+      "name": "Carne Asada Plate",
+      "station": "oven",
+      "output": "techarium:carne_asada_plate",
+      "count": 1,
+      "ticks": 220,
+      "inputs": [
+        {
+          "item": "minecraft:beef",
+          "count": 1
+        },
+        {
+          "item": "techarium:lime_juice",
+          "count": 1,
+          "returns": "minecraft:glass_bottle"
+        },
+        {
+          "item": "techarium:garlic",
+          "count": 1
+        },
+        {
+          "item": "techarium:onion",
+          "count": 1
+        },
+        {
+          "item": "techarium:pepper",
+          "count": 1
+        }
+      ],
+      "nutrition": 12,
+      "cuisine": "mexican_latin",
+      "course": "roast_grill",
+      "nutrients": [
+        "protein",
+        "vegetable"
+      ],
+      "saturation": 88,
+      "consume_ticks": 36
+    },
+    {
+      "id": "techarium:arroz_con_pollo",
+      "name": "Arroz con Pollo",
+      "station": "vat",
+      "output": "techarium:arroz_con_pollo",
+      "count": 1,
+      "ticks": 160,
+      "inputs": [
+        {
+          "item": "techarium:rice",
+          "count": 2
+        },
+        {
+          "item": "minecraft:chicken",
+          "count": 1
+        },
+        {
+          "item": "techarium:pepper",
+          "count": 1
+        },
+        {
+          "item": "techarium:onion",
+          "count": 1
+        },
+        {
+          "item": "minecraft:water_bucket",
+          "count": 1,
+          "returns": "minecraft:bucket"
+        },
+        {
+          "item": "minecraft:bowl",
+          "count": 1
+        }
+      ],
+      "nutrition": 11,
+      "cuisine": "mexican_latin",
+      "course": "rice",
+      "nutrients": [
+        "grain",
+        "protein",
+        "vegetable"
+      ],
+      "saturation": 88,
+      "consume_ticks": 36,
+      "container": "minecraft:bowl",
+      "effects": [
+        "nourish"
+      ]
+    },
+    {
+      "id": "techarium:black_bean_soup",
+      "name": "Black Bean Soup",
+      "station": "vat",
+      "output": "techarium:black_bean_soup",
+      "count": 1,
+      "ticks": 150,
+      "inputs": [
+        {
+          "item": "techarium:black_bean",
+          "count": 2
+        },
+        {
+          "item": "techarium:onion",
+          "count": 1
+        },
+        {
+          "item": "techarium:garlic",
+          "count": 1
+        },
+        {
+          "item": "techarium:cumin",
+          "count": 1
+        },
+        {
+          "item": "techarium:lime_juice",
+          "count": 1,
+          "returns": "minecraft:glass_bottle"
+        },
+        {
+          "item": "minecraft:bowl",
+          "count": 1
+        }
+      ],
+      "nutrition": 9,
+      "cuisine": "mexican_latin",
+      "course": "soup",
+      "nutrients": [
+        "protein",
+        "vegetable",
+        "spice_ferment"
+      ],
+      "saturation": 78,
+      "consume_ticks": 32,
+      "container": "minecraft:bowl",
+      "effects": [
+        "warmth"
+      ]
+    },
+    {
+      "id": "techarium:refried_beans",
+      "name": "Skillet Refried Beans",
+      "station": "wok",
+      "output": "techarium:refried_beans",
+      "count": 1,
+      "ticks": 100,
+      "inputs": [
+        {
+          "item": "techarium:bean",
+          "count": 2
+        },
+        {
+          "item": "techarium:cooking_oil",
+          "count": 1,
+          "returns": "minecraft:glass_bottle"
+        },
+        {
+          "item": "techarium:onion",
+          "count": 1
+        },
+        {
+          "item": "techarium:garlic",
+          "count": 1
+        }
+      ],
+      "nutrition": 8,
+      "cuisine": "mexican_latin",
+      "course": "staple",
+      "nutrients": [
+        "protein",
+        "vegetable"
+      ],
+      "saturation": 70,
+      "consume_ticks": 36
+    },
+    {
+      "id": "techarium:peruvian_ceviche",
+      "name": "Peruvian Ceviche",
+      "station": "counter",
+      "output": "techarium:peruvian_ceviche",
+      "count": 1,
+      "ticks": 25,
+      "inputs": [
+        {
+          "item": "minecraft:cod",
+          "count": 1
+        },
+        {
+          "item": "techarium:lime_juice",
+          "count": 1,
+          "returns": "minecraft:glass_bottle"
+        },
+        {
+          "item": "techarium:onion",
+          "count": 1
+        },
+        {
+          "item": "techarium:chili_pepper",
+          "count": 1
+        },
+        {
+          "item": "techarium:corn",
+          "count": 1
+        },
+        {
+          "item": "minecraft:bowl",
+          "count": 1
+        }
+      ],
+      "nutrition": 8,
+      "cuisine": "mexican_latin",
+      "course": "snack",
+      "nutrients": [
+        "protein",
+        "vegetable"
+      ],
+      "saturation": 64,
+      "consume_ticks": 28,
+      "container": "minecraft:bowl",
+      "effects": [
+        "zest",
+        "vitality"
+      ]
+    },
+    {
+      "id": "techarium:lomo_saltado",
+      "name": "Lomo Saltado",
+      "station": "wok",
+      "output": "techarium:lomo_saltado",
+      "count": 1,
+      "ticks": 100,
+      "inputs": [
+        {
+          "item": "minecraft:beef",
+          "count": 1
+        },
+        {
+          "item": "minecraft:potato",
+          "count": 1
+        },
+        {
+          "item": "techarium:tomato",
+          "count": 1
+        },
+        {
+          "item": "techarium:onion",
+          "count": 1
+        },
+        {
+          "item": "techarium:soy_sauce",
+          "count": 1,
+          "returns": "minecraft:glass_bottle"
+        }
+      ],
+      "nutrition": 11,
+      "cuisine": "mexican_latin",
+      "course": "stir_fry",
+      "nutrients": [
+        "protein",
+        "vegetable"
+      ],
+      "saturation": 86,
+      "consume_ticks": 36
+    },
+    {
+      "id": "techarium:argentine_empanadas",
+      "name": "Argentine Empanadas",
+      "station": "oven",
+      "output": "techarium:argentine_empanadas",
+      "count": 2,
+      "ticks": 220,
+      "inputs": [
+        {
+          "item": "techarium:flour",
+          "count": 1
+        },
+        {
+          "item": "minecraft:beef",
+          "count": 1
+        },
+        {
+          "item": "techarium:onion",
+          "count": 1
+        },
+        {
+          "item": "minecraft:egg",
+          "count": 1
+        }
+      ],
+      "nutrition": 10,
+      "cuisine": "mexican_latin",
+      "course": "snack",
+      "nutrients": [
+        "grain",
+        "protein"
+      ],
+      "saturation": 80,
+      "consume_ticks": 28
+    },
+    {
+      "id": "techarium:cheese_arepas",
+      "name": "Cheese Arepas",
+      "station": "wok",
+      "output": "techarium:cheese_arepas",
+      "count": 2,
+      "ticks": 100,
+      "inputs": [
+        {
+          "item": "techarium:masa",
+          "count": 1
+        },
+        {
+          "item": "techarium:cheese",
+          "count": 1
+        },
+        {
+          "item": "techarium:butter",
+          "count": 1
+        }
+      ],
+      "nutrition": 9,
+      "cuisine": "mexican_latin",
+      "course": "bread",
+      "nutrients": [
+        "grain",
+        "dairy_oil"
+      ],
+      "saturation": 76,
+      "consume_ticks": 28
+    },
+    {
+      "id": "techarium:brazilian_feijoada",
+      "name": "Brazilian Feijoada",
+      "station": "vat",
+      "output": "techarium:brazilian_feijoada",
+      "count": 1,
+      "ticks": 170,
+      "inputs": [
+        {
+          "item": "techarium:black_bean",
+          "count": 2
+        },
+        {
+          "item": "minecraft:porkchop",
+          "count": 1
+        },
+        {
+          "item": "techarium:onion",
+          "count": 1
+        },
+        {
+          "item": "techarium:garlic",
+          "count": 1
+        },
+        {
+          "item": "techarium:orange",
+          "count": 1
+        },
+        {
+          "item": "minecraft:bowl",
+          "count": 1
+        }
+      ],
+      "nutrition": 12,
+      "cuisine": "mexican_latin",
+      "course": "curry_stew",
+      "nutrients": [
+        "protein",
+        "vegetable",
+        "fruit"
+      ],
+      "saturation": 90,
+      "consume_ticks": 36,
+      "container": "minecraft:bowl",
+      "effects": [
+        "nourish",
+        "warmth"
+      ]
+    },
+    {
+      "id": "techarium:pao_de_queijo",
+      "name": "Pao de Queijo",
+      "station": "oven",
+      "output": "techarium:pao_de_queijo",
+      "count": 3,
+      "ticks": 200,
+      "inputs": [
+        {
+          "item": "techarium:cassava_flour",
+          "count": 1
+        },
+        {
+          "item": "techarium:cheese",
+          "count": 1
+        },
+        {
+          "item": "minecraft:egg",
+          "count": 1
+        },
+        {
+          "item": "minecraft:milk_bucket",
+          "count": 1,
+          "returns": "minecraft:bucket"
+        }
+      ],
+      "nutrition": 8,
+      "cuisine": "mexican_latin",
+      "course": "bread",
+      "nutrients": [
+        "grain",
+        "dairy_oil",
+        "protein"
+      ],
+      "saturation": 70,
+      "consume_ticks": 28
+    },
+    {
+      "id": "techarium:crispy_tostones",
+      "name": "Crispy Tostones",
+      "station": "fryer",
+      "output": "techarium:crispy_tostones",
+      "count": 2,
+      "ticks": 130,
+      "inputs": [
+        {
+          "item": "techarium:plantain",
+          "count": 2
+        },
+        {
+          "item": "techarium:garlic",
+          "count": 1
+        },
+        {
+          "item": "techarium:lime_juice",
+          "count": 1,
+          "returns": "minecraft:glass_bottle"
+        }
+      ],
+      "nutrition": 7,
+      "cuisine": "mexican_latin",
+      "course": "snack",
+      "nutrients": [
+        "vegetable"
+      ],
+      "saturation": 64,
+      "consume_ticks": 28
+    },
+    {
+      "id": "techarium:jerk_chicken",
+      "name": "Jerk Chicken",
+      "station": "oven",
+      "output": "techarium:jerk_chicken",
+      "count": 1,
+      "ticks": 220,
+      "inputs": [
+        {
+          "item": "minecraft:chicken",
+          "count": 1
+        },
+        {
+          "item": "techarium:chili_pepper",
+          "count": 2
+        },
+        {
+          "item": "techarium:herbs",
+          "count": 1
+        },
+        {
+          "item": "techarium:lime_juice",
+          "count": 1,
+          "returns": "minecraft:glass_bottle"
+        },
+        {
+          "item": "techarium:garlic",
+          "count": 1
+        }
+      ],
+      "nutrition": 12,
+      "cuisine": "mexican_latin",
+      "course": "roast_grill",
+      "nutrients": [
+        "protein",
+        "spice_ferment"
+      ],
+      "saturation": 88,
+      "consume_ticks": 36,
+      "effects": [
+        "zest"
+      ]
+    },
+    {
+      "id": "techarium:rice_and_peas",
+      "name": "Rice and Peas",
+      "station": "vat",
+      "output": "techarium:rice_and_peas",
+      "count": 1,
+      "ticks": 160,
+      "inputs": [
+        {
+          "item": "techarium:rice",
+          "count": 2
+        },
+        {
+          "item": "techarium:pea",
+          "count": 1
+        },
+        {
+          "item": "techarium:coconut_milk",
+          "count": 1,
+          "returns": "minecraft:glass_bottle"
+        },
+        {
+          "item": "techarium:onion",
+          "count": 1
+        },
+        {
+          "item": "minecraft:bowl",
+          "count": 1
+        }
+      ],
+      "nutrition": 10,
+      "cuisine": "mexican_latin",
+      "course": "rice",
+      "nutrients": [
+        "grain",
+        "protein"
+      ],
+      "saturation": 80,
+      "consume_ticks": 36,
+      "container": "minecraft:bowl"
+    },
+    {
+      "id": "techarium:plantain_mofongo",
+      "name": "Plantain Mofongo",
+      "station": "wok",
+      "output": "techarium:plantain_mofongo",
+      "count": 1,
+      "ticks": 100,
+      "inputs": [
+        {
+          "item": "techarium:plantain",
+          "count": 2
+        },
+        {
+          "item": "techarium:garlic",
+          "count": 2
+        },
+        {
+          "item": "minecraft:cooked_porkchop",
+          "count": 1
+        },
+        {
+          "item": "techarium:cooking_oil",
+          "count": 1,
+          "returns": "minecraft:glass_bottle"
+        }
+      ],
+      "nutrition": 10,
+      "cuisine": "mexican_latin",
+      "course": "staple",
+      "nutrients": [
+        "protein",
+        "vegetable"
+      ],
+      "saturation": 80,
+      "consume_ticks": 36
+    },
+    {
+      "id": "techarium:cinnamon_churros",
+      "name": "Cinnamon Churros",
+      "station": "fryer",
+      "output": "techarium:cinnamon_churros",
+      "count": 2,
+      "ticks": 130,
+      "inputs": [
+        {
+          "item": "techarium:flour",
+          "count": 1
+        },
+        {
+          "item": "minecraft:egg",
+          "count": 1
+        },
+        {
+          "item": "minecraft:sugar",
+          "count": 1
+        },
+        {
+          "item": "techarium:cinnamon",
+          "count": 1
+        },
+        {
+          "item": "techarium:cooking_oil",
+          "count": 1,
+          "returns": "minecraft:glass_bottle"
+        }
+      ],
+      "nutrition": 9,
+      "cuisine": "mexican_latin",
+      "course": "sweet",
+      "nutrients": [
+        "grain",
+        "spice_ferment"
+      ],
+      "saturation": 74,
+      "consume_ticks": 28
+    },
+    {
+      "id": "techarium:caramel_flan",
+      "name": "Caramel Flan",
+      "station": "oven",
+      "output": "techarium:caramel_flan",
+      "count": 1,
+      "ticks": 200,
+      "inputs": [
+        {
+          "item": "minecraft:egg",
+          "count": 2
+        },
+        {
+          "item": "techarium:condensed_milk",
+          "count": 1,
+          "returns": "techarium:jar"
+        },
+        {
+          "item": "minecraft:sugar",
+          "count": 1
+        },
+        {
+          "item": "techarium:vanilla_extract",
+          "count": 1,
+          "returns": "minecraft:glass_bottle"
+        }
+      ],
+      "nutrition": 10,
+      "cuisine": "mexican_latin",
+      "course": "sweet",
+      "nutrients": [
+        "protein",
+        "dairy_oil"
+      ],
+      "saturation": 78,
+      "consume_ticks": 28
+    },
+    {
+      "id": "techarium:tres_leches_cake",
+      "name": "Tres Leches Cake",
+      "station": "oven",
+      "output": "techarium:tres_leches_cake",
+      "count": 1,
+      "ticks": 220,
+      "inputs": [
+        {
+          "item": "techarium:flour",
+          "count": 1
+        },
+        {
+          "item": "minecraft:egg",
+          "count": 1
+        },
+        {
+          "item": "techarium:condensed_milk",
+          "count": 1,
+          "returns": "techarium:jar"
+        },
+        {
+          "item": "minecraft:milk_bucket",
+          "count": 1,
+          "returns": "minecraft:bucket"
+        },
+        {
+          "item": "techarium:cream",
+          "count": 1
+        }
+      ],
+      "nutrition": 11,
+      "cuisine": "mexican_latin",
+      "course": "sweet",
+      "nutrients": [
+        "grain",
+        "dairy_oil",
+        "protein"
+      ],
+      "saturation": 84,
+      "consume_ticks": 28
+    },
+    {
+      "id": "techarium:cinnamon_horchata",
+      "name": "Cinnamon Horchata",
+      "station": "vat",
+      "output": "techarium:cinnamon_horchata",
+      "count": 1,
+      "ticks": 120,
+      "inputs": [
+        {
+          "item": "techarium:rice",
+          "count": 1
+        },
+        {
+          "item": "techarium:cinnamon",
+          "count": 1
+        },
+        {
+          "item": "minecraft:sugar",
+          "count": 1
+        },
+        {
+          "item": "minecraft:milk_bucket",
+          "count": 1,
+          "returns": "minecraft:bucket"
+        },
+        {
+          "item": "minecraft:glass_bottle",
+          "count": 1
+        }
+      ],
+      "nutrition": 7,
+      "cuisine": "mexican_latin",
+      "course": "drink",
+      "nutrients": [
+        "grain",
+        "dairy_oil",
+        "spice_ferment"
+      ],
+      "saturation": 60,
+      "consume_ticks": 22,
+      "container": "minecraft:glass_bottle"
+    },
+    {
+      "id": "techarium:hibiscus_lime_fresca",
+      "name": "Hibiscus Lime Fresca",
+      "station": "vat",
+      "output": "techarium:hibiscus_lime_fresca",
+      "count": 1,
+      "ticks": 120,
+      "inputs": [
+        {
+          "item": "techarium:cranberry",
+          "count": 2
+        },
+        {
+          "item": "techarium:lime_juice",
+          "count": 1,
+          "returns": "minecraft:glass_bottle"
+        },
+        {
+          "item": "minecraft:sugar",
+          "count": 1
+        }
+      ],
+      "nutrition": 6,
+      "cuisine": "mexican_latin",
+      "course": "drink",
+      "nutrients": [
+        "fruit"
+      ],
+      "saturation": 55,
+      "consume_ticks": 22,
+      "container": "minecraft:glass_bottle",
+      "effects": [
+        "zest"
+      ]
+    },
+    {
+      "id": "techarium:passion_fruit_fresca",
+      "name": "Passion Fruit Fresca",
+      "station": "vat",
+      "output": "techarium:passion_fruit_fresca",
+      "count": 1,
+      "ticks": 120,
+      "inputs": [
+        {
+          "item": "techarium:passion_fruit",
+          "count": 2
+        },
+        {
+          "item": "minecraft:sugar",
+          "count": 1
+        },
+        {
+          "item": "minecraft:glass_bottle",
+          "count": 1
+        }
+      ],
+      "nutrition": 6,
+      "cuisine": "mexican_latin",
+      "course": "drink",
+      "nutrients": [
+        "fruit"
+      ],
+      "saturation": 55,
+      "consume_ticks": 22,
+      "container": "minecraft:glass_bottle",
+      "effects": [
+        "vitality"
+      ]
+    },
+    {
+      "id": "techarium:mexican_hot_chocolate",
+      "name": "Mexican Hot Chocolate",
+      "station": "vat",
+      "output": "techarium:mexican_hot_chocolate",
+      "count": 1,
+      "ticks": 120,
+      "inputs": [
+        {
+          "item": "techarium:chocolate",
+          "count": 1
+        },
+        {
+          "item": "minecraft:milk_bucket",
+          "count": 1,
+          "returns": "minecraft:bucket"
+        },
+        {
+          "item": "techarium:cinnamon",
+          "count": 1
+        },
+        {
+          "item": "minecraft:sugar",
+          "count": 1
+        },
+        {
+          "item": "minecraft:glass_bottle",
+          "count": 1
+        }
+      ],
+      "nutrition": 7,
+      "cuisine": "mexican_latin",
+      "course": "drink",
+      "nutrients": [
+        "dairy_oil",
+        "spice_ferment"
+      ],
+      "saturation": 62,
+      "consume_ticks": 22,
+      "container": "minecraft:glass_bottle",
+      "effects": [
+        "warmth"
+      ]
+    }
+  ]
+}

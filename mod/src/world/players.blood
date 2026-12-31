@@ -1,0 +1,34 @@
+namespace techarium
+
+struct Player {
+    pid: u32
+    uid: str
+    dim: i32
+    at: farm.Tile
+    y: i32
+    creative: bool
+}
+
+priv fn floor_block(x: f64) -> i32 {
+    let i = x.to_i32()
+    if x < i.to_f64() { i - 1 } else { i }
+}
+
+fn player_key(pid: u32) -> Option<str> needs { marrow.WorldRead } {
+    if pid == 0 { return .None }
+    let (high, low) = marrow.WorldRead.player_uuid(pid)?
+    if high == 0 && low == 0 { return .None }
+    .Some("$high.$low")
+}
+
+fn player_info(pid: u32) -> Option<Player> needs { marrow.WorldRead } {
+    let uid = player_key(pid)?
+    let vitals = marrow.WorldRead.player_vitals(pid)?
+    if (vitals.flags & marrow.PLAYER_FLAG_DEAD) != 0 || vitals.game_mode == marrow.GAME_MODE_SPECTATOR { return .None }
+    let pos = marrow.WorldRead.player_pos(pid)
+    let at = farm.Tile { x: floor_block(pos.x), z: floor_block(pos.z) }
+    .Some(Player {
+        pid, uid: move uid, dim: marrow.WorldRead.player_dim(pid), at, y: floor_block(pos.y),
+        creative: vitals.game_mode == marrow.GAME_MODE_CREATIVE
+    })
+}

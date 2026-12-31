@@ -1,0 +1,161 @@
+namespace kit
+
+// Techarium canonical domain lists shared by every generator and check.
+// Single source of truth for crop habits, kitchen stations, full-cube blocks,
+// and untouched vanilla items.
+
+pub struct StationInfo {
+    pub id: str
+    pub label: str
+}
+
+priv fn has_str(xs: Vec<str>, needle: str) -> bool {
+    xs.contains(needle.clone())
+}
+
+pub fn habits() -> Vec<str> {
+    ["root", "canopy", "tree", "field", "bush", "vine", "wet", "fungus", "specialty"]
+}
+
+pub fn is_habit(s: str) -> bool {
+    has_str(habits(), s)
+}
+
+pub fn stations() -> Vec<StationInfo> {
+    [
+        StationInfo { id: "counter", label: "Kitchen Counter" },
+        StationInfo { id: "board", label: "Cutting Board" },
+        StationInfo { id: "oven", label: "Brick Oven" },
+        StationInfo { id: "mill", label: "Grain Mill" },
+        StationInfo { id: "press", label: "Screw Press" },
+        StationInfo { id: "mixer", label: "Kitchen Mixer" },
+        StationInfo { id: "fermenter", label: "Fermentation Barrel" },
+        StationInfo { id: "fryer", label: "Deep Fryer" },
+        StationInfo { id: "vat", label: "Processing Vat" },
+        StationInfo { id: "loom", label: "Farm Loom" },
+        StationInfo { id: "dryer", label: "Drying Rack" },
+        StationInfo { id: "brewer", label: "Brewer" },
+        StationInfo { id: "wok", label: "Wok Range" },
+        StationInfo { id: "steamer", label: "Bamboo Steamer" },
+    ]
+}
+
+pub fn station_ids() -> Vec<str> {
+    let list: Vec<StationInfo> = stations()
+    let out: Vec<str> = Vec.with_capacity<str>(list.len())
+    let i: u64 = 0u64
+    while i < list.len() {
+        out.push(list[i].id.clone())
+        i += 1u64
+    }
+    out
+}
+
+pub fn is_station(s: str) -> bool {
+    match station_label(s) {
+        .Some(_) => true,
+        .None => false
+    }
+}
+
+pub fn station_label(id: str) -> Option<str> {
+    match id {
+        "counter" => .Some("Kitchen Counter"),
+        "board" => .Some("Cutting Board"),
+        "oven" => .Some("Brick Oven"),
+        "mill" => .Some("Grain Mill"),
+        "press" => .Some("Screw Press"),
+        "mixer" => .Some("Kitchen Mixer"),
+        "fermenter" => .Some("Fermentation Barrel"),
+        "fryer" => .Some("Deep Fryer"),
+        "vat" => .Some("Processing Vat"),
+        "loom" => .Some("Farm Loom"),
+        "dryer" => .Some("Drying Rack"),
+        "brewer" => .Some("Brewer"),
+        "wok" => .Some("Wok Range"),
+        "steamer" => .Some("Bamboo Steamer"),
+        _ => .None
+    }
+}
+
+pub fn cuisines() -> Vec<str> {
+    ["chinese", "indian", "japanese", "korean", "southeast_asian", "italian", "mediterranean", "mexican_latin", "european", "african", "sandwiches", "farmhouse"]
+}
+
+pub fn is_cuisine(s: str) -> bool {
+    has_str(cuisines(), s)
+}
+
+pub fn cuisine_label(id: str) -> Option<str> {
+    match id {
+        "chinese" => .Some("Chinese"),
+        "indian" => .Some("Indian"),
+        "japanese" => .Some("Japanese"),
+        "korean" => .Some("Korean"),
+        "southeast_asian" => .Some("Southeast Asian"),
+        "italian" => .Some("Italian"),
+        "mediterranean" => .Some("Mediterranean & Middle Eastern"),
+        "mexican_latin" => .Some("Mexican & Latin"),
+        "european" => .Some("European"),
+        "african" => .Some("African"),
+        "sandwiches" => .Some("Sandwiches & Street"),
+        "farmhouse" => .Some("Farmhouse & Bakery"),
+        _ => .None
+    }
+}
+
+pub fn courses() -> Vec<str> {
+    ["staple", "bread", "snack", "soup", "noodle", "rice", "curry_stew", "stir_fry", "roast_grill", "sandwich", "sweet", "drink"]
+}
+
+pub fn is_course(s: str) -> bool {
+    has_str(courses(), s)
+}
+
+pub fn nutrients() -> Vec<str> {
+    ["grain", "protein", "vegetable", "fruit", "dairy_oil", "spice_ferment"]
+}
+
+pub fn is_nutrient(s: str) -> bool {
+    has_str(nutrients(), s)
+}
+
+pub fn nutrient_label(id: str) -> Option<str> {
+    match id {
+        "grain" => .Some("Grain"),
+        "protein" => .Some("Protein"),
+        "vegetable" => .Some("Vegetable"),
+        "fruit" => .Some("Fruit"),
+        "dairy_oil" => .Some("Dairy & Oil"),
+        "spice_ferment" => .Some("Spice & Ferment"),
+        _ => .None
+    }
+}
+
+pub fn food_effects() -> Vec<str> {
+    ["warmth", "nourish", "focus", "vitality", "zest"]
+}
+
+pub fn is_food_effect(s: str) -> bool {
+    has_str(food_effects(), s)
+}
+
+pub fn single_cube_blocks() -> Vec<str> {
+    ["oven", "crate", "hedge", "orchard_trunk", "orchard_bough"]
+}
+
+pub fn is_single_cube_block(s: str) -> bool {
+    has_str(single_cube_blocks(), s)
+}
+
+pub fn vanilla_untouched_items() -> Vec<str> {
+    [
+        "apple", "potato", "carrot", "beetroot", "beetroot_seeds", "wheat", "wheat_seeds",
+        "shears", "compass", "clock", "pumpkin_pie", "bundle", "sugar_cane", "bamboo",
+        "sunflower", "brown_mushroom", "red_mushroom", "cocoa_beans",
+    ]
+}
+
+pub fn is_vanilla_untouched_item(s: str) -> bool {
+    has_str(vanilla_untouched_items(), s)
+}

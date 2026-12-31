@@ -1,0 +1,493 @@
+namespace techarium
+
+// Shared Marrow UI kit: palette, 9-slice chrome, controls and text helpers
+// used by the Field Almanac (guide/) and the Field Desk (protocol/, client/desk_*, server/desk*).
+priv const UI_INK: u32 = 0x26231FFF
+priv const UI_INK_MUTED: u32 = 0x59534BFF
+priv const UI_INK_FAINT: u32 = 0x7C766DFF
+priv const UI_LIGHT_TEXT: u32 = 0xF8F5EEFF
+priv const UI_EM_TEXT: u32 = 0x255939FF
+// Honed garden limestone worktop.
+priv const UI_STONE: u32 = 0xDBD8D0FF
+priv const UI_STONE_HI: u32 = 0xEEECE5FF
+priv const UI_STONE_MID: u32 = 0xC9C6BDFF
+priv const UI_STONE_HOVER: u32 = 0xD5D2C9FF
+priv const UI_STONE_WELL: u32 = 0xBAB6ACFF
+priv const UI_STONE_RULE: u32 = 0xA9A49AFF
+priv const UI_STONE_SHADE: u32 = 0x79746CFF
+priv const UI_STONE_DARK: u32 = 0x59554EFF
+priv const UI_STONE_DEEP: u32 = 0x383530FF
+// Cool mineral item slots.
+priv const UI_SLOT_FILL: u32 = 0x9A968EFF
+priv const UI_SLOT_SHADOW: u32 = 0x56534DFF
+priv const UI_SLOT_INNER: u32 = 0x78746DFF
+priv const UI_SLOT_HI: u32 = 0xF4F2ECFF
+priv const UI_SLOT_SEL_BG: u32 = 0xE7DEC4FF
+priv const UI_SLOT_SEL_RIM: u32 = 0xA86135FF
+// Sunlit honey-oak carpentry frame.
+priv const UI_OAK_INK: u32 = 0x26180FFF
+priv const UI_OAK_DARK: u32 = 0x50331DFF
+priv const UI_OAK_MID: u32 = 0x75502CFF
+priv const UI_OAK_BODY: u32 = 0x936B3CFF
+priv const UI_OAK_HI: u32 = 0xB89056FF
+// Botanical forest-cloth bookbinding.
+priv const UI_CLOTH_INK: u32 = 0x13261CFF
+priv const UI_CLOTH_DARK: u32 = 0x1D3B2BFF
+priv const UI_CLOTH_BODY: u32 = 0x36664BFF
+priv const UI_CLOTH_HI: u32 = 0x4D8263FF
+// Crisp rag-ivory book and map paper.
+priv const UI_PAPER: u32 = 0xF5F0E2FF
+priv const UI_PAPER_HI: u32 = 0xFDFBF5FF
+priv const UI_PAPER_EDGE: u32 = 0xE7DEC9FF
+priv const UI_PAPER_FOLD: u32 = 0xD5C8ADFF
+priv const UI_PAPER_SPINE: u32 = 0xB5A486FF
+// Antique brass and hammered copper hardware.
+priv const UI_BRASS: u32 = 0xE8C376FF
+priv const UI_COP_DARK: u32 = 0x52281EFF
+priv const UI_COP_MID: u32 = 0x8C472DFF
+priv const UI_COP_BODY: u32 = 0xB5623DFF
+// Single restrained botanical emerald accent (primary calls to action only).
+priv const UI_EM_DARK: u32 = 0x204731FF
+priv const UI_EM_BODY: u32 = 0x2F6343FF
+priv const UI_EM_HOVER: u32 = 0x3B7550FF
+priv const UI_EM_HI: u32 = 0x59936AFF
+priv const UI_EM_HOVER_HI: u32 = 0x79B385FF
+// Recessed cedar tray beneath the pinned parchment map.
+priv const UI_TRAY_INK: u32 = 0x2F1E13FF
+priv const UI_TRAY_MID: u32 = 0x5C4029FF
+// Quiet disabled and hover bevel steps.
+priv const UI_DISABLED: u32 = 0xD4D1C9FF
+priv const UI_DISABLED_HI: u32 = 0xDFDDD6FF
+priv const UI_HOVER_HI: u32 = 0xF7F5EFFF
+priv const UI_BOOK_TAB: u32 = 0xD4CBB8FF
+priv const UI_BOOK_TAB_HI: u32 = 0xE5DECBFF
+priv const UI_BOOK_TAB_SHADE: u32 = 0xA89D86FF
+// Leaf greens for the seedling mark fallback.
+priv const UI_STEM: u32 = 0x366C49FF
+priv const UI_LEAF: u32 = 0x589137FF
+priv const UI_LEAF_HI: u32 = 0x8EC049FF
+// Dimmed fullscreen scrim and its offset drop shadow under every dialog.
+priv const UI_SCRIM: u32 = 0x101C23A6
+priv const UI_SHADOW: u32 = 0x0C161BCC
+
+// Single-bevel Mojang button styles for guide_button and desk rows.
+priv const UI_BTN_NORMAL: u8 = 0
+priv const UI_BTN_HOVER: u8 = 1
+priv const UI_BTN_SUNKEN: u8 = 2
+priv const UI_BTN_DISABLED: u8 = 3
+priv const UI_BTN_PRIMARY: u8 = 4
+priv const UI_BTN_PRIMARY_HOVER: u8 = 5
+
+// One sprite blit from the 256x256 almanac atlas. Texel source, logical pixels
+// destination, canonical 0xRRGGBBAA tint. False when the atlas is not loaded.
+priv fn ui_blit(sx: f32, sy: f32, sw: f32, sh: f32, dx: f32, dy: f32, dw: f32, dh: f32, tint: u32) -> bool needs { marrow.Ui } {
+    marrow.Ui.sprite(marrow.channel_hash("assets/techarium/textures/gui/almanac.png"),
+        marrow.rect(sx, sy, sw, sh), marrow.rect(dx, dy, dw, dh), tint)
+}
+
+// 9-slice blit with exact SliceSpec borders. Draws ONLY the atlas sprite when
+// loaded so transparent notched corners stay crisp; falls back to a flat plate
+// only if the atlas texture is unavailable.
+priv fn ui_nine(dst: marrow.Rect, sx: f32, sy: f32, sw: f32, sh: f32,
+    bl: f32, bt: f32, br: f32, bb: f32, face: u32, light: u32, shade: u32) -> bool needs { marrow.Ui } {
+    if !ui_blit(sx, sy, bl, bt, dst.x, dst.y, bl, bt, 0xFFFFFFFFu32) {
+        guide_plate(dst, face, light, shade)
+        return false
+    }
+    let cw = dst.w - bl - br
+    let ch = dst.h - bt - bb
+    let _ = ui_blit(sx + sw - br, sy, br, bt, dst.x + dst.w - br, dst.y, br, bt, 0xFFFFFFFFu32)
+    let _ = ui_blit(sx, sy + sh - bb, bl, bb, dst.x, dst.y + dst.h - bb, bl, bb, 0xFFFFFFFFu32)
+    let _ = ui_blit(sx + sw - br, sy + sh - bb, br, bb, dst.x + dst.w - br, dst.y + dst.h - bb, br, bb, 0xFFFFFFFFu32)
+    if cw > 0.0f32 {
+        let _ = ui_blit(sx + bl, sy, sw - bl - br, bt, dst.x + bl, dst.y, cw, bt, 0xFFFFFFFFu32)
+        let _ = ui_blit(sx + bl, sy + sh - bb, sw - bl - br, bb, dst.x + bl, dst.y + dst.h - bb, cw, bb, 0xFFFFFFFFu32)
+    }
+    if ch > 0.0f32 {
+        let _ = ui_blit(sx, sy + bt, bl, sh - bt - bb, dst.x, dst.y + bt, bl, ch, 0xFFFFFFFFu32)
+        let _ = ui_blit(sx + sw - br, sy + bt, br, sh - bt - bb, dst.x + dst.w - br, dst.y + bt, br, ch, 0xFFFFFFFFu32)
+    }
+    if cw > 0.0f32 && ch > 0.0f32 {
+        let _ = ui_blit(sx + bl, sy + bt, sw - bl - br, sh - bt - bb, dst.x + bl, dst.y + bt, cw, ch, 0xFFFFFFFFu32)
+    }
+    true
+}
+
+// Honey-oak outer carpentry frame enclosing the calm limestone worktop.
+// Uses the notched oak_desk atlas slice directly so corners stay rounded.
+priv fn ui_oak_frame(r: marrow.Rect) needs { marrow.Ui } {
+    if ui_nine(r, 0.0f32, 0.0f32, 48.0f32, 48.0f32, 10.0f32, 10.0f32, 10.0f32, 10.0f32,
+        UI_OAK_BODY, UI_OAK_HI, UI_OAK_DARK) { return }
+    guide_fill(r.x, r.y, r.w, r.h, UI_OAK_INK)
+    guide_plate(marrow.rect(r.x + 1.0f32, r.y + 1.0f32, r.w - 2.0f32, r.h - 2.0f32),
+        UI_OAK_BODY, UI_OAK_HI, UI_OAK_DARK)
+    guide_fill(r.x + 5.0f32, r.y + 5.0f32, r.w - 10.0f32, 1.0f32, UI_OAK_DARK)
+    guide_fill(r.x + 5.0f32, r.y + 5.0f32, 1.0f32, r.h - 10.0f32, UI_OAK_DARK)
+    guide_fill(r.x + 6.0f32, r.y + 6.0f32, r.w - 12.0f32, r.h - 12.0f32, UI_STONE)
+}
+
+// Exact 32px vanilla-toast geometry: Mojang 2px notched corners, uniform honey-oak rim, limestone face.
+priv fn ui_toast(r: marrow.Rect) needs { marrow.Ui } {
+    if ui_nine(r, 52.0f32, 0.0f32, 48.0f32, 32.0f32, 6.0f32, 6.0f32, 6.0f32, 6.0f32,
+        UI_STONE, UI_OAK_HI, UI_OAK_DARK) { return }
+    guide_fill(r.x, r.y, r.w, r.h, UI_OAK_INK)
+    guide_plate(marrow.rect(r.x + 1.0f32, r.y + 1.0f32, r.w - 2.0f32, r.h - 2.0f32),
+        UI_OAK_BODY, UI_OAK_HI, UI_OAK_DARK)
+    guide_fill(r.x + 3.0f32, r.y + 3.0f32, r.w - 6.0f32, r.h - 6.0f32, UI_STONE_HI)
+    guide_fill(r.x + 4.0f32, r.y + 4.0f32, r.w - 8.0f32, r.h - 8.0f32, UI_STONE)
+}
+
+// Recessed tray or bin well. Top and left sit in shadow, bottom and right
+// catch the light, matching the atlas cedar_tray and bin_well slices.
+priv fn ui_well(r: marrow.Rect, face: u32, top: u32, bottom: u32) needs { marrow.Ui } {
+    guide_fill(r.x, r.y, r.w, r.h, face)
+    guide_fill(r.x, r.y, r.w - 1.0f32, 1.0f32, top)
+    guide_fill(r.x, r.y, 1.0f32, r.h - 1.0f32, top)
+    guide_fill(r.x + 1.0f32, r.y + r.h - 1.0f32, r.w - 1.0f32, 1.0f32, bottom)
+    guide_fill(r.x + r.w - 1.0f32, r.y + 1.0f32, 1.0f32, r.h - 1.0f32, bottom)
+}
+
+priv fn ui_tray(r: marrow.Rect) needs { marrow.Ui } {
+    if ui_nine(r, 104.0f32, 0.0f32, 24.0f32, 24.0f32, 4.0f32, 4.0f32, 4.0f32, 4.0f32,
+        UI_TRAY_MID, UI_TRAY_INK, UI_OAK_HI) { return }
+    ui_well(r, UI_TRAY_MID, UI_TRAY_INK, UI_OAK_HI)
+}
+
+// Calm light honed-limestone list well for tabular Field Desk rows so text
+// maintains >11:1 contrast without muddy gray backgrounds.
+priv fn ui_list_well(r: marrow.Rect) needs { marrow.Ui } {
+    ui_well(r, UI_STONE_HI, UI_STONE_SHADE, UI_PAPER_HI)
+}
+
+// One atlas icon blit. Icons are accents, so a missing atlas simply draws
+// nothing and the beside text still carries the meaning.
+priv fn ui_icon(sx: f32, sy: f32, sw: f32, sh: f32, x: f32, y: f32) -> bool needs { marrow.Ui } {
+    ui_blit(sx, sy, sw, sh, x, y, sw, sh, 0xFFFFFFFFu32)
+}
+
+priv fn ui_icon_sprout(x: f32, y: f32) -> bool needs { marrow.Ui } {
+    ui_icon(132.0f32, 106.0f32, 14.0f32, 14.0f32, x, y)
+}
+
+priv fn ui_icon_close(x: f32, y: f32) -> bool needs { marrow.Ui } {
+    ui_icon(88.0f32, 106.0f32, 9.0f32, 9.0f32, x, y)
+}
+
+priv fn ui_icon_refresh(x: f32, y: f32) -> bool needs { marrow.Ui } {
+    ui_icon(74.0f32, 106.0f32, 9.0f32, 9.0f32, x, y)
+}
+
+priv fn ui_icon_search(x: f32, y: f32) -> bool needs { marrow.Ui } {
+    ui_icon(102.0f32, 106.0f32, 9.0f32, 9.0f32, x, y)
+}
+
+priv fn ui_icon_tack(x: f32, y: f32) -> bool needs { marrow.Ui } {
+    ui_icon(20.0f32, 106.0f32, 5.0f32, 5.0f32, x, y)
+}
+
+priv fn ui_icon_compass(x: f32, y: f32) -> bool needs { marrow.Ui } {
+    ui_icon(116.0f32, 106.0f32, 11.0f32, 11.0f32, x, y)
+}
+
+// Fixed 18x18 cool mineral item slot. Selected rows get the warm sunlit fill
+// with a clean 1px hammered-copper border instead of corner ticks or bars.
+priv fn ui_slot(x: f32, y: f32, selected: bool) needs { marrow.Ui } {
+    if selected {
+        guide_fill(x, y, 18.0f32, 18.0f32, UI_SLOT_SEL_RIM)
+        guide_fill(x + 1.0f32, y + 1.0f32, 16.0f32, 16.0f32, UI_SLOT_SEL_BG)
+        guide_fill(x + 1.0f32, y + 1.0f32, 16.0f32, 1.0f32, UI_PAPER_HI)
+        guide_fill(x + 1.0f32, y + 1.0f32, 1.0f32, 16.0f32, UI_PAPER_HI)
+        let _ = ui_blit(152.0f32, 78.0f32, 18.0f32, 18.0f32, x, y, 18.0f32, 18.0f32, 0xFFFFFFFFu32)
+    } else {
+        guide_fill(x, y, 18.0f32, 18.0f32, UI_SLOT_FILL)
+        guide_fill(x, y, 17.0f32, 1.0f32, UI_SLOT_SHADOW)
+        guide_fill(x, y, 1.0f32, 17.0f32, UI_SLOT_SHADOW)
+        guide_fill(x + 1.0f32, y + 17.0f32, 17.0f32, 1.0f32, UI_SLOT_HI)
+        guide_fill(x + 17.0f32, y + 1.0f32, 1.0f32, 17.0f32, UI_SLOT_HI)
+        guide_fill(x + 1.0f32, y + 1.0f32, 16.0f32, 1.0f32, UI_SLOT_INNER)
+        guide_fill(x + 1.0f32, y + 1.0f32, 1.0f32, 16.0f32, UI_SLOT_INNER)
+        let _ = ui_blit(130.0f32, 78.0f32, 18.0f32, 18.0f32, x, y, 18.0f32, 18.0f32, 0xFFFFFFFFu32)
+    }
+}
+
+// Protruding Creative-style tab. The active tab merges into the limestone
+// worktop below it, so there is never a colored stripe to mark selection.
+priv fn ui_tab(r: marrow.Rect, active: bool, hover: bool, book: bool) needs { marrow.Ui } {
+    if book {
+        if active {
+            let _ = ui_nine(r, 64.0f32, 78.0f32, 28.0f32, 22.0f32, 6.0f32, 6.0f32, 6.0f32, 4.0f32,
+                UI_PAPER, UI_PAPER_HI, UI_CLOTH_DARK)
+        } else if hover {
+            let _ = ui_nine(r, 96.0f32, 80.0f32, 28.0f32, 19.0f32, 6.0f32, 6.0f32, 6.0f32, 4.0f32,
+                UI_PAPER_EDGE, UI_PAPER_HI, UI_BOOK_TAB_SHADE)
+        } else {
+            let _ = ui_nine(r, 96.0f32, 80.0f32, 28.0f32, 19.0f32, 6.0f32, 6.0f32, 6.0f32, 4.0f32,
+                UI_BOOK_TAB, UI_BOOK_TAB_HI, UI_BOOK_TAB_SHADE)
+        }
+    } else {
+        if active {
+            let _ = ui_nine(r, 0.0f32, 78.0f32, 28.0f32, 22.0f32, 6.0f32, 6.0f32, 6.0f32, 4.0f32,
+                UI_STONE, UI_STONE_HI, UI_OAK_DARK)
+        } else if hover {
+            let _ = ui_nine(r, 32.0f32, 80.0f32, 28.0f32, 19.0f32, 6.0f32, 6.0f32, 6.0f32, 4.0f32,
+                UI_STONE_HOVER, UI_HOVER_HI, UI_STONE_SHADE)
+        } else {
+            let _ = ui_nine(r, 32.0f32, 80.0f32, 28.0f32, 19.0f32, 6.0f32, 6.0f32, 6.0f32, 4.0f32,
+                UI_STONE_WELL, UI_STONE, UI_STONE_SHADE)
+        }
+    }
+}
+
+// Single-bevel Mojang button face. Crisp 1px outer hairline + 1px inner bevel
+// straight from the atlas, with zero extruded double-layer bottom lip.
+priv fn ui_button_face(r: marrow.Rect, style: u8) needs { marrow.Ui } {
+    if style == UI_BTN_SUNKEN {
+        let _ = ui_nine(r, 56.0f32, 54.0f32, 24.0f32, 18.0f32, 3.0f32, 3.0f32, 3.0f32, 3.0f32,
+            UI_STONE_DARK, UI_STONE_DEEP, UI_STONE_HI)
+    } else if style == UI_BTN_PRIMARY || style == UI_BTN_PRIMARY_HOVER {
+        if style == UI_BTN_PRIMARY_HOVER {
+            let _ = ui_nine(r, 140.0f32, 54.0f32, 24.0f32, 18.0f32, 3.0f32, 3.0f32, 3.0f32, 3.0f32,
+                UI_EM_HOVER, UI_EM_HOVER_HI, UI_EM_DARK)
+        } else {
+            let _ = ui_nine(r, 112.0f32, 54.0f32, 24.0f32, 18.0f32, 3.0f32, 3.0f32, 3.0f32, 3.0f32,
+                UI_EM_BODY, UI_EM_HI, UI_EM_DARK)
+        }
+    } else if style == UI_BTN_DISABLED {
+        let _ = ui_nine(r, 84.0f32, 54.0f32, 24.0f32, 18.0f32, 3.0f32, 3.0f32, 3.0f32, 3.0f32,
+            UI_DISABLED, UI_DISABLED_HI, UI_STONE_RULE)
+    } else if style == UI_BTN_HOVER {
+        let _ = ui_nine(r, 28.0f32, 54.0f32, 24.0f32, 18.0f32, 3.0f32, 3.0f32, 3.0f32, 3.0f32,
+            UI_STONE_HOVER, UI_HOVER_HI, UI_STONE_SHADE)
+    } else {
+        let _ = ui_nine(r, 0.0f32, 54.0f32, 24.0f32, 18.0f32, 3.0f32, 3.0f32, 3.0f32, 3.0f32,
+            UI_STONE_MID, UI_STONE_HI, UI_STONE_SHADE)
+    }
+}
+
+priv fn guide_fill(x: f32, y: f32, w: f32, h: f32, color: u32) needs { marrow.Ui } {
+    if w <= 0.0f32 || h <= 0.0f32 { return }
+    marrow.Ui.surface(marrow.rect(x, y, w, h), marrow.SurfaceStyle {
+        mode: marrow.SURF_SOLID_RECT, rgba0: color, rgba1: 0,
+        radius_px: 0, border_half_px: 0, uv: (0, 0, 0, 0), aux: (0, 0, 0, 0), flags: 0
+    })
+}
+
+priv fn ui_rim_box(r: marrow.Rect, fill: u32, rim: u32) needs { marrow.Ui } {
+    guide_fill(r.x, r.y, r.w, r.h, fill)
+    guide_fill(r.x, r.y, r.w, 1.0f32, rim)
+    guide_fill(r.x, r.y + r.h - 1.0f32, r.w, 1.0f32, rim)
+    guide_fill(r.x, r.y, 1.0f32, r.h, rim)
+    guide_fill(r.x + r.w - 1.0f32, r.y, 1.0f32, r.h, rim)
+}
+
+priv fn guide_plate(r: marrow.Rect, face: u32, light: u32, shade: u32) needs { marrow.Ui } {
+    guide_fill(r.x, r.y, r.w, r.h, face)
+    guide_fill(r.x, r.y, r.w, 1.0f32, light)
+    guide_fill(r.x, r.y, 1.0f32, r.h, light)
+    guide_fill(r.x, r.y + r.h - 1.0f32, r.w, 1.0f32, shade)
+    guide_fill(r.x + r.w - 1.0f32, r.y, 1.0f32, r.h, shade)
+}
+
+priv fn guide_width(line: str) -> f32 needs { marrow.Ui } {
+    marrow.Ui.measure_text(line, 0, 1.0f32, 0)
+}
+
+// Minecraft's measure_text includes a 1px trailing advance space after the last
+// glyph. Subtract it so horizontal centering aligns actual drawn ink to <= 1px.
+priv fn guide_ink_width(line: str) -> f32 needs { marrow.Ui } {
+    std.num.max(0.0f32, guide_width(line) - 1.0f32)
+}
+
+priv fn guide_center_x(r: marrow.Rect, line: str) -> f32 needs { marrow.Ui } {
+    r.x + std.num.max(2.0f32, std.f32.floor((r.w - guide_ink_width(line)) * 0.5f32))
+}
+
+priv fn guide_print(id: str, line: str, x: f32, y: f32, color: u32) needs { marrow.Ui } {
+    let flags = if color == UI_LIGHT_TEXT { marrow.GLYPH_FLAG_SHADOW } else { 0u8 }
+    marrow.Ui.glyph_run(id, line, x, y, 0, 1.0f32, color, flags)
+}
+
+priv fn guide_clip(id: str, line: str, x: f32, y: f32, w: f32, color: u32) needs { marrow.Ui } {
+    if w <= 0.0f32 { return }
+    marrow.Ui.push_clip(marrow.rect(x, y, w, 11.0f32))
+    guide_print(id, line, x, y, color)
+    marrow.Ui.pop_clip()
+}
+
+priv fn guide_button(id: str, name: str, r: marrow.Rect, active: bool = false) -> bool needs { marrow.Ui } {
+    let hit = marrow.Ui.sense(id, .Button, name, r)
+    let lit = hit.hovered || hit.focused
+    let style = if hit.held || active { UI_BTN_SUNKEN } else if lit { UI_BTN_HOVER } else { UI_BTN_NORMAL }
+    ui_button_face(r, style)
+    let ink_w = guide_ink_width(name)
+    let x = r.x + std.num.max(2.0f32, std.f32.floor((r.w - ink_w) * 0.5f32))
+    // Minecraft glyphs carry 7px cap height inside the 8px cell, so odd button
+    // heights center the ink within half a pixel.
+    let y = r.y + std.f32.floor((r.h - 7.0f32) * 0.5f32) + (if hit.held { 1.0f32 } else { 0.0f32 })
+    marrow.Ui.push_clip(r)
+    guide_print("$id.label", name, x, y, if style == UI_BTN_SUNKEN { UI_LIGHT_TEXT } else { UI_INK })
+    marrow.Ui.pop_clip()
+    if ink_w > r.w - 4.0f32 && hit.hovered && hit.hover_ms >= 300 { marrow.Ui.tooltip("$id.tip", name) }
+    hit.clicked
+}
+
+// Square 15x15 icon button (close or refresh) with exact drawn-ink centering
+// and accessible fallback glyph when the atlas is absent.
+priv fn guide_icon_button(id: str, name: str, r: marrow.Rect, refresh: bool) -> bool needs { marrow.Ui } {
+    let hit = marrow.Ui.sense(id, .Button, name, r)
+    let lit = hit.hovered || hit.focused
+    let style = if hit.held { UI_BTN_SUNKEN } else if lit { UI_BTN_HOVER } else { UI_BTN_NORMAL }
+    ui_button_face(r, style)
+    let dy = if hit.held { 1.0f32 } else { 0.0f32 }
+    let drawn = if refresh {
+        ui_icon_refresh(r.x + std.f32.floor((r.w - 9.0f32) * 0.5f32), r.y + std.f32.floor((r.h - 8.0f32) * 0.5f32) + dy)
+    } else {
+        ui_icon_close(r.x + std.f32.floor((r.w - 9.0f32) * 0.5f32), r.y + std.f32.floor((r.h - 8.0f32) * 0.5f32) + dy)
+    }
+    if !drawn {
+        let glyph = if refresh { "R" } else { "X" }
+        let x = guide_center_x(r, glyph)
+        let y = r.y + std.f32.floor((r.h - 7.0f32) * 0.5f32) + dy
+        guide_print("$id.label", glyph, x, y, if style == UI_BTN_SUNKEN { UI_LIGHT_TEXT } else { UI_INK })
+    }
+    if hit.hovered && hit.hover_ms >= 300 { marrow.Ui.tooltip("$id.tip", name) }
+    hit.clicked
+}
+
+// The single botanical emerald call to action. Reserved for the one primary
+// purchase or save on a screen, such as the selected Seed Market Buy button.
+priv fn guide_cta(id: str, name: str, r: marrow.Rect) -> bool needs { marrow.Ui } {
+    let hit = marrow.Ui.sense(id, .Button, name, r)
+    let lit = hit.hovered || hit.focused
+    ui_button_face(r, if lit || hit.held { UI_BTN_PRIMARY_HOVER } else { UI_BTN_PRIMARY })
+    let ink_w = guide_ink_width(name)
+    let x = r.x + std.num.max(2.0f32, std.f32.floor((r.w - ink_w) * 0.5f32))
+    let y = r.y + std.f32.floor((r.h - 7.0f32) * 0.5f32) + (if hit.held { 1.0f32 } else { 0.0f32 })
+    marrow.Ui.push_clip(r)
+    guide_print("$id.label", name, x, y, UI_LIGHT_TEXT)
+    marrow.Ui.pop_clip()
+    if ink_w > r.w - 4.0f32 && hit.hovered && hit.hover_ms >= 300 { marrow.Ui.tooltip("$id.tip", name) }
+    hit.clicked
+}
+
+// A two-leaf seedling in a copper ferrule. The same mark identifies both
+// the book and its passive field card.
+priv fn guide_sprout(x: f32, y: f32) needs { marrow.Ui } {
+    if ui_icon_sprout(x, y) { return }
+    guide_fill(x + 6.0f32, y + 4.0f32, 2.0f32, 7.0f32, UI_STEM)
+    guide_fill(x, y + 2.0f32, 4.0f32, 3.0f32, UI_LEAF_HI)
+    guide_fill(x + 2.0f32, y + 4.0f32, 4.0f32, 3.0f32, UI_LEAF)
+    guide_fill(x + 8.0f32, y + 2.0f32, 4.0f32, 3.0f32, UI_LEAF)
+    guide_fill(x + 10.0f32, y, 4.0f32, 3.0f32, UI_LEAF_HI)
+    guide_fill(x + 3.0f32, y + 10.0f32, 8.0f32, 4.0f32, UI_COP_BODY)
+    guide_fill(x + 2.0f32, y + 9.0f32, 10.0f32, 2.0f32, UI_BRASS)
+    guide_fill(x + 4.0f32, y + 11.0f32, 2.0f32, 2.0f32, UI_COP_MID)
+}
+
+// One shared tab-strip layout for the Almanac chapters and the Field Desk tabs.
+// Callers pass their own rail inset and gap so both rails keep Gridlines geometry.
+priv fn ui_tab_bounds(rx: f32, rw: f32, rail: f32, gap: f32, i: u64, count: u64) -> (f32, f32) {
+    let total = rw - rail * 2.0f32
+    let avail = (total - gap * (count - 1).to_f32()).to_u64()
+    let base = avail / count
+    let rem = avail % count
+    let extra_before = std.num.min(i, rem)
+    let x = rx + rail + (i * base + extra_before).to_f32() + i.to_f32() * gap
+    let w = (base + (if i < rem { 1u64 } else { 0u64 })).to_f32()
+    (x, w)
+}
+
+// One shared dimmed scrim plus offset drop shadow under every dialog,
+// so the Almanac, Field Notes and Field Desk dim the world identically.
+priv fn ui_backdrop(sw: f32, sh: f32, rx: f32, ry: f32, rw: f32, rh: f32) needs { marrow.Ui } {
+    guide_fill(0.0f32, 0.0f32, sw, sh, UI_SCRIM)
+    guide_fill(rx, ry, rw, rh, UI_SHADOW)
+}
+
+priv struct GuideLines {
+    source: str = ""
+    width: f32 = 0.0f32
+    rows: Vec<str> = []
+}
+
+// Wrap once per changed paragraph or width. Never split a Unicode scalar,
+// including in an unbroken item ID, and preserve intentional blank lines.
+priv fn guide_wrap(mut cache: GuideLines, text: str, width: f32) needs { marrow.Ui } {
+    if cache.width == width && cache.source == text { return }
+    cache.width = width
+    cache.source = text.clone()
+    cache.rows.clear()
+    let advances: [f32; 128] = [-1.0f32; 128]
+    let at = 0u64
+    while at < text.len() {
+        let start = at
+        let split = start
+        let used = 0.0f32
+        while at < text.len() {
+            let b = text.byte(at)
+            if b == '\n' { break }
+            if b == ' ' { split = at }
+            let size = if b < 128 { 1u64 } else { std.text.decode_char(text, at).len }
+            let advance = 0.0f32
+            if b < 128 {
+                let slot = b.to_u64()
+                if advances[slot] < 0.0f32 { advances[slot] = guide_width(text[at..at + size]) }
+                advance = advances[slot]
+            } else { advance = guide_width(text[at..at + size]) }
+            if at > start && used + advance > width {
+                if split > start { at = split }
+                break
+            }
+            used += advance
+            at += size
+        }
+        cache.rows.push(text[start..at].trim())
+        while at < text.len() && text.byte(at) == ' ' { at += 1 }
+        if at < text.len() && text.byte(at) == '\n' { at += 1 }
+    }
+}
+
+priv fn guide_print_rows(lines: GuideLines, x: f32, y: f32, top: f32, bottom: f32, color: u32) needs { marrow.Ui } {
+    let start = std.f32.floor(std.num.max(0.0f32, top - y) / 12.0f32).to_u64()
+    let i = start
+    while i < lines.rows.len() {
+        let py = y + i.to_f32() * 12.0f32
+        if py + 8.0f32 > bottom { break }
+        if !lines.rows[i].is_empty() { guide_print("guide.line.$i", lines.rows[i], x, py, color) }
+        i += 1
+    }
+}
+
+fn guide_hidden() -> bool needs { marrow.Core } {
+    let value = marrow.Core.cfg_get_str("hud.hidden", "false")
+    value == "true" || value == "1"
+}
+
+fn guide_notice(message: str) -> bool needs { marrow.Ui } {
+    let (sw, sh) = marrow.Ui.viewport()
+    let panel = echo.Panel {
+        width: 298.0f32, height: 88.0f32, min_width: 24.0f32, min_height: 24.0f32,
+        horizontal: .Center, vertical: .Center
+    }
+    let .Some(r) = panel.place(sw, sh) else { return true }
+    ui_oak_frame(marrow.rect(r.x, r.y, r.w, r.h))
+    if r.h >= 48.0f32 {
+        let lines = GuideLines {}
+        guide_wrap(mut lines, message, r.w - 28.0f32)
+        marrow.Ui.push_clip(marrow.rect(r.x + 13.0f32, r.y + 13.0f32, r.w - 26.0f32, r.h - 44.0f32))
+        guide_print_rows(lines, r.x + 14.0f32, r.y + 15.0f32, r.y, r.y + r.h - 31.0f32, UI_INK)
+        marrow.Ui.pop_clip()
+    }
+    let w = std.num.min(54.0f32, r.w - 18.0f32)
+    let x = std.f32.floor((r.w - w) * 0.5f32)
+    guide_button("guide.notice.close", if w >= 40.0f32 { "Close" } else { "X" }, marrow.rect(x, r.y + r.h - 25.0f32, w, 17.0f32))
+}
+
+// Shared clamped scrollbar thumb: pos is always clamped to 0..=(track - knob)
+// so a page-aligned start can never push the knob past the track end.
+fn ui_scrollbar(x: f32, y: f32, track: f32, knob: f32, pos: f32) needs { marrow.Ui } {
+    let span = std.num.max(0.0f32, track - knob)
+    let clamped = std.num.max(0.0f32, std.num.min(pos, span))
+    guide_fill(x + 6.0f32, y, 3.0f32, track, UI_PAPER_EDGE)
+    guide_fill(x + 5.0f32, y + clamped, 5.0f32, knob, UI_OAK_MID)
+}

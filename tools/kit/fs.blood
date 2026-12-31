@@ -1,0 +1,397 @@
+namespace kit
+
+// Filesystem, path, and text-line helpers for Techarium native tooling.
+
+pub fn slice_str(s: str, from: u64, to: u64) -> str {
+    let raw: [u8] = std.bytes.of_str(s)
+    if from >= to || from >= raw.len() {
+        return ""
+    }
+    let end: u64 = if to > raw.len() { raw.len() } else { to }
+    std.text.from_utf8_lossy(raw[from..end])
+}
+
+priv fn path_trim_trailing_slash(p: str) -> str {
+    let raw: [u8] = std.bytes.of_str(p)
+    let end: u64 = raw.len()
+    while end > 1u64 && raw[end - 1u64] == '/' {
+        end -= 1u64
+    }
+    if end == raw.len() {
+        p.clone()
+    } else {
+        slice_str(p, 0u64, end)
+    }
+}
+
+pub fn path_join(a: str, b: str) -> str {
+    if b.len() == 0u64 {
+        return a.clone()
+    }
+    let br: [u8] = std.bytes.of_str(b)
+    if br[0] == '/' || a.len() == 0u64 || a == "." {
+        return b.clone()
+    }
+    let left: str = path_trim_trailing_slash(a)
+    if left == "/" {
+        let out: str = "/"
+        out.push(b)
+        return out
+    }
+    let out: str = left
+    out.push("/")
+    out.push(b)
+    out
+}
+
+pub fn path_parent(p: str) -> str {
+    let clean: str = path_trim_trailing_slash(p)
+    let raw: [u8] = std.bytes.of_str(clean)
+    if raw.len() == 0u64 {
+        return ""
+    }
+    if clean == "/" {
+        return "/"
+    }
+    let found: Option<u64> = std.bytes.rfind_byte(raw, '/')
+    match found {
+        .None => "",
+        .Some(idx) => if idx == 0u64 { "/" } else { slice_str(clean, 0u64, idx) }
+    }
+}
+
+pub fn path_name(p: str) -> str {
+    let clean: str = path_trim_trailing_slash(p)
+    let raw: [u8] = std.bytes.of_str(clean)
+    match std.bytes.rfind_byte(raw, '/') {
+        .None => clean,
+        .Some(idx) => slice_str(clean, idx + 1u64, raw.len())
+    }
+}
+
+pub fn path_stem(p: str) -> str {
+    let name: str = path_name(p)
+    let raw: [u8] = std.bytes.of_str(name)
+    match std.bytes.rfind_byte(raw, '.') {
+        .None => name,
+        .Some(idx) => if idx == 0u64 { name } else { slice_str(name, 0u64, idx) }
+    }
+}
+
+pub fn path_ext(p: str) -> str {
+    let name: str = path_name(p)
+    let raw: [u8] = std.bytes.of_str(name)
+    match std.bytes.rfind_byte(raw, '.') {
+        .None => "",
+        .Some(idx) => if idx == 0u64 { "" } else { slice_str(name, idx, raw.len()) }
+    }
+}
+
+pub fn path_rel(base: str, path: str) -> Option<str> {
+    let b: str = path_trim_trailing_slash(base)
+    let p: str = path_trim_trailing_slash(path)
+    if p == b {
+        return .Some("")
+    }
+    let prefix: str = b.clone()
+    if !std.text.ends_with(prefix, "/") {
+        prefix.push("/")
+    }
+    if std.text.starts_with(p, prefix) {
+        .Some(slice_str(p, prefix.len(), p.len()))
+    } else {
+        .None
+    }
+}
+
+// Archive-entry path guard shared by the ZIP writer and the release bundler.
+// A safe entry is a relative forward-slash path with no empty, dot or
+// dot-dot segments and no backslash, C0 control, NUL or DEL byte (those
+// truncate names in C tooling and confuse manifests).
+pub fn is_safe_rel_path(name: str) -> bool {
+    let raw: [u8] = std.bytes.of_str(name)
+    let n: u64 = raw.len()
+    if n == 0u64 || raw[0] == '/' || raw[n - 1u64] == '/' {
+        return false
+    }
+    let seg: u64 = 0u64
+    let i: u64 = 0u64
+    while i <= n {
+        if i < n && (raw[i] == '\\' || raw[i] < 0x20u8 || raw[i] == 0x7Fu8) {
+            return false
+        }
+        if i == n || raw[i] == '/' {
+            let slen: u64 = i - seg
+            if slen == 0u64 {
+                return false
+            }
+            if slen == 1u64 && raw[seg] == '.' {
+                return false
+            }
+            if slen == 2u64 && raw[seg] == '.' && raw[seg + 1u64] == '.' {
+                return false
+            }
+            seg = i + 1u64
+        }
+        i += 1u64
+    }
+    true
+}
+
+pub fn ensure_dir(path: str) needs { std.sys.Fs } fails { ToolError } {
+    if path.len() == 0u64 || path == "." || path == "/" {
+        return
+    }
+    try {
+        std.sys.Fs.make_dir_all(path)?
+    } catch {
+        e => fail io_err("mkdir", e)
+    }
+}
+
+pub fn ensure_parent(path: str) needs { std.sys.Fs } fails { ToolError } {
+    let parent: str = path_parent(path)
+    if parent.len() > 0u64 {
+        ensure_dir(parent)?
+    }
+}
+
+pub fn path_exists(path: str) -> bool needs { std.sys.Fs } {
+    match try std.sys.Fs.exists(path) {
+        .Ok { value } => value,
+        .Err { .. } => false
+    }
+}
+
+pub fn is_dir(path: str) -> bool needs { std.sys.Fs } {
+    match try std.sys.Fs.stat(path) {
+        .Ok { value } => match value.kind {
+            .Dir => true,
+            _ => false
+        },
+        .Err { .. } => false
+    }
+}
+
+pub fn is_file(path: str) -> bool needs { std.sys.Fs } {
+    match try std.sys.Fs.stat(path) {
+        .Ok { value } => match value.kind {
+            .File => true,
+            _ => false
+        },
+        .Err { .. } => false
+    }
+}
+
+pub fn is_symlink(path: str) -> bool needs { std.sys.Fs } {
+    match try std.sys.Fs.lstat(path) {
+        .Ok { value } => match value.kind {
+            .Symlink => true,
+            _ => false
+        },
+        .Err { .. } => false
+    }
+}
+
+pub fn read_bytes(path: str) -> Vec<u8> needs { std.sys.Fs } fails { ToolError } {
+    try {
+        std.sys.Fs.read(path)?
+    } catch {
+        e => fail io_err("read", e)
+    }
+}
+
+pub fn read_text_file(path: str) -> str needs { std.sys.Fs } fails { ToolError } {
+    let raw: Vec<u8> = read_bytes(path)?
+    try {
+        std.text.from_utf8(raw)?
+    } catch {
+        _ => fail tool_err("invalid UTF-8 in $path")
+    }
+}
+
+pub fn read_text_lossy(path: str) -> str needs { std.sys.Fs } fails { ToolError } {
+    let bytes: Vec<u8> = read_bytes(path)?
+    std.text.from_utf8_lossy(bytes.view_of())
+}
+
+pub fn write_bytes(path: str, data: [u8]) needs { std.sys.Fs } fails { ToolError } {
+    ensure_parent(path)?
+    try {
+        std.sys.Fs.write_atomic(path, data)?
+    } catch {
+        e => fail io_err("write", e)
+    }
+}
+
+pub fn write_text_file(path: str, text: str) needs { std.sys.Fs } fails { ToolError } {
+    write_bytes(path, std.bytes.of_str(text))?
+}
+
+// Fast direct write for ephemeral staging directories whose parent directory
+// has already been created and whose tree is published atomically at the end.
+pub fn write_staged_bytes(path: str, data: [u8]) needs { std.sys.Fs } fails { ToolError } {
+    let fd: std.os.Fd = try {
+        std.sys.Fs.open(path, std.sys.OpenHow.Truncate)?
+    } catch {
+        e => fail io_err("open write", e)
+    }
+    let write_res: Result<(), std.sys.IoError> = try std.sys.Fs.write_all(fd, data)
+    let close_res: Result<(), std.sys.IoError> = try std.sys.Fs.close(move fd)
+    match write_res {
+        .Ok { .. } => {},
+        .Err { error } => fail io_err("write", error)
+    }
+    match close_res {
+        .Ok { .. } => {},
+        .Err { error } => fail io_err("close", error)
+    }
+}
+
+pub fn write_staged_text(path: str, text: str) needs { std.sys.Fs } fails { ToolError } {
+    write_staged_bytes(path, std.bytes.of_str(text))?
+}
+
+pub fn append_text_file(path: str, text: str) needs { std.sys.Fs } fails { ToolError } {
+    ensure_parent(path)?
+    let fd: std.os.Fd = try {
+        std.sys.Fs.open(path, .Append)?
+    } catch {
+        e => fail io_err("open append", e)
+    }
+    let write_res: Result<(), std.sys.IoError> = try std.sys.Fs.write_all(fd, std.bytes.of_str(text))
+    std.sys.Fs.close_quiet(move fd)
+    match write_res {
+        .Ok { .. } => {},
+        .Err { error } => fail io_err("append", error)
+    }
+}
+
+pub fn remove_file_if_exists(path: str) needs { std.sys.Fs } fails { ToolError } {
+    if !path_exists(path) {
+        return
+    }
+    try {
+        std.sys.Fs.remove(path)?
+    } catch {
+        e => fail io_err("remove", e)
+    }
+}
+
+
+pub fn remove_tree_if_exists(path: str) needs { std.sys.Fs } fails { ToolError } {
+    if !path_exists(path) {
+        return
+    }
+    try {
+        std.sys.Fs.remove_tree(path)?
+    } catch {
+        e => fail io_err("remove_tree", e)
+    }
+}
+
+pub fn copy_file_ensure(from: str, to: str) needs { std.sys.Fs } fails { ToolError } {
+    ensure_parent(to)?
+    try {
+        let _ = std.sys.Fs.copy_file(from, to)?
+    } catch {
+        e => fail io_err("copy_file", e)
+    }
+}
+
+pub fn walk_files_sorted(root: str) -> Vec<str> needs { std.sys.Fs } fails { ToolError } {
+    let entries: Vec<std.fs_ops.WalkEntry> = try {
+        std.fs_ops.walk_dir(root)?
+    } catch {
+        e => fail io_err("walk_dir", e)
+    }
+    let out: Vec<str> = Vec.new<str>()
+    let i: u64 = 0u64
+    while i < entries.len() {
+        if !entries[i].is_dir {
+            out.push(entries[i].path.clone())
+        }
+        i += 1u64
+    }
+    out.sort_by(|a: str, b: str| -> Ordering { std.text.cmp(a, b) })
+    out
+}
+
+pub fn copy_tree(from: str, to: str) needs { std.sys.Fs } fails { ToolError } {
+    ensure_dir(to)?
+    let files: Vec<str> = walk_files_sorted(from)?
+    let i: u64 = 0u64
+    while i < files.len() {
+        let src: str = files[i].clone()
+        match path_rel(from, src) {
+            .Some(rel) => copy_file_ensure(src, path_join(to, rel))?,
+            .None => {}
+        }
+        i += 1u64
+    }
+}
+
+pub fn resolve_path(path: str) -> str needs { std.sys.Fs } fails { ToolError } {
+    try {
+        std.sys.Fs.resolve(path)?
+    } catch {
+        e => fail io_err("resolve", e)
+    }
+}
+
+pub fn make_temp_dir(base: str, prefix: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { ToolError } {
+    ensure_dir(base)?
+    let pid: u32 = std.sys.Process.pid()
+    let base_ns: u64 = std.sys.Clock.now()
+    let attempt: u64 = 0u64
+    while attempt < 1000u64 {
+        let name: str = prefix.clone()
+        name.push_u64(pid.to_u64())
+        name.push("-")
+        name.push_u64(base_ns + attempt)
+        let candidate: str = path_join(base, name)
+        match try std.sys.Fs.create_dir_mode(candidate, 0o700u32) {
+            .Ok { .. } => return candidate,
+            .Err { error } => match error.kind {
+                .Exists => attempt += 1u64,
+                _ => fail io_err("create temp dir", error)
+            }
+        }
+    }
+    fail tool_err("failed to create unique temp dir under $base")
+}
+
+pub fn str_split_byte(s: str, sep: u8) -> Vec<str> {
+    let raw: [u8] = std.bytes.of_str(s)
+    let out: Vec<str> = Vec.new<str>()
+    let start: u64 = 0u64
+    let i: u64 = 0u64
+    while i <= raw.len() {
+        if i == raw.len() || raw[i] == sep {
+            out.push(slice_str(s, start, i))
+            start = i + 1u64
+        }
+        i += 1u64
+    }
+    out
+}
+
+pub fn str_lines(s: str) -> Vec<str> {
+    let raw: [u8] = std.bytes.of_str(s)
+    let out: Vec<str> = Vec.new<str>()
+    let start: u64 = 0u64
+    let i: u64 = 0u64
+    while i < raw.len() {
+        if raw[i] == '\n' {
+            let end: u64 = if i > start && raw[i - 1u64] == '\r' { i - 1u64 } else { i }
+            out.push(slice_str(s, start, end))
+            start = i + 1u64
+        }
+        i += 1u64
+    }
+    if start < raw.len() {
+        let end: u64 = if raw.len() > start && raw[raw.len() - 1u64] == '\r' { raw.len() - 1u64 } else { raw.len() }
+        out.push(slice_str(s, start, end))
+    }
+    out
+}

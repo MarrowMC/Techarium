@@ -1,0 +1,16 @@
+{
+  "overrides": [
+    {
+      "id": "techarium:berry_preserves",
+      "inputs": [
+        {
+          "item": "techarium:redcurrant",
+          "count": 3,
+          "substitutes": ["techarium:blueberry", "techarium:strawberry", "techarium:cranberry", "minecraft:sweet_berries"]
+        },
+        {"item": "minecraft:sugar", "count": 1},
+        {"item": "techarium:jar", "count": 1}
+      ]
+    }
+  ]
+}

@@ -1,0 +1,135 @@
+namespace techarium
+
+fn plant_by_hand(mut plot: farm.Plot, field: farm.Field, book: farm.Almanac, v: Volume, who: Player,
+    at: farm.Tile, index: u64, grafted: bool) -> Result<str, str> needs { marrow.WorldRead, marrow.WorldWrite } {
+    let crop = book.crops.crops[index]
+    let plan = farm.plan_planting(plot.garden, field, book.rules, at, crop, grafted)?
+    let draft = v.clone()
+    let edits = arrange(mut draft, who.pid, plan.pieces.view_of(), false)?
+    if !grafted && !who.creative { debit_held(who.pid, crop.planting_item, 1, mut plot.hand)? }
+    farm.commit_planting(mut plot.garden, plan)
+    plot.pending = move edits
+    let care = farm.growth_issue(crop, field.bed(plan.sites[0]))
+    if !care.is_empty() { return .Ok("Planted ${crop.name}. $care.") }
+    .Ok("Planted ${crop.name} in row ${plan.sites[0].row}.")
+}
+
+priv fn accepted_tool(item: str, tool: str) -> bool {
+    if item == "techarium:pruning_shears" { return true }
+    match tool {
+        "dig" => item.ends_with("_shovel") || item.ends_with("_hoe"),
+        "reap" => item.ends_with("_hoe") || item == "minecraft:shears",
+        "tap" => item == "techarium:wrench",
+        _ => item == "minecraft:shears",
+    }
+}
+
+fn inspect_site(plot: farm.Plot, field: farm.Field, book: farm.Almanac, index: u64) -> str {
+    let s = plot.garden.sites[index]
+    let .Some(i) = farm.crop_index(book.crops, s.plant.crop_id) else {
+        return "Restore the missing definition for ${s.plant.crop_id}."
+    }
+    let c = book.crops.crops[i]
+    if s.plant.spent { return "Replant this row with ${c.planting_item}." }
+    let cause = field.condition_in(s, c, plot.garden)
+    let strain = plot.garden.strain_of(c.id.clone())
+    let title = strain.title(c.name)
+    if !cause.is_empty() { return "$title · $cause" }
+    let b = field.bed_in(s, plot.garden)
+    let state = if s.plant.ripe { "ready to ${c.harvest_tool}" } else {
+        let duration = if s.plant.revision == 0 { c.growth_ticks } else { c.regrow_ticks }
+        let percent = std.num.min(99u64, s.plant.progress.to_u64() * 100 / std.num.max(duration, 1u32).to_u64())
+        "$percent% grown"
+    }
+    let message = "$title · $state · row ${s.row}"
+    if b.sheltered { message.push(" · sheltered") }
+    if b.watered || b.flooded { message.push(" · watered") }
+    if b.composted { message.push(" · composted") }
+    if b.pollinated { message.push(" · pollinated") }
+    if s.mulched { message.push(" · mulched") }
+    if s.weeds > 0 { message.push(" · weeds ${s.weeds}/3") }
+    if s.stress > 0 { message.push(" · stress ${s.stress}/5") }
+    if book.rules.agronomy.soil_depletion && b.fertility < 100 { message.push(" · fertility ${b.fertility}%") }
+    move message
+}
+
+fn tend_plant(mut plot: farm.Plot, field: farm.Field, book: farm.Almanac, who: Player, i: u64, item: str)
+    -> Result<str, str> needs { marrow.WorldRead, marrow.WorldWrite } {
+    let site = plot.garden.sites[i].clone()
+    let .Some(j) = farm.crop_index(book.crops, site.plant.crop_id) else { return .Err("Restore ${site.plant.crop_id} first.") }
+    let c = book.crops.crops[j]
+    if site.plant.spent { return .Err("Use ${c.planting_item} on the empty bed.") }
+    if item == "techarium:compost" || item == "minecraft:bone_meal" {
+        if site.composted { return .Err("Already composted for this harvest.") }
+        if site.plant.ripe { return .Err("Harvest this crop before adding compost.") }
+        if !who.creative { debit_held(who.pid, item, 1, mut plot.hand)? }
+        plot.garden.sites[i].composted = true
+        return .Ok("Composted ${c.name}.")
+    }
+    if item == "techarium:pollen_brush" || item == "minecraft:water_bucket" {
+        if item == "techarium:pollen_brush" { plot.garden.sites[i].brushed = true }
+        else { plot.garden.sites[i].watered = true }
+        return .Ok(inspect_site(plot, field, book, i))
+    }
+    if site.weeds > 0 && (item.ends_with("_hoe") || item == "techarium:pruning_shears") {
+        farm.weed_site(mut plot.garden.sites[i])?
+        return .Ok("Weeded ${c.name}.")
+    }
+    if !site.mulched && !site.plant.ripe && (item == "minecraft:wheat" || item == "minecraft:hay_block") {
+        if !field.agronomy.weeds && !field.agronomy.plant_hazards {
+            return .Err("Weeds and plant hazards are disabled in this pack.")
+        }
+        farm.mulch_site(mut site)?
+        if !who.creative { debit_held(who.pid, item, 1, mut plot.hand)? }
+        plot.garden.sites[i].mulched = true
+        return .Ok("Mulched ${c.name}.")
+    }
+    if item == "techarium:surveyor" || !site.plant.ripe { return .Ok(inspect_site(plot, field, book, i)) }
+    if book.rules.require_harvest_tool && !accepted_tool(item, c.harvest_tool) {
+        return .Err("This pack requires a ${c.harvest_tool} tool or pruning shears.")
+    }
+    let before = site.model(c)
+    let revision = site.plant.revision
+    let draft = plot.garden.clone()
+    let harvest = farm.harvest_site(mut draft, i, field, c, revision)?
+    let after = draft.sites[i].model(c)
+    if marrow.WorldRead.block_state_id(after).is_none() { return .Err("Restore $after before harvesting.") }
+    let spot = site.fruit
+    if !may_build(who.pid, plot.dim, plot.y + spot.height, spot.at) { return .Err("This fruit is protected.") }
+    pay_harvest(who.pid, harvest.produce, harvest.count, c.planting_item, harvest.seeds, mut draft.recovery, mut plot.hand)?
+    plot.garden = move draft
+    plot.pending.push(farm.Change { spot, before: move before, after: move after })
+    let picked = "Picked ${harvest.count} ${harvest.produce} · row ${plot.garden.sites[i].row}"
+    if harvest.seeds > 0 { picked.push(" · ${harvest.seeds} seeds") }
+    if farm.stock_total(plot.garden.recovery) > 0 { picked.push(" · Collect held items at the gate.") }
+    .Ok(move picked)
+}
+
+/// Uprooting is deliberately separate from harvesting. Remove only projections
+/// of this plant. A replacement block belongs to whoever placed it.
+fn uproot(mut plot: farm.Plot, v: Volume, who: Player, index: u64) -> Result<str, str>
+    needs { marrow.WorldRead } {
+    let root = plot.garden.sites[index].root
+    let edits = Vec.new<farm.Change>()
+    for s in plot.garden.sites {
+        if s.root != root { continue }
+        let block = v.block(s.fruit)
+        if !belongs_to_crop(base_name(block), s.plant.crop_id) { continue }
+        if !may_build(who.pid, plot.dim, plot.y + s.fruit.height, s.fruit.at) { return .Err("Fruit protected.") }
+        edits.push(farm.Change { spot: s.fruit, before: move block, after: "minecraft:air" })
+    }
+    if plot.garden.sites[index].orchard {
+        let offset = plot.garden.sites[index].fruit.height - 2
+        for piece in farm.tree_frame(root) {
+            let spot = piece.spot
+            spot.height += offset
+            let block = v.block(spot)
+            if base_name(block) != piece.block { continue }
+            if !may_build(who.pid, plot.dim, plot.y + spot.height, spot.at) { return .Err("Branch protected.") }
+            edits.push(farm.Change { spot, before: move block, after: "minecraft:air" })
+        }
+    }
+    plot.garden.sites.retain { s => s.root != root }
+    plot.pending = move edits
+    .Ok("Cleared planting at (${root.x}, ${root.z}). The row is ready for another variety.")
+}

@@ -1,0 +1,674 @@
+{
+  "akara_bean_fritters": {
+    "mats": [
+      "curry_orange",
+      "ceramic_cream",
+      "tomato_red",
+      "lemon_yellow"
+    ],
+    "preset": "mochi_pair"
+  },
+  "atakilt_wat_cabbage": {
+    "mats": [
+      "lime_bright",
+      "ceramic_teal",
+      "lemon_yellow",
+      "fern_green"
+    ],
+    "preset": "curry_handi"
+  },
+  "bak_kut_teh": {
+    "mats": [
+      "burlap_sack",
+      "ceramic_pine",
+      "cocoa_rich",
+      "sage_soft"
+    ],
+    "preset": "soup_bowl"
+  },
+  "beef_pho": {
+    "mats": [
+      "brioche_honey",
+      "ceramic_ivory",
+      "cocoa_rich",
+      "herb_leaf"
+    ],
+    "preset": "ramen_bowl"
+  },
+  "beef_rendang": {
+    "mats": [
+      "cocoa_rich",
+      "copper_ware",
+      "brioche_honey",
+      "fern_green"
+    ],
+    "preset": "curry_handi"
+  },
+  "bo_luc_lac": {
+    "mats": [
+      "cocoa_rich",
+      "ceramic_slate",
+      "lime_bright",
+      "sage_soft"
+    ],
+    "preset": "wok_plate"
+  },
+  "bun_bo_hue": {
+    "mats": [
+      "ruby_berry",
+      "copper_ware",
+      "lemon_yellow",
+      "fern_green"
+    ],
+    "preset": "ramen_bowl"
+  },
+  "bun_cha": {
+    "layers": [
+      {
+        "mat": "lime_bright",
+        "part": "garnish_lime_wedge"
+      }
+    ],
+    "mats": [
+      "caramel_syrup",
+      "ceramic_ivory",
+      "pork_glaze",
+      "mint_fresh"
+    ],
+    "preset": "soup_bowl"
+  },
+  "ca_phe_sua_da": {
+    "mats": [
+      "coffee_dark",
+      "glass_clear",
+      "cream_warm"
+    ],
+    "preset": "boba_cup"
+  },
+  "chapati_beans": {
+    "mats": [
+      "cream_warm",
+      "lemon_yellow",
+      "burlap_sack"
+    ],
+    "preset": "flatbread"
+  },
+  "char_kway_teow": {
+    "mats": [
+      "cocoa_rich",
+      "ceramic_cream",
+      "cream_warm",
+      "fern_green"
+    ],
+    "preset": "pasta_plate"
+  },
+  "che_ba_mau": {
+    "mats": [
+      "violet_ube",
+      "glass_clear",
+      "ruby_berry"
+    ],
+    "preset": "boba_cup"
+  },
+  "chicken_adobo": {
+    "mats": [
+      "burlap_sack",
+      "ceramic_slate",
+      "cocoa_rich",
+      "sage_soft"
+    ],
+    "preset": "wok_plate"
+  },
+  "chicken_pho": {
+    "mats": [
+      "bamboo_wood",
+      "ceramic_teal",
+      "cream_warm",
+      "herb_leaf"
+    ],
+    "preset": "ramen_bowl"
+  },
+  "chicken_satay": {
+    "mats": [
+      "peanut_tan",
+      "bamboo_wood",
+      "curry_orange"
+    ],
+    "preset": "skewer"
+  },
+  "com_tam_pork": {
+    "mats": [
+      "cream_warm",
+      "ceramic_slate",
+      "peach_blush",
+      "fern_green"
+    ],
+    "preset": "rice_bowl"
+  },
+  "curry_laksa": {
+    "mats": [
+      "peach_blush",
+      "copper_ware",
+      "cream_warm",
+      "lime_bright"
+    ],
+    "preset": "ramen_bowl"
+  },
+  "doro_wat": {
+    "mats": [
+      "ruby_berry",
+      "ceramic_slate",
+      "curry_orange",
+      "cream_warm"
+    ],
+    "preset": "curry_handi"
+  },
+  "egusi_spinach_stew": {
+    "mats": [
+      "spinach_deep",
+      "cocoa_rich",
+      "cream_warm",
+      "herb_leaf"
+    ],
+    "preset": "curry_handi"
+  },
+  "ethiopian_tibs": {
+    "mats": [
+      "cocoa_rich",
+      "cast_iron",
+      "tomato_red",
+      "sage_soft"
+    ],
+    "preset": "wok_plate"
+  },
+  "filipino_lumpia": {
+    "mats": [
+      "bamboo_wood",
+      "ceramic_ivory",
+      "tomato_red"
+    ],
+    "preset": "spring_roll"
+  },
+  "fried_sweet_plantains": {
+    "mats": [
+      "lemon_yellow",
+      "ceramic_cream",
+      "brioche_honey"
+    ],
+    "preset": "fried_dish",
+    "tint_shift": 6
+  },
+  "gado_gado": {
+    "mats": [
+      "fern_green",
+      "ceramic_ivory",
+      "curry_orange",
+      "lemon_yellow"
+    ],
+    "preset": "salad_bowl"
+  },
+  "garlic_sinangag": {
+    "mats": [
+      "cream_warm",
+      "cast_iron",
+      "burlap_sack",
+      "fern_green"
+    ],
+    "preset": "rice_bowl"
+  },
+  "ginger_pineapple_cooler": {
+    "mats": [
+      "lemon_yellow",
+      "glass_clear",
+      "lime_bright"
+    ],
+    "preset": "iced_glass"
+  },
+  "hainanese_chicken_rice": {
+    "mats": [
+      "cream_warm",
+      "ceramic_ivory",
+      "lemon_yellow",
+      "sage_soft"
+    ],
+    "preset": "rice_bowl"
+  },
+  "halo_halo": {
+    "mats": [
+      "violet_ube",
+      "glass_clear",
+      "peach_blush"
+    ],
+    "preset": "boba_cup"
+  },
+  "harissa_roasted_veg": {
+    "mats": [
+      "chili_crimson",
+      "ceramic_slate",
+      "curry_orange",
+      "fern_green"
+    ],
+    "preset": "wok_plate"
+  },
+  "jollof_rice": {
+    "mats": [
+      "saffron_amber",
+      "copper_ware",
+      "tomato_red",
+      "fern_green"
+    ],
+    "preset": "rice_bowl"
+  },
+  "kelewele_plantains": {
+    "mats": [
+      "curry_orange",
+      "ceramic_pine",
+      "tomato_red"
+    ],
+    "preset": "fried_dish",
+    "tint_shift": -12
+  },
+  "khao_pad_fried_rice": {
+    "mats": [
+      "lemon_yellow",
+      "copper_ware",
+      "curry_orange",
+      "fern_green"
+    ],
+    "preset": "rice_bowl"
+  },
+  "lemongrass_chicken_bowl": {
+    "mats": [
+      "cream_warm",
+      "ceramic_teal",
+      "lemon_yellow",
+      "fern_green"
+    ],
+    "preset": "rice_bowl"
+  },
+  "maafe_peanut_stew": {
+    "mats": [
+      "peanut_tan",
+      "copper_ware",
+      "burlap_sack",
+      "fern_green"
+    ],
+    "preset": "curry_handi"
+  },
+  "mandazi": {
+    "mats": [
+      "bamboo_wood",
+      "ceramic_cream",
+      "lemon_yellow",
+      "brioche_honey"
+    ],
+    "preset": "mochi_pair"
+  },
+  "mango_sticky_rice": {
+    "mats": [
+      "lemon_yellow",
+      "ceramic_cream",
+      "milk_white",
+      "fern_green"
+    ],
+    "preset": "sweet_plate"
+  },
+  "massaman_curry": {
+    "mats": [
+      "curry_orange",
+      "copper_ware",
+      "cocoa_rich",
+      "brioche_honey"
+    ],
+    "preset": "curry_handi"
+  },
+  "mee_goreng": {
+    "mats": [
+      "curry_orange",
+      "ceramic_cream",
+      "tomato_red",
+      "fern_green"
+    ],
+    "preset": "pasta_plate"
+  },
+  "misir_wat_lentils": {
+    "mats": [
+      "tomato_red",
+      "copper_ware",
+      "peach_blush",
+      "lemon_yellow"
+    ],
+    "preset": "curry_handi"
+  },
+  "moroccan_chickpea_tagine": {
+    "mats": [
+      "curry_orange",
+      "ceramic_slate",
+      "lemon_yellow",
+      "tomato_red"
+    ],
+    "preset": "curry_handi"
+  },
+  "moroccan_harira_soup": {
+    "mats": [
+      "tomato_red",
+      "copper_ware",
+      "burlap_sack",
+      "fern_green"
+    ],
+    "preset": "soup_bowl"
+  },
+  "moroccan_lamb_tagine": {
+    "mats": [
+      "peach_blush",
+      "copper_ware",
+      "cocoa_rich",
+      "curry_orange"
+    ],
+    "preset": "curry_handi"
+  },
+  "moroccan_mint_tea": {
+    "mats": [
+      "mint_fresh",
+      "glass_clear",
+      "herb_leaf"
+    ],
+    "preset": "iced_glass"
+  },
+  "nasi_goreng": {
+    "mats": [
+      "curry_orange",
+      "cast_iron",
+      "tomato_red",
+      "lime_bright"
+    ],
+    "preset": "rice_bowl"
+  },
+  "nasi_lemak": {
+    "mats": [
+      "milk_white",
+      "ceramic_pine",
+      "peach_blush",
+      "fern_green"
+    ],
+    "preset": "rice_bowl"
+  },
+  "nyama_choma": {
+    "mats": [
+      "beef_roast",
+      "bamboo_wood",
+      "chili_crimson"
+    ],
+    "preset": "skewer"
+  },
+  "okra_pepper_soup": {
+    "mats": [
+      "fern_green",
+      "ceramic_teal",
+      "peach_blush",
+      "tomato_red"
+    ],
+    "preset": "soup_bowl"
+  },
+  "pad_krapow": {
+    "mats": [
+      "cocoa_rich",
+      "ceramic_ivory",
+      "tomato_red",
+      "herb_leaf"
+    ],
+    "preset": "wok_plate"
+  },
+  "pad_see_ew": {
+    "mats": [
+      "cocoa_rich",
+      "ceramic_cream",
+      "lemon_yellow",
+      "fern_green"
+    ],
+    "preset": "pasta_plate"
+  },
+  "pad_thai": {
+    "layers": [
+      {
+        "ao": true,
+        "mat": "lime_bright",
+        "part": "garnish_lime_wedge"
+      }
+    ],
+    "mats": [
+      "saffron_amber",
+      "ceramic_celadon",
+      "peanut_tan",
+      "salmon_pink"
+    ],
+    "preset": "pasta_plate"
+  },
+  "panang_curry": {
+    "mats": [
+      "peach_blush",
+      "ceramic_slate",
+      "cocoa_rich",
+      "lime_bright"
+    ],
+    "preset": "curry_handi"
+  },
+  "pancit_bihon": {
+    "mats": [
+      "bamboo_wood",
+      "ceramic_cream",
+      "peach_blush",
+      "fern_green"
+    ],
+    "preset": "pasta_plate"
+  },
+  "peri_peri_chicken": {
+    "mats": [
+      "tomato_red",
+      "ceramic_cream",
+      "curry_orange",
+      "lemon_yellow"
+    ],
+    "preset": "roast_plate"
+  },
+  "pilau_spiced_rice": {
+    "mats": [
+      "lemon_yellow",
+      "copper_ware",
+      "cocoa_rich",
+      "sage_soft"
+    ],
+    "preset": "rice_bowl"
+  },
+  "pineapple_fried_rice": {
+    "mats": [
+      "lemon_yellow",
+      "ceramic_teal",
+      "peach_blush",
+      "herb_leaf"
+    ],
+    "preset": "rice_bowl"
+  },
+  "pisang_goreng": {
+    "mats": [
+      "lemon_yellow",
+      "ceramic_cream",
+      "brioche_honey"
+    ],
+    "preset": "fried_dish"
+  },
+  "pork_adobo": {
+    "mats": [
+      "cocoa_rich",
+      "copper_ware",
+      "burlap_sack",
+      "sage_soft"
+    ],
+    "preset": "wok_plate"
+  },
+  "pork_sinigang": {
+    "mats": [
+      "peach_blush",
+      "ceramic_teal",
+      "fern_green",
+      "lime_bright"
+    ],
+    "preset": "soup_bowl"
+  },
+  "puff_puff": {
+    "mats": [
+      "brioche_honey",
+      "ceramic_ivory",
+      "cream_warm",
+      "bamboo_wood"
+    ],
+    "preset": "mochi_pair"
+  },
+  "roti_canai": {
+    "mats": [
+      "lemon_yellow",
+      "brioche_honey",
+      "cream_warm"
+    ],
+    "preset": "flatbread"
+  },
+  "shiro_wat": {
+    "mats": [
+      "lemon_yellow",
+      "ceramic_pine",
+      "cream_warm",
+      "sage_soft"
+    ],
+    "preset": "curry_handi"
+  },
+  "som_tum_salad": {
+    "mats": [
+      "lime_bright",
+      "ceramic_ivory",
+      "tomato_red",
+      "curry_orange"
+    ],
+    "preset": "salad_bowl"
+  },
+  "spiced_couscous_bowl": {
+    "mats": [
+      "bamboo_wood",
+      "ceramic_teal",
+      "peach_blush",
+      "fern_green"
+    ],
+    "preset": "rice_bowl"
+  },
+  "suya_beef_skewers": {
+    "mats": [
+      "ruby_berry",
+      "bamboo_wood",
+      "lemon_yellow"
+    ],
+    "preset": "skewer"
+  },
+  "thai_fish_cakes": {
+    "mats": [
+      "curry_orange",
+      "ceramic_pine",
+      "tomato_red"
+    ],
+    "preset": "fried_dish"
+  },
+  "thai_green_curry": {
+    "mats": [
+      "fern_green",
+      "copper_ware",
+      "cream_warm",
+      "lime_bright"
+    ],
+    "preset": "curry_handi"
+  },
+  "thai_iced_tea": {
+    "mats": [
+      "curry_orange",
+      "glass_clear",
+      "cream_warm"
+    ],
+    "preset": "boba_cup"
+  },
+  "thai_red_curry": {
+    "mats": [
+      "tomato_red",
+      "ceramic_pine",
+      "cream_warm",
+      "herb_leaf"
+    ],
+    "preset": "curry_handi"
+  },
+  "thieboudienne_fish_rice": {
+    "mats": [
+      "peach_blush",
+      "copper_ware",
+      "salmon_pink",
+      "fern_green"
+    ],
+    "preset": "rice_bowl"
+  },
+  "tom_kha_gai": {
+    "mats": [
+      "cream_warm",
+      "ceramic_teal",
+      "lemon_yellow",
+      "fern_green"
+    ],
+    "preset": "soup_bowl"
+  },
+  "tom_yum_soup": {
+    "mats": [
+      "peach_blush",
+      "copper_ware",
+      "tomato_red",
+      "lime_bright"
+    ],
+    "preset": "soup_bowl"
+  },
+  "ube_taro_halaya": {
+    "mats": [
+      "violet_ube",
+      "ceramic_ivory",
+      "rose_petal",
+      "milk_white"
+    ],
+    "preset": "sweet_plate"
+  },
+  "vietnamese_cha_gio": {
+    "mats": [
+      "brioche_honey",
+      "ceramic_ivory",
+      "tomato_red"
+    ],
+    "preset": "spring_roll"
+  },
+  "vietnamese_goi_cuon": {
+    "mats": [
+      "cream_warm",
+      "lime_bright",
+      "peach_blush"
+    ],
+    "preset": "wrap_roll"
+  },
+  "waakye_rice_beans": {
+    "mats": [
+      "burlap_sack",
+      "ceramic_slate",
+      "cocoa_rich",
+      "fern_green"
+    ],
+    "preset": "rice_bowl"
+  },
+  "yassa_chicken": {
+    "mats": [
+      "lemon_yellow",
+      "ceramic_cream",
+      "cream_warm",
+      "sage_soft"
+    ],
+    "preset": "roast_plate"
+  }
+}

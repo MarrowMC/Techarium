@@ -1,0 +1,247 @@
+namespace farm
+
+/// Configurable agronomy ruleset. Base defaults keep every hazard, depletion,
+/// weed, and botanical override OFF while leaving named grades ON, so the
+/// casual field behaves exactly like before unless a pack opts in.
+@derive(Copy, Eq, std.Json)
+@std.Json(deny_unknown_fields: true)
+pub struct AgronomyRules {
+    pub allow_grades: bool = true
+    pub grade_select_cost: u32 = 4
+    pub grade_max: u8 = 3
+    pub botanical_pollination: bool = false
+    pub legume_nitrogen: bool = false
+    pub soil_depletion: bool = false
+    pub soil_drain_per_harvest: u32 = 25
+    pub soil_fallow_recovery: u32 = 5
+    pub crop_rotation_penalty: u32 = 20
+    pub weeds: bool = false
+    pub weed_interval_ticks: u32 = 800
+    pub weed_spread: bool = false
+    pub mulch_suppression: u32 = 75
+    pub plant_hazards: bool = false
+    pub drought_stress_ticks: u32 = 1200
+    pub blight_spread: bool = false
+    pub lethal_stress: u8 = 0
+    pub overripe_rot_ticks: u32 = 0
+}
+
+fn AgronomyRules.validate(r: AgronomyRules) -> Result<(), str> {
+    if r.grade_select_cost < 1 || r.grade_select_cost > 64 {
+        return .Err("grade_select_cost must be 1 to 64")
+    }
+    if r.grade_max > 3 {
+        return .Err("grade_max must be 0 to 3")
+    }
+    if r.soil_drain_per_harvest > 100 {
+        return .Err("soil_drain_per_harvest must be 0 to 100")
+    }
+    if r.soil_fallow_recovery > 100 {
+        return .Err("soil_fallow_recovery must be 0 to 100")
+    }
+    if r.crop_rotation_penalty > 100 {
+        return .Err("crop_rotation_penalty must be 0 to 100")
+    }
+    if r.weed_interval_ticks < 100 || r.weed_interval_ticks > 100000 {
+        return .Err("weed_interval_ticks must be 100 to 100000")
+    }
+    if r.mulch_suppression > 100 {
+        return .Err("mulch_suppression must be 0 to 100")
+    }
+    if r.drought_stress_ticks < 100 || r.drought_stress_ticks > 100000 {
+        return .Err("drought_stress_ticks must be 100 to 100000")
+    }
+    if r.lethal_stress > 5 {
+        return .Err("lethal_stress must be 0 to 5")
+    }
+    if r.overripe_rot_ticks > 100000 {
+        return .Err("overripe_rot_ticks must be 0 to 100000")
+    }
+    .Ok(())
+}
+
+/// Named strain focus. Balanced carries no suffix so Wild crops keep clean names.
+@derive(Copy, Eq, std.Json)
+pub enum StrainFocus {
+    Balanced, Bountiful, Hardy, Vigorous, Thrifty
+}
+
+@derive(Copy, Eq, std.Json)
+@std.Json(deny_unknown_fields: true)
+pub struct Strain {
+    pub grade: u8 = 0
+    pub focus: StrainFocus = .Balanced
+}
+
+pub fn parse_strain_focus(text: str) -> Result<StrainFocus, str> {
+    match text {
+        "balanced" => .Ok(.Balanced),
+        "bountiful" => .Ok(.Bountiful),
+        "hardy" => .Ok(.Hardy),
+        "vigorous" => .Ok(.Vigorous),
+        "thrifty" => .Ok(.Thrifty),
+        _ => .Err("focus must be balanced, bountiful, hardy, vigorous or thrifty"),
+    }
+}
+
+pub fn Strain.grade_name(s: Strain) -> str {
+    match s.grade {
+        0 => "Wild",
+        1 => "Selected",
+        2 => "Prime",
+        _ => "Heirloom",
+    }
+}
+
+pub fn Strain.focus_name(s: Strain) -> str {
+    match s.focus {
+        .Balanced => "Balanced",
+        .Bountiful => "Bountiful",
+        .Hardy => "Hardy",
+        .Vigorous => "Vigorous",
+        .Thrifty => "Thrifty",
+    }
+}
+
+pub fn Strain.title(s: Strain, crop_name: str) -> str {
+    if s.grade == 0 {
+        return crop_name.clone()
+    }
+    let grade_label = s.grade_name()
+    if s.focus is .Balanced {
+        return "$grade_label $crop_name"
+    }
+    let focus_label = s.focus_name()
+    "$grade_label $focus_label $crop_name"
+}
+
+pub fn Strain.yield_rank(s: Strain) -> u32 {
+    let bonus = if s.grade > 0 && s.focus is .Bountiful { 1u32 } else { 0u32 }
+    s.grade.to_u32() + bonus
+}
+
+pub fn Strain.hardiness_rank(s: Strain) -> u32 {
+    let bonus = if s.grade > 0 && s.focus is .Hardy { 1u32 } else { 0u32 }
+    s.grade.to_u32() + bonus
+}
+
+pub fn Strain.weed_rank(s: Strain) -> u32 {
+    let bonus = if s.grade > 0 && s.focus is .Vigorous { 1u32 } else { 0u32 }
+    s.grade.to_u32() + bonus
+}
+
+pub fn Strain.efficiency_rank(s: Strain) -> u32 {
+    let bonus = if s.grade > 0 && s.focus is .Thrifty { 1u32 } else { 0u32 }
+    s.grade.to_u32() + bonus
+}
+
+pub fn Strain.extra_max_yield(s: Strain) -> u32 {
+    match s.yield_rank() {
+        0 => 0u32,
+        1 => 0u32,
+        2 => 1u32,
+        3 => 2u32,
+        _ => 3u32,
+    }
+}
+
+pub fn Strain.extra_min_yield(s: Strain) -> u32 {
+    if s.yield_rank() >= 3 { 1u32 } else { 0u32 }
+}
+
+pub fn Strain.growth_bonus_steps(s: Strain) -> u64 {
+    if s.efficiency_rank() >= 3 { 2u64 } else if s.efficiency_rank() >= 1 { 1u64 } else { 0u64 }
+}
+
+pub fn Strain.soil_drain_scaled(s: Strain, base_drain: u32) -> u32 {
+    let cut = match s.efficiency_rank() {
+        0 => 0u32,
+        1 => 20u32,
+        2 => 35u32,
+        3 => 50u32,
+        _ => 60u32,
+    }
+    base_drain * (100u32 - cut) / 100u32
+}
+
+pub fn Strain.weed_suppression_pct(s: Strain) -> u32 {
+    match s.weed_rank() {
+        0 => 0u32,
+        1 => 25u32,
+        2 => 50u32,
+        3 => 75u32,
+        _ => 85u32,
+    }
+}
+
+pub fn Strain.hardiness_buffer(s: Strain) -> u8 {
+    match s.hardiness_rank() {
+        0 => 0u8,
+        1 => 1u8,
+        2 => 2u8,
+        3 => 3u8,
+        _ => 4u8,
+    }
+}
+
+pub fn strain_upgrade_cost(rules: AgronomyRules, current_grade: u8, changing_focus_only: bool) -> u32 {
+    if changing_focus_only {
+        return std.num.max(1u32, rules.grade_select_cost / 2u32)
+    }
+    let raw = match current_grade {
+        0 => rules.grade_select_cost,
+        1 => rules.grade_select_cost * 2u32,
+        2 => rules.grade_select_cost * 4u32,
+        _ => rules.grade_select_cost * 4u32,
+    }
+    std.num.min(64u32, raw)
+}
+
+pub fn Garden.strain_of(g: Garden, crop_id: str) -> Strain {
+    match g.strains.lookup_str(crop_id) {
+        .Some(saved) => saved,
+        .None => Strain {},
+    }
+}
+
+pub fn select_strain(mut g: Garden, catalog: CropCatalog, rules: Rules, crop_id: str, focus: StrainFocus) -> Result<Strain, str> {
+    if !rules.agronomy.allow_grades || rules.agronomy.grade_max == 0 {
+        return .Err("Named grades are disabled in this pack.")
+    }
+    let .Some(idx) = crop_index(catalog, crop_id) else {
+        return .Err("Unknown or disabled crop $crop_id.")
+    }
+    let crop: view Crop = catalog.crops[idx]
+    if !crop_key(crop_id) {
+        return .Err("Invalid crop id.")
+    }
+    let living = for s in g.sites {
+        if s.plant.crop_id == crop_id && !s.plant.spent { break true }
+    } else { false }
+    if !living {
+        return .Err("Grow this crop on the plot to select stock from it.")
+    }
+    if g.pantry.locked {
+        return .Err("Unlock the pantry to select a crop strain.")
+    }
+    let current = g.strain_of(crop_id)
+    if current.grade < rules.agronomy.grade_max {
+        let cost = strain_upgrade_cost(rules.agronomy, current.grade, false)
+        if !stock_take(mut g.pantry, crop.produce, cost) {
+            return .Err("Supply $cost ${crop.produce} to select stock.")
+        }
+        let next = Strain { grade: current.grade + 1u8, focus }
+        g.strains.insert(crop_id.clone(), next)
+        return .Ok(next)
+    }
+    if current.grade > 0 && current.focus != focus {
+        let cost = strain_upgrade_cost(rules.agronomy, current.grade, true)
+        if !stock_take(mut g.pantry, crop.produce, cost) {
+            return .Err("Supply $cost ${crop.produce} to refocus stock.")
+        }
+        let next = Strain { grade: current.grade, focus }
+        g.strains.insert(crop_id.clone(), next)
+        return .Ok(next)
+    }
+    .Err("Already at the highest grade for this focus.")
+}

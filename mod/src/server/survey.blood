@@ -1,0 +1,118 @@
+namespace techarium
+
+fn clear_selection(mut v: Visitor) {
+    v.stake = .None
+    v.opposite = .None
+    v.bed = .None
+    v.bed_plot = ""
+    v.traces.clear()
+}
+
+fn select_stake(mut v: Visitor, p: farm.Tile, y: i32) -> Result<str, str> {
+    let spot = farm.Spot { at: p, height: y }
+    if v.opposite.is_some() { clear_selection(mut v) }
+    let .Some(a) = v.stake else {
+        v.stake = .Some(spot)
+        v.traces = [line(p, p, y + 1, "survey")]
+        return .Ok("First corner at (${p.x}, ${p.z}). Select the opposite survey stake.")
+    }
+    if a.height != y { return .Err("Place both survey stakes at the same height.") }
+    let .Some(area) = farm.bounds(a.at, p) else { return .Err("Select opposite corners of a 3 to 128 block rectangle.") }
+    v.opposite = .Some(spot)
+    v.traces = boundary(area, y + 1)
+    let width = area.max_x - area.min_x + 1
+    let depth = area.max_z - area.min_z + 1
+    .Ok("$width × $depth blocks. Finish the boundary and use your surveyor on its gate.")
+}
+
+fn claim_field(mut s: Server, who: Player, i: u64, gate: farm.Tile, y: i32) -> Result<str, str>
+    needs { marrow.WorldRead, marrow.Core } {
+    let .Some(a) = s.visitors[i].stake else { return .Err("Select two survey stakes first.") }
+    let .Some(b) = s.visitors[i].opposite else { return .Err("Select the opposite survey stake.") }
+    if a.height != y || b.height != y { return .Err("Place the gate level with the stakes.") }
+    let .Some(area) = farm.bounds(a.at, b.at) else { return .Err("Check the two corners.") }
+    if !area.contains(gate) || area.inside(gate) { return .Err("Confirm at a gate on the outside edge.") }
+    let v = observe(area, y, who.dim)?
+    let data = terrain_for(v, gate, s.book.rules)
+    let field = farm.survey_field(data, farm.Garden {}, s.book.crops, gate, s.book.rules.agronomy)?
+    if field.land.survey(gate) is .Some(issue) {
+        s.visitors[i].traces = boundary(area, y + 1)
+        s.visitors[i].traces.push(line(issue.at, issue.at, y, "issue"))
+        return .Err(issue.hint())
+    }
+    clear_title(who.pid, who.dim, y, area)?
+    let index = s.db.claim(who.uid, who.dim, y, area, gate, field.land, s.book.rules)?
+    field.prepare(mut s.db.plots[index].garden, s.book.rules)
+    s.regions.push(Region { field: .Some(move field), refresh: s.clock + 40 })
+    clear_selection(mut s.visitors[i])
+    s.visitors[i].traces = boundary(area, y + 1)
+    s.dirty = true
+    .Ok("${s.db.plots[index].name} established. Mark both ends of a soil bed.")
+}
+
+fn mark_bed(mut v: Visitor, mut plot: farm.Plot, field: farm.Field, p: farm.Tile) -> Result<str, str> {
+    if !plot.area.inside(p) { return .Err("Choose a bed inside the plot.") }
+    if v.bed_plot != plot.id { v.bed = .None }
+    let level = plot.y + field.land.at(p).elevation
+    let .Some(start) = v.bed else {
+        v.bed_plot = plot.id.clone()
+        v.bed = .Some(p)
+        v.traces = [line(p, p, level, "row")]
+        return .Ok("First bed marked. Select its other end or tap again for one plant.")
+    }
+    let row = plot.garden.mark(field.land, start, p)?
+    v.bed = .None
+    v.traces = [line(start, p, level, "row")]
+    .Ok("Row $row marked. Walk the bed using a seed, cutting or sapling.")
+}
+
+fn rebind_gate(mut plot: farm.Plot, field: farm.Field, p: farm.Tile, uid: str) -> Result<str, str> {
+    if uid != plot.owner { return .Err("Only the owner can move the gate.") }
+    if field.land.survey(p) is .Some(issue) { return .Err(issue.hint()) }
+    plot.gate = p
+    .Ok("Gate confirmed at (${p.x}, ${p.z}).")
+}
+
+/// Creative builders get the same rows, crop stages, dock and routes as a
+/// hand-built plot. Plan on a private observation, then commit the claim once.
+/// The robot begins parked so the grower can try a manual harvest first.
+fn example_farm(mut s: Server, who: Player, player: u64) -> Result<str, str>
+    needs { marrow.Core, marrow.WorldRead } {
+    if !who.creative { return .Err("The example plantation is available in Creative mode.") }
+    let origin = farm.Tile { x: who.at.x - 8, z: who.at.z + 2 }
+    let far = farm.Tile { x: origin.x + 20, z: origin.z + 16 }
+    let .Some(area) = farm.bounds(origin, far) else { return .Err("Example is outside the world.") }
+    let gate = farm.Tile { x: origin.x + 8, z: origin.z }
+    for plot in s.db.plots {
+        if !plot.custody.stored() && plot.dim == who.dim && area.overlaps(plot.area) {
+            return .Err("Choose a new area clear of ${plot.name}.")
+        }
+    }
+    let v = observe(area, who.y, who.dim)?
+    clear_title(who.pid, who.dim, who.y, area)?
+    let structures = farm.showcase(origin, s.book.rules.allow_seed_market)
+    let pending = arrange(mut v, who.pid, structures.view_of(), true)?
+    let terrain = terrain_for(v, gate, s.book.rules)
+    let garden = farm.Garden {}
+    let field = farm.survey_field(terrain, garden, s.book.crops, gate, s.book.rules.agronomy)?
+    let crops = farm.populate(mut garden, field, s.book)?
+    let planted = arrange(mut v, who.pid, crops.view_of(), false)?
+    for edit in planted { pending.push(edit.clone()) }
+    if s.book.rules.allow_automation {
+        let dock = farm.Tile { x: origin.x + 1, z: origin.z + 15 }
+        let crate_at = farm.Tile { x: origin.x + 2, z: origin.z + 15 }
+        let worker = farm.deploy(mut garden.fleet, dock, crate_at)?
+        garden.fleet.workers[worker].enabled = false
+        garden.fleet.workers[worker].job.replant = true
+    }
+    let count = garden.sites.len()
+    let rows = garden.rows.len()
+    let n = s.db.claim(who.uid, who.dim, who.y, area, gate, field.land, s.book.rules)?
+    s.db.plots[n].garden = move garden
+    s.db.plots[n].pending = move pending
+    s.db.plots[n].name = "Sunfield".clone()
+    s.regions.push(Region { builder: who.pid })
+    s.dirty = true
+    clear_selection(mut s.visitors[player])
+    .Ok("Building Sunfield at (${gate.x}, ${who.y}, ${gate.z}). $rows rows and $count harvest sites.")
+}

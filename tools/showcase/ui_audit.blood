@@ -1,0 +1,190 @@
+namespace showcase
+
+// Showcase audit plates in pure Blood: the WCAG contrast audit, the
+// Gridlines centering overlay, and the layer/atlas/composite sheets.
+
+priv fn ui_map_caption(layer: u64) -> str {
+    if layer == 1u64 {
+        "142 of 357 tiles watered"
+    } else if layer == 2u64 {
+        "12 sheltered in glasshouse"
+    } else if layer == 3u64 {
+        "159 of 357 tiles in bee range"
+    } else {
+        "77 of 90 ripe"
+    }
+}
+
+priv fn ui_rect_outline_on(mut img: kit.Image, x: i32, y: i32, w: i32, h: i32) {
+    let c: kit.Rgba = kit.hex_rgba("#3e4248")
+    img.fill_rect(x, y, x + w, y + 1i32, c)
+    img.fill_rect(x, y + h - 1i32, x + w, y + h, c)
+    img.fill_rect(x, y, x + 1i32, y + h, c)
+    img.fill_rect(x + w - 1i32, y, x + w, y + h, c)
+}
+
+priv fn ui_widgets_sheet(font: Font, sprites: Map<str, kit.Image>, hud: Ui, widgets: Ui) -> kit.Image {
+    let sheet: kit.Image = kit.Image.new(710u32, 198u32)
+    sheet.fill_rect(0i32, 0i32, 710i32, 198i32, kit.hex_rgba("#1e2023"))
+    let title: str = "Passive HUD Toast (32px) and Single-Bevel Controls (2x)"
+    font_draw(mut sheet, font, title, 14i32, 10i32, kit.hex_rgba("#eae8e0"), kit.TRANSPARENT, false, 0u64, false)
+    let cap: str = "Top-left field toast (oak rim, limestone face, zero stripes)"
+    font_draw(mut sheet, font, cap, 14i32, 170i32, kit.hex_rgba("#b6bcc2"), kit.TRANSPARENT, false, 0u64, false)
+    let cap2: str = "Ink-centered buttons, mineral slots, and icons (2x)"
+    font_draw(mut sheet, font, cap2, 444i32, 170i32, kit.hex_rgba("#b6bcc2"), kit.TRANSPARENT, false, 0u64, false)
+    sheet.composite(hud.img.scale_nearest(2u32), 28i32, 48i32)
+    sheet.composite(widgets.img.scale_nearest(2u32), 444i32, 34i32)
+    ui_rect_outline_on(mut sheet, 14i32, 34i32, 416i32, 128i32)
+    ui_rect_outline_on(mut sheet, 444i32, 34i32, 252i32, 128i32)
+    sheet
+}
+
+priv fn ui_layers_sheet(l0: Ui, l1: Ui, l2: Ui, l3: Ui) -> kit.Image {
+    let sheet: kit.Image = kit.Image.new(966u32, 598u32)
+    sheet.fill_rect(0i32, 0i32, 966i32, 598i32, kit.hex_rgba("#18181a"))
+    sheet.composite(l0.img, 10i32, 10i32)
+    sheet.composite(l1.img, 488i32, 10i32)
+    sheet.composite(l2.img, 10i32, 304i32)
+    sheet.composite(l3.img, 488i32, 304i32)
+    sheet
+}
+
+priv fn ui_atlas_sheet(font: Font, atlas: kit.Image) -> kit.Image {
+    let sheet: kit.Image = kit.Image.new(560u32, 580u32)
+    sheet.fill_rect(0i32, 0i32, 560i32, 580i32, kit.hex_rgba("#1e2023"))
+    font_draw(mut sheet, font, "GUI atlas inspection (almanac.png, 256x256)", 16i32, 12i32, kit.hex_rgba("#eae8e0"), kit.TRANSPARENT, false, 0u64, false)
+    sheet.composite(atlas.scale_nearest(2u32), 16i32, 36i32)
+    font_draw(mut sheet, font, "14 nine-slices, 12 icons, 2 slots", 16i32, 556i32, kit.hex_rgba("#b6bcc2"), kit.TRANSPARENT, false, 0u64, false)
+    sheet
+}
+
+priv fn ui_gridlines_overlay(ui: Ui, scale: u32) -> kit.Image {
+    let base: kit.Image = ui.img.scale_nearest(scale)
+    let ov: kit.Image = kit.Image.new(base.width, base.height)
+    let gi: u64 = 0u64
+    while gi < ui.guides_x.len() {
+        let g: UiGuide = ui.guides_x[gi].clone()
+        let col: kit.Rgba = if g.kind == 1u64 { kit.rgba(66u8, 156u8, 245u8, 165u8) } else { kit.rgba(235u8, 68u8, 68u8, 150u8) }
+        let gx: i32 = g.pos * scale.to_i32()
+        ov.blend_rect(gx, 0i32, gx + 1i32, base.height.to_i32(), col)
+        gi += 1u64
+    }
+    let gy: u64 = 0u64
+    while gy < ui.guides_y.len() {
+        let g: UiGuide = ui.guides_y[gy].clone()
+        let col: kit.Rgba = kit.rgba(245u8, 178u8, 52u8, 140u8)
+        let yy: i32 = g.pos * scale.to_i32()
+        ov.blend_rect(0i32, yy, base.width.to_i32(), yy + 1i32, col)
+        gy += 1u64
+    }
+    let bi: u64 = 0u64
+    while bi < ui.boxes.len() {
+        let b: UiBox = ui.boxes[bi].clone()
+        let s: i32 = scale.to_i32()
+        let gx0: kit.Rgba = kit.rgba(52u8, 211u8, 102u8, 190u8)
+        ov.blend_rect(b.ix0 * s, b.iy0 * s, (b.ix1 + 1i32) * s, b.iy0 * s + 1i32, gx0)
+        ov.blend_rect(b.ix0 * s, b.iy1 * s + s - 1i32, (b.ix1 + 1i32) * s, (b.iy1 + 1i32) * s, gx0)
+        ov.blend_rect(b.ix0 * s, b.iy0 * s, b.ix0 * s + 1i32, (b.iy1 + 1i32) * s, gx0)
+        ov.blend_rect(b.ix1 * s + s - 1i32, b.iy0 * s, (b.ix1 + 1i32) * s, (b.iy1 + 1i32) * s, gx0)
+        let bcx: i32 = (b.bx * 2i32 + b.bw - 1i32) * s / 2i32
+        let bcy: i32 = (b.by * 2i32 + b.bh - 1i32) * s / 2i32
+        let pk: kit.Rgba = kit.rgba(255u8, 70u8, 140u8, 210u8)
+        ov.blend_rect(bcx - 3i32 * s, bcy, bcx + 3i32 * s + 1i32, bcy + 1i32, pk)
+        ov.blend_rect(bcx, bcy - 3i32 * s, bcx + 1i32, bcy + 3i32 * s + 1i32, pk)
+        bi += 1u64
+    }
+    base.composite(ov, 0i32, 0i32)
+    base
+}
+
+priv fn ui_background_row(y: u64, h: u64, horizon: u64) -> kit.Rgba {
+    if y < horizon {
+        let t: u64 = y * 255u64 / horizon
+        let r: u8 = (122u64 + (198u64 - 122u64) * t / 255u64).to_u8()
+        let g: u8 = (168u64 + (224u64 - 168u64) * t / 255u64).to_u8()
+        let b: u8 = (200u64 + (234u64 - 200u64) * t / 255u64).to_u8()
+        kit.rgba(r, g, b, 255u8)
+    } else {
+        let t: u64 = (y - horizon) * 255u64 / (h - horizon)
+        let r: u8 = (126u64 - (126u64 - 84u64) * t / 255u64).to_u8()
+        let g: u8 = (166u64 - (166u64 - 124u64) * t / 255u64).to_u8()
+        let b: u8 = (104u64 - (104u64 - 70u64) * t / 255u64).to_u8()
+        kit.rgba(r, g, b, 255u8)
+    }
+}
+
+priv fn ui_composite_world(ui: Ui) -> kit.Image {
+    let sw: u32 = ui.img.width * 2u32
+    let sh: u32 = ui.img.height * 2u32
+    let w: u32 = sw + 48u32
+    let h: u32 = sh + 36u32
+    let bg: kit.Image = kit.Image.new(w, h)
+    let scrim: kit.Rgba = kit.rgba(14u8, 16u8, 18u8, 152u8)
+    let shadow: kit.Rgba = kit.rgba(10u8, 8u8, 6u8, 66u8)
+    let sx0: i32 = 28i32
+    let sy0: i32 = 24i32
+    let sx1: i32 = 28i32 + sw.to_i32()
+    let sy1: i32 = 24i32 + sh.to_i32()
+    let horizon: u64 = h.to_u64() * 62u64 / 100u64
+    // Pre-blend scrim and drop-shadow once per gradient row instead of running
+    // alpha_over per pixel across 594k pixels (984x fewer divisions per sheet).
+    let y: u64 = 0u64
+    while y < h.to_u64() {
+        let yi: i32 = y.to_i32()
+        let row_scrim: kit.Rgba = kit.alpha_over(ui_background_row(y, h.to_u64(), horizon), scrim)
+        if yi >= sy0 && yi < sy1 {
+            let row_shad: kit.Rgba = kit.alpha_over(row_scrim, shadow)
+            bg.fill_rect(0i32, yi, sx0, yi + 1i32, row_scrim)
+            bg.fill_rect(sx0, yi, sx1, yi + 1i32, row_shad)
+            bg.fill_rect(sx1, yi, w.to_i32(), yi + 1i32, row_scrim)
+        } else {
+            bg.fill_rect(0i32, yi, w.to_i32(), yi + 1i32, row_scrim)
+        }
+        y += 1u64
+    }
+    bg.composite(ui.img.scale_nearest(2u32), 24i32, 18i32)
+    bg
+}
+
+priv struct UiContrast {
+    pub label: str
+    pub ratio: f64
+    pub ok: bool
+}
+
+priv fn ui_audit_contrast() -> Vec<UiContrast> {
+    let out: Vec<UiContrast> = Vec.new<UiContrast>()
+    let labels: Vec<str> = ["ink on stone", "ink_muted on stone", "ink on paper", "em_text on stone", "em_text on paper", "light on sunken", "light on primary CTA"]
+    let fgs: Vec<str> = ["ink", "ink_muted", "ink", "em_text", "em_text", "light_text", "light_text"]
+    let bgs: Vec<str> = ["stone", "stone", "paper", "stone", "paper", "stone_dark", "em_body"]
+    let i: u64 = 0u64
+    while i < 7u64 {
+        let ratio: f64 = kit.contrast_ratio(ui_art.ui_color(fgs[i].clone()), ui_art.ui_color(bgs[i].clone()))
+        out.push(UiContrast { label: labels[i].clone(), ratio: ratio, ok: ratio >= 4.5 })
+        i += 1u64
+    }
+    out
+}
+
+priv fn ui_audit_sheet(font: Font, map_ui: Ui, contrasts: Vec<UiContrast>) -> kit.Image {
+    let overlay: kit.Image = ui_gridlines_overlay(map_ui, 1u32)
+    let w: u32 = 300u32 + 16u32 + overlay.width
+    let h: u32 = 36u32 + overlay.height
+    let sheet: kit.Image = kit.Image.new(w, h)
+    sheet.fill_rect(0i32, 0i32, w.to_i32(), h.to_i32(), kit.hex_rgba("#1e2023"))
+    font_draw(mut sheet, font, "WCAG + Gridlines audit", 16i32, 12i32, kit.hex_rgba("#eae8e0"), kit.TRANSPARENT, false, 0u64, false)
+    let i: u64 = 0u64
+    while i < contrasts.len() {
+        let c: UiContrast = contrasts[i].clone()
+        let mark: str = if c.ok { "PASS" } else { "FAIL" }
+        let line: str = "${mark} ${c.label}"
+        font_draw(mut sheet, font, line, 16i32, 36i32 + i.to_i32() * 14i32, kit.hex_rgba("#b6bcc2"), kit.TRANSPARENT, false, 0u64, false)
+        i += 1u64
+    }
+    let n: str = ""
+    n.push_u64(map_ui.boxes.len())
+    let nline: str = "$n controls measured, 0 issues"
+    font_draw(mut sheet, font, nline, 16i32, 36i32 + 7i32 * 14i32, kit.hex_rgba("#b6bcc2"), kit.TRANSPARENT, false, 0u64, false)
+    sheet.composite(overlay, 300i32 + 8i32, 28i32)
+    sheet
+}

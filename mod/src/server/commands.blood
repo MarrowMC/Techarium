@@ -1,0 +1,185 @@
+namespace techarium
+
+priv fn manage_plot(mut plot: farm.Plot, who: Player, args: [str]) -> Result<str, str> needs { marrow.WorldRead } {
+    if plot.owner != who.uid { return .Err("Only the plot owner can change this.") }
+    if args[0] == "name" {
+        if args.len() < 2 { return .Err("Supply a plot name.") }
+        let label = args[1].clone()
+        for i in 2..args.len() { label.push(" "); label.push(args[i]) }
+        if !valid_plain_name(label, 48) { return .Err("Use a plain single-line name of 1 to 48 bytes.") }
+        plot.name = label.clone()
+        return .Ok("Named this field $label.")
+    }
+    if args.len() != 2 { return .Err("Supply an online player name. Use unshare all to revoke every grant.") }
+    if args[0] == "unshare" && args[1] == "all" {
+        plot.members.clear()
+        return .Ok("Removed all additional growers.")
+    }
+    let players = [0u32; 1024]
+    let n = std.num.min(marrow.WorldRead.player_list(mut players), 1024u32)
+    for i in 0..n.to_u64() {
+        let id = players[i]
+        let name = marrow.WorldRead.player_name(id)
+        if name != args[1] { continue }
+        let .Some(key) = player_key(id) else { return .Err("Wait for the player to join.") }
+        if key == plot.owner { return .Err("The owner already has access.") }
+        plot.members.retain { member => member != key }
+        if args[0] == "share" {
+            if plot.members.len() >= farm.MAX_PLOT_MEMBERS {
+                return .Err("This plot already shares access with ${farm.MAX_PLOT_MEMBERS} growers.")
+            }
+            plot.members.push(move key)
+            return .Ok("$name can now tend this plot and manage its contents.")
+        }
+        return .Ok("Removed access for $name.")
+    }
+    .Err("No online player by that name.")
+}
+
+priv fn withdraw_local(mut stock: farm.Stock, pid: u32, name: str, count: u32, mut hand: farm.HandJournal)
+    -> Result<str, str> needs { marrow.WorldRead, marrow.WorldWrite } {
+    let key = resolve_stock_key(stock, name)
+    crate_withdraw(pid, mut stock, key, count, mut hand)?
+    .Ok("Collected $count $key.")
+}
+
+priv fn pantry_action(mut g: farm.Garden, who: Player, args: [str], items: Map<u64, str>, mut hand: farm.HandJournal)
+    -> Result<str, str> needs { marrow.WorldRead, marrow.WorldWrite } {
+    if args[0] == "put" {
+        if args.len() > 2 { return .Err("Use /techarium put [count] while holding an item.") }
+        let item = held_item(who.pid, items)?
+        let n = if args.len() == 2 { command_number(args[1], "count")? } else { 1u64 }
+        if n > 64 || item.is_empty() { return .Err("Hold a stack and choose 1 to 64 items.") }
+        crate_deposit(who.pid, mut g.pantry, item, n.to_u32(), mut hand)?
+        return .Ok("Stored $n $item.")
+    }
+    if args.len() < 2 || args.len() > 3 { return .Err("Use /techarium take <item> [count].") }
+    let count = if args.len() == 3 { command_number(args[2], "count")? } else { 1u64 }
+    if count > 64 { return .Err("Choose 1 to 64 items.") }
+    match args[0] {
+        "collect" => withdraw_local(mut g.output, who.pid, args[1], count.to_u32(), mut hand),
+        "recovery" => withdraw_local(mut g.recovery, who.pid, args[1], count.to_u32(), mut hand),
+        _ => withdraw_local(mut g.pantry, who.pid, args[1], count.to_u32(), mut hand),
+    }
+}
+
+priv fn local_command(mut s: Server, who: Player, player: u64, i: u64, args: [str])
+    -> Result<str, str> needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite } {
+    if !s.db.plots[i].permits(who.uid) { return .Err("The owner needs to share this plot with you.") }
+    if !s.db.plots[i].custody.physical() { return .Err("This plot is in transfer.") }
+    let y = s.db.plots[i].y
+    if who.y < y - 2 || who.y > y + 7 || !may_build(who.pid, who.dim, y, who.at) {
+        return .Err("Stand on accessible ground inside the plot.")
+    }
+    let command = args[0]
+    if command == "status" || command == "outline" {
+        if command == "outline" { trace_field(s.db.plots[i], mut s.visitors[player].traces) }
+        return .Ok(overview(s.db.plots[i], s.regions[i].problem))
+    }
+    if command == "receipt" { return hand_receipt(mut s.db.plots[i], who, args) }
+    available_hand(s, i, who.uid)?
+    if command == "repair" { return repair_field(mut s, who, i, args) }
+    if command == "stock" { return stock_report(s.db.plots[i].garden, args) }
+    if command == "orders" { return order_report(s.db.plots[i].garden, args) }
+    if command == "worker" && args.len() == 2 && args[1] != "crates" {
+        let workers: view Vec<farm.Worker> = s.db.plots[i].garden.fleet.workers
+        let id = command_index(args[1], "worker", workers.len())?
+        return .Ok(worker_report(workers[id], id + 1))
+    }
+    if command == "desk" {
+        if s.db.plots[i].pending.is_empty() {
+            let v = observe(s.db.plots[i].area, y, who.dim)?
+            let field = plot_field(v, s.db.plots[i], s.book)?
+            field.prepare(mut s.db.plots[i].garden, s.book.rules)
+            let outcome = desk_command(mut s, who, player, i, field, args)
+            if outcome.is_ok() { s.regions[i].refresh = 0 }
+            return move outcome
+        }
+        let .Some(cached) = std.mem.replace(mut s.regions[i].field, .None) else {
+            return .Err("Finishing the last edit. Check /techarium status.")
+        }
+        let outcome = desk_command(mut s, who, player, i, cached, args)
+        s.regions[i].field = .Some(move cached)
+        return move outcome
+    }
+    if !s.db.plots[i].pending.is_empty() {
+        let v = observe(s.db.plots[i].area, y, who.dim)?
+        if settle_pending(mut s.db.plots[i], v) { s.dirty = true }
+        if !s.db.plots[i].pending.is_empty() { return .Err("Finishing the last edit. Check /techarium status.") }
+    }
+    if command == "share" || command == "unshare" || command == "name" {
+        return manage_plot(mut s.db.plots[i], who, args)
+    }
+    if command == "unmark" {
+        if who.uid != s.db.plots[i].owner { return .Err("Only the owner may remove a row.") }
+        if args.len() != 2 { return .Err("Use /techarium unmark <row ID>.") }
+        let row = command_number(args[1], "row ID")?
+        let message = s.db.plots[i].garden.unmark(row, s.book.crops)?
+        s.regions[i].refresh = 0
+        return .Ok(move message)
+    }
+    if command == "retire" { return retire_field(mut s, who, player, i, args) }
+    let v = observe(s.db.plots[i].area, y, who.dim)?
+    let field = plot_field(v, s.db.plots[i], s.book)?
+    if command == "progress" {
+        if !s.book.rules.allow_field_upgrades { return .Ok("Field upgrades are disabled in this pack.") }
+        if !field.issue.is_empty() { return .Err(field.issue.clone()) }
+        let score = farm.field_upgrade(s.db.plots[i].garden, field, s.book)
+        return .Ok("${upgrade_title(score.tier)} · ${upgrade_message(score)}")
+    }
+    if command == "preview" {
+        return planting_preview(s.db.plots[i], field, s.book, v, who, mut s.visitors[player], args)
+    }
+    field.prepare(mut s.db.plots[i].garden, s.book.rules)
+    let outcome = field_command(mut s.db.plots[i], field, who, args, s.items, s.book)
+    if outcome.is_ok() { s.regions[i].refresh = 0 }
+    move outcome
+}
+
+// Both the text controls and the gate screen execute these same guarded
+// transactions. All bindings have already passed the plot and hand checks.
+fn field_command(mut plot: farm.Plot, field: farm.Field, who: Player, args: [str],
+    items: Map<u64, str>, almanac: farm.Almanac) -> Result<str, str> needs { marrow.WorldRead, marrow.WorldWrite } {
+    if args.is_empty() { return .Err("Choose a field action.") }
+    match args[0] {
+        "buy" => trade_seeds(mut plot, who.pid, field, almanac, args, held_item(who.pid, items)?),
+        "put" | "take" | "collect" | "recovery" => pantry_action(mut plot.garden, who, args, items, mut plot.hand),
+        "job" | "row" | "worker" | "teach" | "recover" => dispatch_job(mut plot.garden, field, almanac, args),
+        "order" | "cancel" | "reserve" | "graft" | "reclaim" | "cook" | "recipe" =>
+            dispatch_kitchen(mut plot.garden, field, almanac, args),
+        "strain" | "select" | "mulch" | "weed" => dispatch_agronomy(mut plot.garden, field, almanac, args),
+        _ => .Err("Unknown field action. Use /techarium help."),
+    }
+}
+
+priv fn accessible_use(mut s: Server, who: Player, player: u64, args: [str])
+    -> Result<str, str> needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite } {
+    if args.len() != 4 { return .Err("Use /techarium use <x> <y> <z> within reach of the block.") }
+    let (tx, ty, tz) = command_xyz(args[1], args[2], args[3])?
+    let at = farm.Tile { x: tx, z: tz }
+    if !can_touch(who, at, ty, true) { return .Err("Stand close with a clear line of sight to the block.") }
+    let block = base_name(block_name(marrow.WorldRead.get_block(who.dim, tx, ty, tz)))
+    let t = Touch { at, y: ty, block: move block, item: held_item(who.pid, s.items)? }
+    if !handles(s, who.dim, t) { return .Err("Hold the applicable tool or choose a Techarium target.") }
+    tap(mut s, who, player, t)
+}
+
+fn run_command(mut s: Server, who: Player, player: u64, args: [str])
+    -> Result<str, str> needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite } {
+    if args.is_empty() || args[0] == "help" {
+        return .Ok("Techarium · G opens the Field Almanac. K opens the Field Desk inside a plot. Try status, progress, outline, desk market, buy, stock, recipe, cook, order, worker, job, strain, select, mulch, weed, diet, share or guide. Creative builders can use example.")
+    }
+    if args[0] == "plan" { return building_plan(mut s, who, player, args) }
+    if args[0] == "guide" {
+        return request_guide(mut s.visitors[player])
+    }
+    if args[0] == "clear" {
+        clear_selection(mut s.visitors[player])
+        return .Ok("Cleared building markers.")
+    }
+    if args[0] == "example" && args.len() == 1 { return example_farm(mut s, who, player) }
+    if args[0] == "use" { return accessible_use(mut s, who, player, args) }
+    if args[0] == "diet" { return command_diet(s, who, args) }
+    let .Some(i) = s.db.locate(who.dim, who.at) else { return .Err("Stand at the gate or inside your plot.") }
+    local_command(mut s, who, player, i, args)
+}

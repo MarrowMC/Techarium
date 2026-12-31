@@ -1,0 +1,214 @@
+namespace farm
+
+/// A ground column in world coordinates. The host selects the dimension and plot level.
+@derive(Copy, Eq, Hash, std.Json)
+pub struct Tile {
+    pub x: i32 = 0
+    pub z: i32 = 0
+}
+
+/// Inclusive coordinates of the surveyed perimeter, independent of stake order.
+@derive(Copy, Eq, std.Json)
+pub struct Bounds {
+    pub min_x: i32 = 0
+    pub min_z: i32 = 0
+    pub max_x: i32 = 0
+    pub max_z: i32 = 0
+}
+
+// Limit memory and work per survey, even when restoring malformed coordinates.
+priv fn survey_span(low: i32, high: i32) -> u64 {
+    let n = high.to_i64() - low.to_i64() + 1
+    if n >= 3 && n <= 128 { n.to_u64() } else { 0 }
+}
+
+/// A parcel needs at least a single plantable square between its opposite edges.
+pub fn bounds(a: Tile, b: Tile) -> Option<Bounds> {
+    let area = Bounds {
+        min_x: std.num.min(a.x, b.x), min_z: std.num.min(a.z, b.z),
+        max_x: std.num.max(a.x, b.x), max_z: std.num.max(a.z, b.z)
+    }
+    if area.count() == 0 { .None } else { .Some(area) }
+}
+
+/// Number of ground observations needed. Invalid coordinates require no allocation.
+pub fn Bounds.count(b: Bounds) -> u64 {
+    survey_span(b.min_x, b.max_x) * survey_span(b.min_z, b.max_z)
+}
+
+/// True when the rectangle and base height sit inside Minecraft world bounds.
+pub fn world_bounds(area: Bounds, y: i32) -> bool {
+    area.count() > 0 && area.min_x >= -30000000 && area.min_z >= -30000000
+        && area.max_x <= 30000000 && area.max_z <= 30000000 && y >= -2048 && y <= 2048
+}
+
+/// A fence, gate or corner post belongs to the claim.
+pub fn Bounds.contains(b: Bounds, p: Tile) -> bool {
+    b.count() > 0 && b.min_x <= p.x && p.x <= b.max_x && b.min_z <= p.z && p.z <= b.max_z
+}
+
+/// Whether the column is strictly inside the perimeter.
+pub fn Bounds.inside(b: Bounds, p: Tile) -> bool {
+    b.count() > 0 && b.min_x < p.x && p.x < b.max_x && b.min_z < p.z && p.z < b.max_z
+}
+
+/// Two claims at the same site cannot own the same fence or even the same corner.
+pub fn Bounds.overlaps(a: Bounds, b: Bounds) -> bool {
+    a.count() > 0 && b.count() > 0 && a.min_x <= b.max_x && b.min_x <= a.max_x
+        && a.min_z <= b.max_z && b.min_z <= a.max_z
+}
+
+/// Visit the plot from north to south, west to east, including both corner stakes.
+pub fn Bounds.tile(b: Bounds, index: u64) -> Option<Tile> {
+    if index >= b.count() { return .None }
+    .Some(b.tile_at(index))
+}
+
+fn Bounds.tile_at(b: Bounds, index: u64) -> Tile {
+    let width = survey_span(b.min_x, b.max_x)
+    Tile { x: b.min_x + (index % width).to_i32(), z: b.min_z + (index / width).to_i32() }
+}
+
+fn Bounds.index_at(b: Bounds, p: Tile) -> Option<u64> {
+    if !b.contains(p) { return .None }
+    .Some((p.z - b.min_z).to_u64() * survey_span(b.min_x, b.max_x) + (p.x - b.min_x).to_u64())
+}
+
+// Enumerate north, west, east, south in row-major order. Index arithmetic stays
+// local, including for surveys flush with the extreme i32 world coordinates.
+fn Bounds.neighbor(b: Bounds, i: u64, side: u8) -> Option<u64> {
+    let width = survey_span(b.min_x, b.max_x)
+    match side {
+        0 => if i >= width { .Some(i - width) } else { .None },
+        1 => if i % width > 0 { .Some(i - 1) } else { .None },
+        2 => if (i + 1) % width > 0 { .Some(i + 1) } else { .None },
+        _ => if i + width < b.count() { .Some(i + width) } else { .None },
+    }
+}
+
+/// Physical use of a column. Unknown land must never look like an empty aisle.
+@derive(Copy, Eq, std.Json)
+pub enum LandKind {
+    Unknown, Protected, Boundary, Gate, Lane, Bed, Crop, Trellis, Trunk,
+    Dock, Crate, Wall, Door, Water, Channel, Sprinkler, Hive, Flowers, Blocked
+}
+
+/// One observation, with rootable depth including the soil and clearance above it.
+/// A vertical support or water can coexist with a planted crop.
+@derive(Copy, Eq, std.Json)
+pub struct LandCell {
+    pub kind: LandKind = .Unknown
+    pub headroom: u8 = 6
+    pub depth: u8 = 1
+    pub spacing: u8 = 1
+    pub elevation: i32 = 0
+    pub roof: bool = false
+    pub trellis: bool = false
+    pub flooded: bool = false
+    pub taught: bool = false
+    pub occupied: bool = false
+}
+
+/// A snapshot. Both physical and miniature plots use the same observations.
+pub struct Layout {
+    priv area: Bounds
+    priv cells: Vec<LandCell>
+    priv widest: u8 = 1
+}
+
+/// Allocate only the surveyed rectangle, initially unobserved.
+pub fn Layout.new(area: Bounds) -> Layout {
+    Layout { area, cells: Vec.filled<LandCell>(area.count(), LandCell {}) }
+}
+
+/// The surveyed perimeter for drawing previews or visiting the snapshot.
+pub fn Layout.bounds(land: Layout) -> Bounds { land.area }
+
+/// Replace a single observation. Out-of-bounds updates never wrap onto another row.
+fn Layout.put(mut land: Layout, p: Tile, cell: LandCell) -> bool {
+    let .Some(i) = land.area.index_at(p) else { return false }
+    // This conservative upper bound avoids scanning the whole field on every
+    // planting. Removing the widest crop can only enlarge the search window.
+    land.widest = std.num.max(land.widest, cell.plant_spacing())
+    land.cells[i] = cell
+    true
+}
+
+/// Returns an unknown column outside the inspected area.
+pub fn Layout.at(land: Layout, p: Tile) -> LandCell {
+    let .Some(i) = land.area.index_at(p) else { return LandCell {} }
+    land.cells[i]
+}
+
+/// Distinct reasons let the same preview report what the player can fix.
+@derive(Copy, Eq)
+pub enum LayoutFault {
+    Size, Outside, Perimeter, Unavailable, Protected, Gap, Gate, Diagonal,
+    Occupied, Soil, Flood, Depth, Clearance, Support, Spacing, NoPath
+}
+
+/// The first affected world column and why the action cannot proceed.
+@derive(Copy, Eq)
+pub struct LayoutIssue {
+    pub at: Tile
+    pub reason: LayoutFault
+}
+
+/// Pair this hint with the coordinates or a block marker.
+priv fn LayoutIssue.message(issue: LayoutIssue) -> str {
+    match issue.reason {
+        .Size => "Place the stakes 3 to 128 blocks apart, including corners.",
+        .Outside => "Choose a spot inside the plot.",
+        .Perimeter => "Leave the edge clear for the boundary.",
+        .Unavailable => "Wait for the marked area to load.",
+        .Protected => "This land is protected.",
+        .Gap => "Close this gap with a hedge, fence, wall or gate.",
+        .Gate => "Confirm at a gate on the plot boundary.",
+        .Diagonal => "Keep the row on one axis.",
+        .Occupied => "Clear the occupied planting site.",
+        .Soil => "Prepare a planting bed here.",
+        .Flood => "Use a shallow flooded bed for wet crops and dry ground for the rest.",
+        .Depth => "Add enough soil beneath the roots.",
+        .Clearance => "Leave room above the bed for the mature plant.",
+        .Support => "Complete the trellis before planting this vine.",
+        .Spacing => "Leave more space around the mature plant.",
+        .NoPath => "Clear a connected lane for the Farmer.",
+    }
+}
+
+pub fn LayoutIssue.hint(issue: LayoutIssue) -> str {
+    "${issue.message()} (${issue.at.x}, ${issue.at.z})"
+}
+
+fn land_fault(at: Tile, reason: LayoutFault) -> LayoutIssue {
+    LayoutIssue { at, reason }
+}
+
+fn Layout.unavailable(land: Layout, p: Tile) -> Option<LayoutIssue> {
+    if !land.area.contains(p) { return .Some(land_fault(p, .Outside)) }
+    match land.at(p).kind {
+        .Unknown => .Some(land_fault(p, .Unavailable)),
+        .Protected => .Some(land_fault(p, .Protected)),
+        _ => .None,
+    }
+}
+
+/// Check the entire surveyed area in a deterministic order. The host first
+/// rejects overlap with existing claims in the same dimension.
+pub fn Layout.survey(land: Layout, gate: Tile) -> Option<LayoutIssue> {
+    if land.cells.is_empty() { return .Some(land_fault(gate, .Size)) }
+    for i in 0..land.cells.len() {
+        let p = land.area.tile_at(i)
+        let kind = land.cells[i].kind
+        if kind is .Unknown { return .Some(land_fault(p, .Unavailable)) }
+        if kind is .Protected { return .Some(land_fault(p, .Protected)) }
+        if land.area.inside(p) { continue }
+        if !(kind is .Boundary || kind is .Wall || kind is .Gate || kind is .Door) {
+            return .Some(land_fault(p, .Gap))
+        }
+    }
+    if land.area.inside(gate) || !(land.at(gate).kind is .Gate) {
+        return .Some(land_fault(gate, .Gate))
+    }
+    .None
+}

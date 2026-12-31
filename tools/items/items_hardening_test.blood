@@ -1,0 +1,67 @@
+namespace items
+
+// Boundary contracts for layered sprite AO defaults, composited raster/shadow
+// output, and exact inner-stop preservation on master and hex material ramps.
+
+priv const HARDEN_REPO: str = "/data/projects/fun/Techarium"
+
+priv fn harden_two_layer(existing_ao: bool) -> SpriteSpec fails { kit.ToolError } {
+    let with_flag: str = if existing_ao { ",\"ao\":true" } else { "" }
+    let text: str = "{\"preset\":\"\",\"mats\":[\"produce_red\",\"ceramic_ivory\"],\"layers\":[{\"part\":\"bowl_stoneware\",\"mat\":\"produce_red\"$with_flag},{\"part\":\"top_meat_chunks\",\"mat\":\"ceramic_ivory\",\"dy\":-1$with_flag}]}"
+    art_parse_spec("probe_bowl", kit.parse_json_str(text)?)?
+}
+
+test "omitted layer ao matches explicit ao" {
+    provide { std.sys.Host } {
+        let ctx: ArtContext = art_load(HARDEN_REPO, "")?
+        let implied: kit.Image = compile_sprite(harden_two_layer(false)?, ctx.parts, ctx.mats)?
+        let stated: kit.Image = compile_sprite(harden_two_layer(true)?, ctx.parts, ctx.mats)?
+        assert implied.width == 16u32 && stated.width == 16u32
+        assert implied.pixels == stated.pixels
+        // The fixture really triggers the shadow pass: stating ao:false differs.
+        let flat_json: str = "{\"preset\":\"\",\"mats\":[\"produce_red\",\"ceramic_ivory\"],\"layers\":[{\"part\":\"bowl_stoneware\",\"mat\":\"produce_red\",\"ao\":false},{\"part\":\"top_meat_chunks\",\"mat\":\"ceramic_ivory\",\"dy\":-1,\"ao\":false}]}"
+        let flat: kit.Image = compile_sprite(art_parse_spec("probe_flat", kit.parse_json_str(flat_json)?)?, ctx.parts, ctx.mats)?
+        assert flat.pixels != implied.pixels
+    }
+}
+
+test "compiled bowl bytes freeze raster, shadow, and outline" {
+    provide { std.sys.Host } {
+        let ctx: ArtContext = art_load(HARDEN_REPO, "")?
+        let img: kit.Image = compile_sprite(harden_two_layer(false)?, ctx.parts, ctx.mats)?
+        assert rgba_hash(img) == "edfb30f3150b00e669c93f76b905420523174dc461350c7640c525392b4090c1"
+    }
+}
+
+test "master ramp inner stops stay exact" {
+    provide { std.sys.Host } {
+        let ctx: ArtContext = art_load(HARDEN_REPO, "")?
+        let ramp: Vec<kit.Rgba> = mat_get(ctx.mats, "produce_red")?
+        assert ramp.len() == 5u64
+        let bowl: SpriteSpec = SpriteSpec {
+            preset: "", mats: ["produce_red"], layers: [LayerCall {
+                part: "bowl_stoneware", mat: "produce_red", mat2: "", clip: "", dx: 0i32, dy: 0i32, ao: false,
+            }],
+            outline: false, outline_mat: "", tint_shift: 0i32,
+        }
+        let img: kit.Image = compile_sprite(bowl, ctx.parts, ctx.mats)?
+        // Bowl mask cells map to ramp stops: grid columns land on x = 2 + col.
+        assert img.get(12u32, 6u32) == ramp[2]
+        assert img.get(12u32, 7u32) == ramp[1]
+        assert img.get(3u32, 6u32) == ramp[3]
+        assert img.get(4u32, 6u32) == ramp[4]
+        assert img.get(11u32, 10u32) == ramp[0]
+        // Discriminating power: the clamp must actually move an inner stop,
+        // or this pin could not tell clamping apart from exact ramps.
+        assert ramp[1] != kit.clamp_outline_contrast(ramp[1], 2.75)
+    }
+}
+
+test "hex material inner stops stay exact" {
+    let doc: std.json.Value = kit.parse_json_str("{\"hex\":[\"#5a2d1b\",\"#8a4a24\",\"#b56a35\",\"#d8955a\",\"#f0c080\"]}")?
+    let ramp: Vec<kit.Rgba> = mat_parse_hex(doc, "probe_hex")?
+    assert ramp.len() == 5u64
+    assert ramp[1] == kit.ink("#8a4a24")
+    assert ramp[2] == kit.ink("#b56a35")
+    assert ramp[4] == kit.ink("#f0c080")
+}

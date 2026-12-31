@@ -1,0 +1,5 @@
+Package {
+    name: "farm_art"
+    caps: [.Fs, .Process, .Env, .Clock, .Stdio]
+    deps: [Dep { name: "kit", caps: [.Fs, .Process, .Env, .Clock, .Stdio] }]
+}

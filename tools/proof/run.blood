@@ -1,0 +1,413 @@
+namespace proof
+
+// Top-level visit orchestrator: probe table, Visit journal, run_visit.
+priv fn run_sunfield() -> Vec<(Pos3, str)> {
+    let out: Vec<(Pos3, str)> = Vec.new<(Pos3, str)>()
+    out.push((pos_of(8i64, -60i64, 0i64), "gate"))
+    out.push((pos_of(9i64, -60i64, 13i64), "seed_market"))
+    out.push((pos_of(1i64, -60i64, 15i64), "dock"))
+    out.push((pos_of(2i64, -60i64, 15i64), "crate"))
+    out.push((pos_of(4i64, -60i64, 15i64), "mill"))
+    out.push((pos_of(5i64, -60i64, 15i64), "oven"))
+    out.push((pos_of(14i64, -57i64, 2i64), "greenhouse_glass"))
+    out.push((pos_of(11i64, -57i64, 3i64), "trellis_beam"))
+    out.push((pos_of(9i64, -60i64, 5i64), "trellis"))
+    out.push((pos_of(16i64, -60i64, 8i64), "orchard_trunk"))
+    out.push((pos_of(16i64, -60i64, 13i64), "orchard_trunk"))
+    out.push((pos_of(16i64, -57i64, 8i64), "orchard_bough"))
+    out.push((pos_of(15i64, -58i64, 8i64), "crop_apple_3"))
+    out.push((pos_of(15i64, -58i64, 13i64), "crop_pear_3"))
+    out.push((pos_of(6i64, -61i64, 3i64), "soil_bed"))
+    out.push((pos_of(6i64, -60i64, 3i64), "crop_potato_3"))
+    out.push((pos_of(11i64, -58i64, 3i64), "crop_kiwi_3"))
+    out.push((pos_of(9i64, -60i64, 6i64), "crop_tomato_3"))
+    out.push((pos_of(19i64, -60i64, 10i64), "crop_barley_3"))
+    out.push((pos_of(4i64, -60i64, 13i64), "crop_potato_3"))
+    out
+}
+
+priv fn run_probes() -> Vec<Pos3> {
+    let out: Vec<Pos3> = Vec.new<Pos3>()
+    let sun: Vec<(Pos3, str)> = run_sunfield()
+    let i: u64 = 0u64
+    while i < sun.len() {
+        out.push(sun[i].0)
+        i += 1u64
+    }
+    out.push(pos_of(6i64, -60i64, 4i64))
+    out.push(pos_of(15i64, -60i64, 4i64))
+    out.push(pos_of(19i64, -60i64, 6i64))
+    let settle: Vec<Pos3> = settle_probes()
+    let j: u64 = 0u64
+    while j < settle.len() {
+        out.push(settle[j])
+        j += 1u64
+    }
+    let market: Vec<Pos3> = mkt_probes()
+    let k: u64 = 0u64
+    while k < market.len() {
+        out.push(market[k])
+        k += 1u64
+    }
+    let cul: Vec<Pos3> = cul_probes()
+    let m: u64 = 0u64
+    while m < cul.len() {
+        out.push(cul[m])
+        m += 1u64
+    }
+    out
+}
+priv struct Visit {
+    pub live: Live
+    priv phases: Vec<str>
+    priv obs: Map<str, str>
+    priv errs: Map<str, str>
+    priv extra: Map<str, str>
+}
+
+priv fn visit_new(move live: Live) -> Visit {
+    Visit { live: live, phases: Vec.new<str>(), obs: Map.new<str, str>(), errs: Map.new<str, str>(), extra: Map.new<str, str>() }
+}
+
+priv fn visit_note_ok(mut visit: Visit, phase: str, evidence: str) needs { std.sys.Fs, std.sys.Stdio } fails { kit.ToolError } {
+    kit.print_line("Visiting $phase")
+    kit.print_line(evidence)
+    visit.phases.push(phase.clone())
+    visit.obs.insert(phase.clone(), evidence.clone())
+    visit_write_result(mut visit)?
+}
+
+priv fn visit_note_err(mut visit: Visit, phase: str, message: str) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { kit.ToolError } {
+    kit.print_line("Visiting $phase")
+    kit.eprint_line(message)
+    visit.phases.push(phase.clone())
+    visit.errs.insert(phase.clone(), message.clone())
+    match try live_shot(mut visit.live, "at-$phase") {
+        .Ok { .. } => {},
+        .Err { .. } => {},
+    }
+    visit_write_result(mut visit)?
+}
+
+priv fn visit_write_result(mut visit: Visit) needs { std.sys.Fs } fails { kit.ToolError } {
+    let out: std.json.ObjectBuilder = obj_new()
+    let observations: std.json.ObjectBuilder = obj_new()
+    let i: u64 = 0u64
+    while i < visit.phases.len() {
+        let phase: str = visit.phases[i].clone()
+        match visit.obs.lookup(phase) {
+            .Some(text) => observations.push(phase, kit.parse_json_str(text)?),
+            .None => {},
+        }
+        i += 1u64
+    }
+    out.push("observations", observations.finish())
+    let errors: std.json.ObjectBuilder = obj_new()
+    let j: u64 = 0u64
+    while j < visit.phases.len() {
+        let phase: str = visit.phases[j].clone()
+        match visit.errs.lookup(phase) {
+            .Some(text) => errors.push(phase, kit.json_str(text)),
+            .None => {},
+        }
+        j += 1u64
+    }
+    out.push("errors", errors.finish())
+    let keys: Vec<str> = std.Map.keys<str, str>(visit.extra)
+    let k: u64 = 0u64
+    while k < keys.len() {
+        match visit.extra.lookup(keys[k]) {
+            .Some(text) => out.push(keys[k], kit.parse_json_str(text)?),
+            .None => {},
+        }
+        k += 1u64
+    }
+    kit.write_json_pretty(kit.path_join(visit.live.out_dir, "results.json"), out.finish())?
+}
+
+priv fn visit_set_extra(mut visit: Visit, move key: str, move json_text: str) {
+    visit.extra.insert(key, json_text)
+}
+
+priv fn visit_has_observation(visit: Visit, phase: str) -> bool {
+    visit.obs.contains(phase)
+}
+
+priv fn visit_observation(visit: Visit, phase: str) -> Option<str> {
+    match visit.obs.lookup(phase) {
+        .Some(v) => .Some(v.clone()),
+        .None => .None,
+    }
+}
+priv fn play_visit(mut visit: Visit) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { kit.ToolError } {
+    live_slot(mut visit.live, 7i64)?
+    live_cmd(mut visit.live, "clear @p")?
+    live_teleport(mut visit.live, 8.5, -60.0, -1.5, 0.0, 6.0)?
+    live_wait_ticks(mut visit.live, 10i64)?
+    let r_guide: Result<str, kit.ToolError> = try phase_guide(mut visit.live)
+    run_note(mut visit, "guide", r_guide)?
+    if live_screen_open(mut visit.live)? {
+        live_key(mut visit.live, "escape")?
+    }
+    let r_built: Result<str, kit.ToolError> = try phase_commission(mut visit.live)
+    let mut_built: bool = run_note(mut visit, "sunfield", r_built)?
+    let built: bool = mut_built
+    if !built {
+        let gate_deadline: u64 = poll_deadline(8u64)
+        let seen: bool = loop {
+            let gate: str = live_obs_block(mut visit.live, 8i64, -60i64, 0i64)?
+            let dock: str = live_obs_block(mut visit.live, 1i64, -60i64, 15i64)?
+            if gate == "techarium:gate" && dock == "techarium:dock" {
+                break true
+            }
+            if poll_expired(gate_deadline) {
+                break false
+            }
+            poll_tick()
+        }
+        if seen {
+            built = true
+        }
+    }
+    if built {
+        let r_land: Result<str, kit.ToolError> = try phase_landscape(mut visit.live)
+        run_note(mut visit, "landscape", r_land)?
+        let r_photos: Result<str, kit.ToolError> = try phase_album(mut visit.live)
+        run_note(mut visit, "photos", r_photos)?
+        let r_desk: Result<str, kit.ToolError> = try phase_desk(mut visit.live)
+        run_note(mut visit, "desk", r_desk)?
+        let r_roots: Result<HarvestInfo, kit.ToolError> = try harvest_ripe(mut visit.live, pos_of(6i64, -60i64, 3i64), run_potato(), 5.5, -60.0, 3.5, -90.0, 46.0, "minecraft:air", 2i64, 5i64)
+        run_note_harvest(mut visit, "roots", r_roots)?
+        let r_physical: Result<str, kit.ToolError> = try phase_physical(mut visit.live)
+        run_note(mut visit, "physical", r_physical)?
+        let r_canopy: Result<HarvestInfo, kit.ToolError> = try harvest_ripe(mut visit.live, pos_of(11i64, -58i64, 3i64), run_kiwi(), 11.5, -60.0, 2.5, 0.0, -36.0, "techarium:crop_kiwi_0", 1i64, 3i64)
+        run_note_harvest(mut visit, "canopy", r_canopy)?
+        let r_vine: Result<HarvestInfo, kit.ToolError> = try harvest_ripe(mut visit.live, pos_of(9i64, -60i64, 6i64), run_tomato(), 8.0, -60.0, 6.5, -90.0, 18.0, "techarium:crop_tomato_0", 1i64, 3i64)
+        run_note_harvest(mut visit, "vine", r_vine)?
+        let apple_stand: Vec<(Pos3, str)> = Vec.new<(Pos3, str)>()
+        apple_stand.push((pos_of(16i64, -60i64, 8i64), "techarium:orchard_trunk"))
+        apple_stand.push((pos_of(16i64, -57i64, 8i64), "techarium:orchard_bough"))
+        let r_apple: Result<HarvestInfo, kit.ToolError> = try orchard_harvest(mut visit.live, pos_of(15i64, -58i64, 8i64), "minecraft:apple", "techarium:crop_apple_0", 14.5, -60.0, 8.5, -90.0, -28.0, apple_stand)
+        run_note_harvest(mut visit, "orchard-apple", r_apple)?
+        let pear_stand: Vec<(Pos3, str)> = Vec.new<(Pos3, str)>()
+        pear_stand.push((pos_of(16i64, -60i64, 13i64), "techarium:orchard_trunk"))
+        let r_pear: Result<HarvestInfo, kit.ToolError> = try orchard_harvest(mut visit.live, pos_of(15i64, -58i64, 13i64), "techarium:pear", "techarium:crop_pear_0", 14.5, -60.0, 13.5, -90.0, -28.0, pear_stand)
+        run_note_harvest(mut visit, "orchard-pear", r_pear)?
+        let r_worker: Result<str, kit.ToolError> = try phase_worker(mut visit.live)
+        run_note(mut visit, "worker", r_worker)?
+        let r_slices: Result<str, kit.ToolError> = try phase_tomato_slices(mut visit.live)
+        run_note(mut visit, "tomato-slices", r_slices)?
+        let r_oven: Result<str, kit.ToolError> = try phase_oven(mut visit.live)
+        if run_note(mut visit, "oven", r_oven)? {
+            let r_kitchen: Result<str, kit.ToolError> = try kitchen(mut visit.live)
+            run_note(mut visit, "kitchen-screens", r_kitchen)?
+            let r_culinary: Result<str, kit.ToolError> = try phase_culinary(mut visit.live)
+            run_note(mut visit, "culinary", r_culinary)?
+        }
+    }
+    let r_starter: Result<StarterDone, kit.ToolError> = try starter_garden(mut visit.live)
+    let planting_tick: i64 = 0i64
+    let have_starter: bool = false
+    match r_starter {
+        .Ok { value } => {
+            planting_tick = value.planting_tick
+            have_starter = true
+            visit_note_ok(mut visit, "starter", value.evidence)?
+        },
+        .Err { error } => {
+            visit_note_err(mut visit, "starter", error.message)?
+        },
+    }
+    let dry_ticks: i64 = 0i64
+    let dry_potatoes: i64 = 0i64
+    let have_growth: bool = false
+    if have_starter {
+        match try growth_cycle(mut visit.live, planting_tick) {
+            .Ok { value } => {
+                dry_ticks = value.dry_ticks
+                dry_potatoes = value.dry_potatoes
+                have_growth = true
+                visit_note_ok(mut visit, "growth", value.evidence)?
+            },
+            .Err { error } => {
+                visit_note_err(mut visit, "growth", error.message)?
+            },
+        }
+    }
+    let harvested: bool = have_starter && have_growth
+    match visit_observation(visit, "oven") {
+        .Some(text) => {
+            match try kit.parse_json_str(text) {
+                .Ok { value } => {
+                    match kit.json_obj_get(value, "order") {
+                        .Some(_) => {
+                            let r_order: Result<str, kit.ToolError> = try order_phase(mut visit.live)
+                            run_note(mut visit, "order", r_order)?
+                        },
+                        .None => {},
+                    }
+                },
+                .Err { .. } => {},
+            }
+        },
+        .None => {},
+    }
+    if harvested {
+        let r_market: Result<str, kit.ToolError> = try trade(mut visit.live)
+        if run_note(mut visit, "market", r_market)? {
+            let r_mixed: Result<str, kit.ToolError> = try cultivate(mut visit.live, dry_ticks, dry_potatoes)
+            run_note(mut visit, "mixed", r_mixed)?
+        }
+    }
+    if visit_has_observation(visit, "worker") {
+        let r_tour: Result<str, kit.ToolError> = try field(mut visit.live)
+        run_note(mut visit, "tour", r_tour)?
+    }
+    let r_inv: Result<str, kit.ToolError> = try finish_phase(mut visit.live)
+    let inv_ok: bool = run_note(mut visit, "inventory", r_inv)?
+    if inv_ok {
+        match visit_observation(visit, "inventory") {
+            .Some(text) => {
+                match try kit.parse_json_str(text) {
+                    .Ok { value } => {
+                        visit_set_extra(mut visit, "runtime", std.json.Value.encode(jfield(value, "runtime")?))
+                        visit_write_result(mut visit)?
+                    },
+                    .Err { .. } => {},
+                }
+            },
+            .None => {},
+        }
+    }
+}
+priv fn run_visit_inner(move child: std.sys.IoChild, sdk: str, out_dir: str, run_dir: str, keep_raw: bool, version: str, pack_sha: str) -> Visit needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { kit.ToolError } {
+    errdefer std.sys.IoChild.abort(move child)
+    let pid: u32 = child.pid()
+    let game_dir: str = session_wait_prepared(mut child, out_dir, run_dir)?
+    let live: Live = live_new(sdk, game_dir, out_dir)?
+    session_ready(mut live)?
+    let visit: Visit = visit_new(move live)
+    visit_set_extra(mut visit, "minecraft", std.json.Value.encode(kit.json_str(mc_version())))
+    visit_set_extra(mut visit, "techarium", std.json.Value.encode(kit.json_str(version)))
+    visit_set_extra(mut visit, "pack_sha256", std.json.Value.encode(kit.json_str(pack_sha)))
+    visit_set_extra(mut visit, "clean_exit", "false")
+    visit_write_result(mut visit)?
+    match try play_visit(mut visit) {
+        .Ok { .. } => {},
+        .Err { error } => {
+            visit_note_err(mut visit, "session", error.message)?
+        },
+    }
+    if keep_raw {
+        kit.print_line("Ready for additional live photos. Touch ${kit.path_join(out_dir, "finish")} to close.")
+        let deadline: u64 = poll_deadline(535u64)
+        loop {
+            if kit.path_exists(kit.path_join(visit.live.out_dir, "finish")) {
+                break
+            }
+            if poll_expired(deadline) {
+                break
+            }
+            std.sys.Clock.sleep(std.time.millis(400i64))
+        }
+    }
+    match try session_finish_slot(mut visit.live) {
+        .Ok { .. } => {},
+        .Err { error } => {
+            visit_note_err(mut visit, "session", error.message)?
+        },
+    }
+    match try session_reap(mut child, pid.to_u64(), out_dir, 60u64) {
+        .Ok { value } => {
+            if value {
+                visit_set_extra(mut visit, "clean_exit", "true")
+                visit_write_result(mut visit)?
+            }
+        },
+        .Err { error } => {
+            visit_note_err(mut visit, "session", error.message)?
+        },
+    }
+    child.abort()
+    move visit
+}
+
+// Best-effort removal of the proof run scratch dir. Runs on both normal and
+// error exit so repeated visits cannot fill .toolchain/proof (see M10: once
+// make_temp_dir exhausts its 1000 attempts, every later visit fails).
+priv fn run_cleanup_dir(run_dir: str, keep_raw: bool) needs { std.sys.Fs, std.sys.Stdio } {
+    if keep_raw {
+        return
+    }
+    match try kit.remove_tree_if_exists(run_dir) {
+        .Ok { .. } => {},
+        .Err { error } => kit.eprint_line("warning: could not remove $run_dir: ${error.message}"),
+    }
+}
+
+priv fn run_finish_with_cleanup(run_dir: str, keep_raw: bool, outcome: Result<u8, kit.ToolError>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { kit.ToolError } {
+    run_cleanup_dir(run_dir, keep_raw)
+    match outcome {
+        .Ok { value } => value,
+        .Err { error } => fail error.clone()
+    }
+}
+
+priv fn run_visit_guarded(sdk: str, clot: str, out_dir: str, scenario: str, run_dir: str, keep_raw: bool, version: str, pack_sha: str) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { kit.ToolError } {
+    let child: std.sys.IoChild = session_spawn(sdk, clot, out_dir, scenario, run_dir)?
+    let visit: Visit = run_visit_inner(move child, sdk, out_dir, run_dir, keep_raw, version, pack_sha)?
+    match try summarize_saved(saved_farms(visit.live.game_dir)?) {
+        .Ok { value } => {
+            visit_set_extra(mut visit, "saved", move value)
+            visit_write_result(mut visit)?
+        },
+        .Err { error } => {
+            visit_note_err(mut visit, "save", error.message)?
+        },
+    }
+    let final_text: str = kit.read_text_file(kit.path_join(out_dir, "results.json"))?
+    kit.print_line(final_text)
+    if visit.errs.len() > 0u64 {
+        1u8
+    } else {
+        0u8
+    }
+}
+
+pub fn run_visit(root_dir: str, out_dir: str, sdk_dir: Option<str>, clot_path: Option<str>, keep_raw: bool) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { kit.ToolError } {
+    let sdk: str = match sdk_dir {
+        .Some(s) => s.clone(),
+        .None => match ses_env_value("MARROW_SDK") {
+            .Some(v) => v.clone(),
+            .None => fail kit.tool_err("MARROW_SDK is not set"),
+        },
+    }
+    let clot: str = match clot_path {
+        .Some(c) => c.clone(),
+        .None => kit.path_join(root_dir, "dist/techarium.clot"),
+    }
+    match kit.path_rel(root_dir, out_dir) {
+        .Some(_) => {},
+        .None => fail kit.tool_err("Choose an evidence folder inside Techarium."),
+    }
+    if kit.path_exists(out_dir) {
+        let entries: Vec<std.sys.DirEntry> = match try std.sys.Fs.list(out_dir) {
+            .Ok { value } => move value,
+            .Err { error } => fail kit.io_err("list out", error),
+        }
+        if entries.len() > 0u64 {
+            fail kit.tool_err("Choose an empty evidence folder inside Techarium.")
+        }
+    }
+    kit.ensure_dir(out_dir)?
+    let manifest: str = kit.read_text_file(kit.path_join(root_dir, "mod/marrow.blood"))?
+    let version: str = run_extract_version(manifest)?
+    let pack_sha: str = kit.sha256_hex(kit.read_bytes(clot)?.view_of())
+    let scenario: str = build_scenario(sdk, out_dir, run_probes())?
+    let base: str = kit.path_join(root_dir, ".toolchain/proof")
+    kit.ensure_dir(base)?
+    let run_dir: str = kit.make_temp_dir(base, "visit-")?
+    let outcome: Result<u8, kit.ToolError> = try run_visit_guarded(sdk, clot, out_dir, scenario, run_dir, keep_raw, version, pack_sha)
+    run_finish_with_cleanup(run_dir, keep_raw, outcome)?
+}
+

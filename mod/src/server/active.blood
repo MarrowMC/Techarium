@@ -1,0 +1,174 @@
+namespace techarium
+
+fn invalidate(mut s: Server, dim: i32, at: farm.Tile) {
+    let .Some(i) = s.db.locate(dim, at) else { return }
+    s.regions[i].refresh = 0
+}
+
+priv fn changed_land(mut s: Server) needs { marrow.WorldRead } {
+    // Dropping a section from the change ring invalidates the whole cache.
+    // A full resurvey is staggered. Affected plots wait for fresh data.
+    let edits = [marrow.block_change_empty(); 256]
+    let n = marrow.WorldRead.block_changes(s.changes, mut edits)
+    let gap = n == 256
+    for i in 0..n.to_u64() {
+        let e = edits[i]
+        if e.seq != s.changes + 1 { gap = true }
+        s.changes = e.seq
+        invalidate(mut s, e.dim, farm.Tile { x: e.x, z: e.z })
+    }
+    if gap { for i in 0..s.regions.len() { s.regions[i].refresh = 0 } }
+}
+
+priv fn refresh_field(mut plot: farm.Plot, mut cache: Region, book: farm.Almanac, v: Volume, now: u64) -> Result<(), str>
+    needs { marrow.Core, marrow.WorldRead } {
+    let field = plot_field(v, plot, book)?
+    field.prepare(mut plot.garden, book.rules)
+    cache.problem = field.issue.clone()
+    cache.refresh = now + 40
+    cache.field = .Some(move field)
+    .Ok(())
+}
+
+priv fn pause_plot(mut plot: farm.Plot, mut cache: Region, reason: str) {
+    cache.problem = reason.clone()
+    cache.field = .None
+    cache.refresh = 0
+    farm.park_fleet(mut plot.garden.fleet, reason)
+}
+
+priv fn step_plot(mut plot: farm.Plot, mut cache: Region, book: farm.Almanac, now: u64, pid: u32)
+    -> Result<bool, str> needs { marrow.WorldRead, marrow.WorldWrite, marrow.Core } {
+    if !plot.custody.physical() { return .Ok(false) }
+    if pid == 0 || !available(plot.area, plot.dim) {
+        let settled = settle_pending_live(mut plot)
+        if cache.field.is_some() { pause_plot(mut plot, mut cache, "Waiting for loaded land and a grower.") }
+        return .Ok(settled)
+    }
+    let due = now % 4 == 0
+    if !due && plot.pending.is_empty() { return .Ok(false) }
+    let changed = false
+    if cache.refresh <= now || !plot.pending.is_empty() {
+        let v = observe(plot.area, plot.y, plot.dim)?
+        if !plot.pending.is_empty() {
+            let old = plot.pending.len()
+            let _ = reconcile(mut plot, v, pid)?
+            changed = plot.pending.len() != old
+            if !plot.pending.is_empty() {
+                cache.problem = "Placing ${plot.pending.len()} field blocks."
+                return .Ok(changed)
+            }
+        }
+        if update_projections(mut plot, v, book) {
+            emit_pending(plot, pid)
+            cache.problem = "Restoring ${plot.pending.len()} crop stages."
+            return .Ok(true)
+        }
+        refresh_field(mut plot, mut cache, book, v, now)?
+    }
+    if !due { return .Ok(changed) }
+    let .Some(field) = cache.field else { return .Ok(changed) }
+    if !may_build(pid, plot.dim, plot.y, plot.gate) { return .Err("Land permission is unavailable.") }
+    if plot.garden.sites.is_empty() && plot.garden.fleet.workers.is_empty() && plot.garden.kitchen.orders.is_empty()
+        && plot.garden.estate.nursery.is_none() && field.terrain.inputs.apiaries == 0
+        && field.terrain.inputs.troughs == 0 && field.terrain.inputs.fisheries == 0 && field.terrain.inputs.nurseries == 0 {
+        return .Ok(changed)
+    }
+    let dim = plot.dim
+    let base = plot.y
+    plot.pending = farm.advance_checked(mut plot.garden, field, book, { spot, expected =>
+        let y = base + spot.height
+        let p = spot.at
+        may_build(pid, dim, y, p) && matches_state(block_name(marrow.WorldRead.get_block(dim, p.x, y, p.z)), expected)
+    })
+    emit_pending(plot, pid)
+    .Ok(true)
+}
+
+priv fn refresh_players(mut s: Server) needs { marrow.WorldRead } {
+    let ids = [0u32; 1024]
+    let count = std.num.min(marrow.WorldRead.player_list(mut ids), 1024u32).to_u64()
+    let connected = Set.new<u32>()
+    for i in 0..count {
+        if player_info(ids[i]) is .Some(who) {
+            connected.insert(who.pid)
+            let _ = visitor(mut s, who)
+        }
+    }
+    s.visitors.retain { v => connected.contains(v.pid) }
+}
+
+fn advance_server(mut s: Server) needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite, marrow.Net, marrow.Save, marrow.Data } {
+    s.clock += 1
+    if !s.fault.is_empty() {
+        if s.clock % 40 == 0 { let _ = save_session(mut s) }
+        return
+    }
+    if s.clock % 20 == 1 { refresh_players(mut s) }
+    if s.db.plots.is_empty() && s.visitors.is_empty() { return }
+    if !bind_registry(mut s) { return }
+    if !s.fault.is_empty() { return }
+    if !s.db.plots.is_empty() { changed_land(mut s) }
+    // O(V) pre-pass: validate dimension and identity once per visitor per tick,
+    // not once per visitor per plot.
+    let live = Vec.with_capacity<u32>(s.visitors.len())
+    for v in 0..s.visitors.len() {
+        let valid = 0u32
+        if marrow.WorldRead.player_dim(s.visitors[v].pid) == s.visitors[v].dim {
+            if player_key(s.visitors[v].pid) is .Some(key) && key == s.visitors[v].uid {
+                valid = s.visitors[v].pid
+            }
+        }
+        live.push(valid)
+    }
+    // Collapse per-plot settle saves into one pre-step pass: settle every
+    // pending hand, then a single crash-safe save before any plot steps.
+    let settled = false
+    for i in 0..s.db.plots.len() {
+        if !s.db.plots[i].custody.physical() { continue }
+        if s.db.plots[i].hand.pending() && settle_hand(mut s.db.plots[i]) {
+            s.dirty = true
+            settled = true
+        }
+    }
+    if settled && !save_session(mut s) { return }
+    for i in 0..s.db.plots.len() {
+        if !s.db.plots[i].custody.physical() { continue }
+        if s.db.plots[i].hand.pending() { continue }
+        let pid = 0u32
+        for v in 0..s.visitors.len() {
+            if live[v] == 0 { continue }
+            if s.visitors[v].dim == s.db.plots[i].dim && s.db.plots[i].permits(s.visitors[v].uid) {
+                pid = live[v]
+                if s.visitors[v].uid == s.db.plots[i].owner { break }
+            }
+        }
+        match step_plot(mut s.db.plots[i], mut s.regions[i], s.book, s.clock, pid) {
+            .Ok(changed) => {
+                if changed { s.dirty = true }
+                if s.regions[i].builder != 0 && s.db.plots[i].pending.is_empty() && s.regions[i].field.is_some() {
+                    let builder = s.regions[i].builder
+                    s.regions[i].builder = 0
+                    for j in 0..s.visitors.len() {
+                        if s.visitors[j].pid == builder && s.visitors[j].uid == s.db.plots[i].owner {
+                            let report = overview(s.db.plots[i], s.regions[i].problem)
+                            reply(mut s, j, "Sunfield is ready. $report", true)
+                            break
+                        }
+                    }
+                }
+            },
+            .Err(problem) => {
+                if problem != s.regions[i].problem {
+                    marrow.Core.log(.Warn, "Techarium ${s.db.plots[i].name} paused. $problem")
+                }
+                pause_plot(mut s.db.plots[i], mut s.regions[i], problem)
+            },
+        }
+    }
+    if s.clock % 4 == 0 { report_nearby(mut s) }
+    // Host contract (M1): block edits emit immediately via emit_pending, while ledger state
+    // checkpoints every 100 ticks (5s) on clock % 100 == 1 (one tick after the % 4 == 0
+    // advance tick so reconcile confirms Java's ring drain before persisting).
+    if s.clock % 100 == 1 { let _ = save_session(mut s) }
+}

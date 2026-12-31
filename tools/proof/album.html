@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Sunfield · Techarium field journal</title>
+<style>
+:root{--paper:#f4efe1;--gold:#ffd395;--fern:#c2d798;--muted:#acbdb4;--line:#344a42;--panel:#20352f;--rail:clamp(233px,22vw,306px);color:var(--paper);background:#101d19;font:16px/1.5 system-ui,sans-serif}
+*{box-sizing:border-box}
+body{margin:auto;padding:clamp(14px,3vw,38px);max-width:1630px}
+button,a{font:inherit;color:inherit;text-decoration:none;cursor:pointer}
+button{background:none;padding:0;border:0}
+a:hover,button:hover{color:var(--gold)}
+:focus-visible{outline:3px solid var(--gold);outline-offset:3px}
+header,nav,footer,.byline,.controls,.brand{display:flex;align-items:center;gap:14px}
+header,footer,.byline{justify-content:space-between}
+.brand{font:600 22px/1.2 system-ui;letter-spacing:-.7px;gap:10px}
+.brand span{font:italic 21px/1.2 Georgia,serif;color:var(--muted);margin-left:4px}
+.meta,footer,.download,.count{font:12px/1.55 ui-monospace,monospace;letter-spacing:.02em;color:var(--muted)}
+.meta{display:flex;align-items:center;flex-wrap:wrap;gap:4px 14px}
+.meta span{white-space:nowrap}
+nav{margin:20px 0 23px;gap:clamp(16px,3.1vw,50px);border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:thin}
+nav button{padding:8px 0 12px;white-space:nowrap;color:var(--muted);font-size:15px;font-weight:500;border-bottom:3px solid transparent}
+nav button[aria-current]{color:var(--gold);border-color:currentColor}
+nav b{font:12px ui-monospace,monospace;margin-right:7px;color:var(--fern)}
+main{display:grid;gap:clamp(18px,2.3vw,36px);grid-template-columns:minmax(0,1fr) var(--rail)}
+figure{margin:0;min-width:0}
+#original{display:block;position:relative;background:#0a110e;cursor:zoom-in}
+#photo{display:block;width:100%;height:auto;aspect-ratio:16/9;object-fit:contain}
+.byline{margin-top:15px}
+h1{margin:0;font:normal clamp(24px,2.6vw,39px)/1.12 Georgia,serif;letter-spacing:-.025em}
+p{color:#c5d2cb;max-width:75ch;font-size:16px;margin:10px 0 14px;text-wrap:pretty}
+.download,.count{color:var(--gold)}
+.download:hover,footer a:hover{text-decoration:underline}
+.count{min-width:55px;text-align:center}
+.controls{gap:6px;flex-shrink:0}
+.controls button{border:1px solid #52685e;width:39px;height:39px;font-size:21px;line-height:1}
+.controls button:hover{background:var(--panel)}
+#shelf{min-width:0}
+section{display:grid;gap:9px}
+h2{font-size:18px}
+.shot{display:flex;gap:13px;align-items:center;color:var(--muted);padding:7px;font-size:14px;line-height:1.35;border:1px solid transparent}
+.shot img{width:96px;height:auto;flex-shrink:0}
+.shot span{font-weight:550}
+.enhanced .shot img{object-fit:contain}
+.shot:hover{background:var(--panel);color:var(--paper)}
+.shot[aria-current]{background:var(--panel);border-color:#72875b;color:var(--fern)}
+.enhanced section{max-height:calc((min(100vw,1630px) - 108px - var(--rail)) * .5625 + 138px);overflow:auto;scrollbar-width:thin;scrollbar-color:#496355 transparent;padding:3px 7px 4px 3px}
+.enhanced h2,.enhanced small,[hidden]{display:none!important}
+footer{border-top:1px solid var(--line);padding-top:18px;margin-top:25px;flex-wrap:wrap;gap:10px}
+footer a{color:var(--fern)}
+footer div{display:flex;gap:19px;flex-wrap:wrap}
+body:not(.enhanced) main{display:block}
+body:not(.enhanced) .shot span{min-width:23%}
+@media(max-width:975px){
+  main{display:flex;flex-direction:column;gap:12px}
+  .enhanced section{display:flex;gap:4px;max-height:none;overflow-x:auto;scroll-snap-type:x proximity}
+  .shot{display:grid;font-size:13px;flex:0 0 145px;gap:7px;align-content:start;scroll-snap-align:start}
+  .shot img{width:100%}
+  .byline{margin-top:12px}
+  p{font-size:15px;margin:8px 0}
+  nav{margin:12px 0 15px}
+  nav button{font-size:14px}
+  .brand span{display:none}
+}
+@media(max-width:580px){
+  header{align-items:flex-start;flex-direction:column;gap:6px}
+  .meta,footer,.download{font-size:11px}
+  .byline{flex-wrap:wrap;gap:10px}
+  h1{font-size:26px;flex:1 1 175px}
+  .controls button{width:34px;height:36px}
+  .controls{gap:3px}
+  .shot{flex-basis:124px}
+  nav{gap:0 9px;flex-wrap:wrap;justify-content:space-between;overflow:visible}
+  nav button{font-size:12px;padding-bottom:7px}
+  nav b{display:none}
+  .meta{gap:3px 10px;font-size:10.5px}
+  footer div{gap:8px 15px}
+  p{font-size:14px}
+  footer{margin-top:15px}
+}
+</style>
+<body>
+<header>
+  <div class="brand"><svg viewBox="0 0 32 32" width="33" height="33" aria-hidden="true" shape-rendering="crispEdges">
+    <path fill="#a6cc7e" d="M2 6h9v3h4v4h2v-3h3V6h3V3h8v8h-4v3h-7v3h-2v6h-4v-7H7v-3H4v-3H2z"/>
+    <path fill="#e9efa2" d="M2 6h9v3H5v2H2zm21-3h8v3h-8z"/>
+    <path fill="#de925c" d="M6 20h20v4h-3v5H9v-5H6z"/>
+    <path fill="#ffd395" d="M6 20h20v3H6zm4 3h3v4h-3z"/>
+  </svg>Techarium <span>Field journal</span></div>
+  <div class="meta"><span>Minecraft 26.4.1</span><span>Marrow 0.3.25</span><span>Techarium {{version}}</span></div>
+</header>
+<nav id="chapters" aria-label="Chapters"></nav>
+<main>
+  <figure id="viewer" hidden>
+    <a id="original" title="Open the original PNG"><img id="photo" alt="" width="1280" height="720"></a>
+    <figcaption>
+      <div class="byline">
+        <h1 id="name" aria-live="polite"></h1>
+        <div class="controls">
+          <button id="back" aria-label="Previous photograph" title="Previous (left arrow)">←</button>
+          <span class="count" id="counter"></span>
+          <button id="next" aria-label="Next photograph" title="Next (right arrow)">→</button>
+        </div>
+      </div>
+      <p id="caption"></p>
+      <a class="download" id="save" download>↓ Original PNG &nbsp; 1280 × 720</a>
+    </figcaption>
+  </figure>
+  <aside id="shelf" aria-label="Photographs">
+    <!-- photographs -->
+  </aside>
+</main>
+<footer>
+  <span>One headless visit · Original game frames · Use ← → to browse</span>
+  <div><a href="README.md">Session notes</a><a href="captures.json">Image records</a><a href="results.json">Farm data</a><a href="mc-driver/report.json">Marrow report</a></div>
+</footer>
+<script>
+'use strict';
+const byId = id => document.getElementById(id);
+const sections = Array.from(document.querySelectorAll('section'));
+const shots = Array.from(document.querySelectorAll('.shot'));
+const number = n => String(n).padStart(2, '0');
+let current = 0;
+function bringIntoView(element) {
+  const strip = element.parentElement;
+  const target = element.getBoundingClientRect(), bounds = strip.getBoundingClientRect();
+  if (target.top < bounds.top || target.bottom > bounds.bottom)
+    strip.scrollTop += target.top - bounds.top - (bounds.height - target.height) / 2;
+  if (target.left < bounds.left || target.right > bounds.right)
+    strip.scrollLeft += target.left - bounds.left - (bounds.width - target.width) / 2;
+}
+function show(wanted, reveal = true) {
+  const i = (wanted + shots.length) % shots.length;
+  const shot = shots[i], file = shot.getAttribute('href');
+  const title = shot.querySelector('span').textContent;
+  const text = shot.querySelector('small').textContent;
+  shots[current].removeAttribute('aria-current');
+  current = i;
+  shot.setAttribute('aria-current','true');
+  sections.forEach((section, j) => {
+    section.hidden = section !== shot.parentElement;
+    const button = byId('chapters').children[j];
+    if (section.hidden) button.removeAttribute('aria-current');
+    else {
+      button.setAttribute('aria-current','true');
+      if (reveal) bringIntoView(button);
+    }
+  });
+  byId('photo').alt = title + '. ' + text;
+  byId('photo').src = shot.querySelector('img').getAttribute('src');
+  byId('original').href = byId('save').href = file;
+  byId('name').textContent = title;
+  byId('caption').textContent = text;
+  byId('counter').textContent = number(i + 1) + ' / ' + number(shots.length);
+  if (reveal) bringIntoView(shot);
+}
+sections.forEach((section, i) => {
+  const tab = document.createElement('button');
+  const index = document.createElement('b');
+  index.textContent = number(i + 1);
+  tab.append(index, section.querySelector('h2').textContent);
+  tab.onclick = () => show(shots.indexOf(section.querySelector('.shot')));
+  byId('chapters').appendChild(tab);
+});
+shots.forEach((shot, i) => shot.addEventListener('click', event => {
+  if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  show(i);
+}));
+byId('back').onclick = () => show(current - 1);
+byId('next').onclick = () => show(current + 1);
+document.addEventListener('keydown', event => {
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+    event.preventDefault();
+    show(current + (event.key === 'ArrowLeft' ? -1 : 1));
+  }
+});
+document.body.classList.add('enhanced');
+byId('viewer').hidden = false;
+show(0, false);
+</script>
+</body>
+</html>

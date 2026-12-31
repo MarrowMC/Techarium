@@ -1,0 +1,326 @@
+namespace ui_art
+
+// Atlas painters for the canonical 256x256 GUI sprite atlas (almanac.png),
+// in pure Blood: the honey-oak desk, HUD toast, cedar and bin wells,
+// Mojang single-bevel buttons, protruding tabs, mineral slots, and
+// hand-pixelled icons, composited in the same order onto a transparent
+// canvas. Ink and slice geometry live in palette.blood.
+
+priv fn rect(mut img: kit.Image, x: i32, y: i32, w: i32, h: i32, c: kit.Rgba) {
+    if w <= 0i32 || h <= 0i32 {
+        return
+    }
+    img.fill_rect(x, y, x + w, y + h, c)
+}
+
+priv fn notch_corners(mut img: kit.Image, x: i32, y: i32, w: i32, h: i32) {
+    img.set_i32(x, y, kit.TRANSPARENT)
+    img.set_i32(x + w - 1i32, y, kit.TRANSPARENT)
+    img.set_i32(x, y + h - 1i32, kit.TRANSPARENT)
+    img.set_i32(x + w - 1i32, y + h - 1i32, kit.TRANSPARENT)
+}
+
+priv fn pin(mut img: kit.Image, cx: i32, cy: i32, dx: i32, dy: i32) {
+    img.set_i32(cx, cy, ui_color("brass"))
+    img.set_i32(cx + dx, cy, ui_color("cop_body"))
+    img.set_i32(cx, cy + dy, ui_color("cop_body"))
+}
+
+priv fn paint_oak_stone_desk(mut img: kit.Image, ox: i32, oy: i32, w: i32, h: i32) {
+    rect(mut img, ox, oy, w, h, ui_color("oak_ink"))
+    notch_corners(mut img, ox, oy, w, h)
+    rect(mut img, ox + 1i32, oy + 1i32, w - 2i32, h - 2i32, ui_color("oak_body"))
+    img.set_i32(ox + 1i32, oy + 1i32, ui_color("oak_ink"))
+    img.set_i32(ox + w - 2i32, oy + 1i32, ui_color("oak_ink"))
+    img.set_i32(ox + 1i32, oy + h - 2i32, ui_color("oak_ink"))
+    img.set_i32(ox + w - 2i32, oy + h - 2i32, ui_color("oak_ink"))
+    rect(mut img, ox + 2i32, oy + 1i32, w - 4i32, 1i32, ui_color("oak_glint"))
+    rect(mut img, ox + 1i32, oy + 2i32, 1i32, h - 4i32, ui_color("oak_glint"))
+    rect(mut img, ox + 2i32, oy + 2i32, w - 4i32, 1i32, ui_color("oak_hi"))
+    rect(mut img, ox + 2i32, oy + 2i32, 1i32, h - 4i32, ui_color("oak_hi"))
+    rect(mut img, ox + 2i32, oy + h - 2i32, w - 4i32, 1i32, ui_color("oak_dark"))
+    rect(mut img, ox + w - 2i32, oy + 2i32, 1i32, h - 4i32, ui_color("oak_dark"))
+    rect(mut img, ox + 9i32, oy + 3i32, w - 18i32, 1i32, ui_color("oak_mid"))
+    rect(mut img, ox + 9i32, oy + h - 3i32, w - 18i32, 1i32, ui_color("oak_mid"))
+    rect(mut img, ox + 3i32, oy + 9i32, 1i32, h - 18i32, ui_color("oak_mid"))
+    rect(mut img, ox + w - 3i32, oy + 9i32, 1i32, h - 18i32, ui_color("oak_mid"))
+    rect(mut img, ox + 5i32, oy + 5i32, w - 10i32, 1i32, ui_color("oak_dark"))
+    rect(mut img, ox + 5i32, oy + 5i32, 1i32, h - 10i32, ui_color("oak_dark"))
+    rect(mut img, ox + 6i32, oy + h - 6i32, w - 11i32, 1i32, ui_color("oak_hi"))
+    rect(mut img, ox + w - 6i32, oy + 6i32, 1i32, h - 11i32, ui_color("oak_hi"))
+    rect(mut img, ox + 6i32, oy + 6i32, w - 12i32, h - 12i32, ui_color("stone"))
+    rect(mut img, ox + 6i32, oy + 6i32, w - 12i32, 1i32, ui_color("stone_mid"))
+    rect(mut img, ox + 6i32, oy + 6i32, 1i32, h - 12i32, ui_color("stone_mid"))
+    pin(mut img, ox + 3i32, oy + 3i32, 1i32, 1i32)
+    pin(mut img, ox + w - 4i32, oy + 3i32, -1i32, 1i32)
+    pin(mut img, ox + 3i32, oy + h - 4i32, 1i32, -1i32)
+    pin(mut img, ox + w - 4i32, oy + h - 4i32, -1i32, -1i32)
+}
+
+priv fn paint_protruding_tab(mut img: kit.Image, ox: i32, oy: i32, w: i32, h: i32, active: bool, cloth: bool) {
+    let ink: kit.Rgba = ui_color("oak_ink")
+    let rim_hi: kit.Rgba = ui_color("oak_glint")
+    let rim_body: kit.Rgba = ui_color("oak_body")
+    let rim_dark: kit.Rgba = ui_color("oak_dark")
+    let inner_hi: kit.Rgba = ui_color("stone_hi")
+    let inner: kit.Rgba = ui_color("stone")
+    let face: kit.Rgba = ui_color("stone_well")
+    let face_hi: kit.Rgba = ui_color("stone")
+    let face_shade: kit.Rgba = ui_color("stone_shade")
+    if cloth {
+        ink = ui_color("cloth_ink")
+        rim_hi = ui_color("cloth_hi")
+        rim_body = ui_color("cloth_body")
+        rim_dark = ui_color("cloth_dark")
+        inner_hi = ui_color("paper_hi")
+        inner = ui_color("paper")
+        face = ui_color("#d4cbb8")
+        face_hi = ui_color("#e5decb")
+        face_shade = ui_color("#a89d86")
+    }
+    if active {
+        rect(mut img, ox, oy, w, h, ink)
+        img.set_i32(ox, oy, kit.TRANSPARENT)
+        img.set_i32(ox + w - 1i32, oy, kit.TRANSPARENT)
+        rect(mut img, ox + 1i32, oy + 1i32, w - 2i32, h - 1i32, rim_body)
+        img.set_i32(ox + 1i32, oy + 1i32, ink)
+        img.set_i32(ox + w - 2i32, oy + 1i32, ink)
+        rect(mut img, ox + 2i32, oy + 1i32, w - 4i32, 1i32, rim_hi)
+        rect(mut img, ox + 1i32, oy + 2i32, 1i32, h - 2i32, rim_hi)
+        rect(mut img, ox + w - 2i32, oy + 2i32, 1i32, h - 2i32, rim_dark)
+        rect(mut img, ox + 3i32, oy + 3i32, w - 6i32, h - 3i32, inner)
+        rect(mut img, ox + 3i32, oy + 3i32, w - 6i32, 1i32, inner_hi)
+        rect(mut img, ox + 3i32, oy + 3i32, 1i32, h - 3i32, inner_hi)
+    } else {
+        rect(mut img, ox, oy, w, h, ink)
+        img.set_i32(ox, oy, kit.TRANSPARENT)
+        img.set_i32(ox + w - 1i32, oy, kit.TRANSPARENT)
+        rect(mut img, ox + 1i32, oy + 1i32, w - 2i32, h - 1i32, face)
+        img.set_i32(ox + 1i32, oy + 1i32, ink)
+        img.set_i32(ox + w - 2i32, oy + 1i32, ink)
+        rect(mut img, ox + 2i32, oy + 1i32, w - 4i32, 1i32, face_hi)
+        rect(mut img, ox + 1i32, oy + 2i32, 1i32, h - 2i32, face_hi)
+        rect(mut img, ox + w - 2i32, oy + 2i32, 1i32, h - 2i32, face_shade)
+        rect(mut img, ox + 1i32, oy + h - 1i32, w - 2i32, 1i32, face_shade)
+    }
+}
+
+priv fn paint_mojang_button(mut img: kit.Image, ox: i32, oy: i32, w: i32, h: i32, face: kit.Rgba, top: kit.Rgba, bot: kit.Rgba, has_outer: bool, outer: kit.Rgba) {
+    if has_outer {
+        rect(mut img, ox, oy, w, h, outer)
+        rect(mut img, ox + 1i32, oy + 1i32, w - 2i32, h - 2i32, face)
+        rect(mut img, ox + 1i32, oy + 1i32, w - 2i32, 1i32, top)
+        rect(mut img, ox + 1i32, oy + 1i32, 1i32, h - 2i32, top)
+        rect(mut img, ox + 1i32, oy + h - 2i32, w - 2i32, 1i32, bot)
+        rect(mut img, ox + w - 2i32, oy + 1i32, 1i32, h - 2i32, bot)
+    } else {
+        rect(mut img, ox, oy, w, h, face)
+        rect(mut img, ox, oy, w - 1i32, 1i32, top)
+        rect(mut img, ox, oy, 1i32, h - 1i32, top)
+        rect(mut img, ox, oy + h - 1i32, w, 1i32, bot)
+        rect(mut img, ox + w - 1i32, oy, 1i32, h, bot)
+    }
+}
+
+priv fn paint_well(mut img: kit.Image, ox: i32, oy: i32, w: i32, h: i32, fill: kit.Rgba, top_dark: kit.Rgba, bot_hi: kit.Rgba) {
+    rect(mut img, ox, oy, w, h, fill)
+    rect(mut img, ox, oy, w - 1i32, 1i32, top_dark)
+    rect(mut img, ox, oy, 1i32, h - 1i32, top_dark)
+    rect(mut img, ox + 1i32, oy + h - 1i32, w - 1i32, 1i32, bot_hi)
+    rect(mut img, ox + w - 1i32, oy + 1i32, 1i32, h - 1i32, bot_hi)
+    img.set_i32(ox + w - 1i32, oy, fill)
+    img.set_i32(ox, oy + h - 1i32, fill)
+}
+
+priv fn paint_slot(mut img: kit.Image, ox: i32, oy: i32, selected: bool) {
+    if selected {
+        rect(mut img, ox, oy, 18i32, 18i32, ui_color("slot_sel_rim"))
+        rect(mut img, ox + 1i32, oy + 1i32, 16i32, 16i32, ui_color("slot_sel_bg"))
+        rect(mut img, ox + 1i32, oy + 1i32, 16i32, 1i32, ui_color("paper_hi"))
+        rect(mut img, ox + 1i32, oy + 1i32, 1i32, 16i32, ui_color("paper_hi"))
+    } else {
+        rect(mut img, ox, oy, 18i32, 18i32, ui_color("slot_fill"))
+        rect(mut img, ox, oy, 17i32, 1i32, ui_color("slot_shadow"))
+        rect(mut img, ox, oy, 1i32, 17i32, ui_color("slot_shadow"))
+        rect(mut img, ox + 1i32, oy + 17i32, 17i32, 1i32, ui_color("slot_hi"))
+        rect(mut img, ox + 17i32, oy + 1i32, 1i32, 17i32, ui_color("slot_hi"))
+        img.set_i32(ox + 17i32, oy, ui_color("slot_fill"))
+        img.set_i32(ox, oy + 17i32, ui_color("slot_fill"))
+    }
+}
+
+priv fn paint_hud_toast(mut img: kit.Image, ox: i32, oy: i32, w: i32, h: i32) {
+    rect(mut img, ox, oy, w, h, ui_color("oak_ink"))
+    img.set_i32(ox, oy, kit.TRANSPARENT)
+    img.set_i32(ox + 1i32, oy, kit.TRANSPARENT)
+    img.set_i32(ox, oy + 1i32, kit.TRANSPARENT)
+    img.set_i32(ox + w - 1i32, oy, kit.TRANSPARENT)
+    img.set_i32(ox + w - 2i32, oy, kit.TRANSPARENT)
+    img.set_i32(ox + w - 1i32, oy + 1i32, kit.TRANSPARENT)
+    img.set_i32(ox, oy + h - 1i32, kit.TRANSPARENT)
+    img.set_i32(ox + 1i32, oy + h - 1i32, kit.TRANSPARENT)
+    img.set_i32(ox, oy + h - 2i32, kit.TRANSPARENT)
+    img.set_i32(ox + w - 1i32, oy + h - 1i32, kit.TRANSPARENT)
+    img.set_i32(ox + w - 2i32, oy + h - 1i32, kit.TRANSPARENT)
+    img.set_i32(ox + w - 1i32, oy + h - 2i32, kit.TRANSPARENT)
+    img.set_i32(ox + 1i32, oy + 1i32, ui_color("oak_ink"))
+    img.set_i32(ox + w - 2i32, oy + 1i32, ui_color("oak_ink"))
+    img.set_i32(ox + 1i32, oy + h - 2i32, ui_color("oak_ink"))
+    img.set_i32(ox + w - 2i32, oy + h - 2i32, ui_color("oak_ink"))
+    rect(mut img, ox + 2i32, oy + 1i32, w - 4i32, h - 2i32, ui_color("oak_body"))
+    rect(mut img, ox + 1i32, oy + 2i32, w - 2i32, h - 4i32, ui_color("oak_body"))
+    rect(mut img, ox + 2i32, oy + 1i32, w - 4i32, 1i32, ui_color("oak_hi"))
+    rect(mut img, ox + 1i32, oy + 2i32, 1i32, h - 4i32, ui_color("oak_hi"))
+    rect(mut img, ox + 2i32, oy + h - 2i32, w - 4i32, 1i32, ui_color("oak_dark"))
+    rect(mut img, ox + w - 2i32, oy + 2i32, 1i32, h - 4i32, ui_color("oak_dark"))
+    rect(mut img, ox + 3i32, oy + 3i32, w - 6i32, h - 6i32, ui_color("stone_hi"))
+    rect(mut img, ox + 4i32, oy + 4i32, w - 8i32, h - 8i32, ui_color("stone"))
+}
+
+priv fn stamp(mut atlas: kit.Image, pattern: str, pal: Map<u8, kit.Rgba>, dx: i32, dy: i32) {
+    let icon: kit.Image = kit.grid_image(pattern, pal)
+    atlas.composite(icon, dx, dy)
+}
+
+priv fn stamp_arrow(mut atlas: kit.Image) {
+    let pal: Map<u8, kit.Rgba> = Map.new<u8, kit.Rgba>()
+    pal.insert('.', kit.TRANSPARENT)
+    pal.insert('k', kit.hex_rgba("#4f4a43"))
+    pal.insert('p', kit.hex_rgba("#c79a57"))
+    pal.insert('d', kit.hex_rgba("#9f7339"))
+    pal.insert('m', kit.hex_rgba("#785327"))
+    stamp(mut atlas, "..........k.....\n..........kk....\n.kkkkkkkkkdkk...\n.kppppppppppkk..\n.kpppppppppppk..\n.kddddddddddmk..\n.kkkkkkkkkmmk...\n..........mk....\n..........k.....", pal, 0i32, 106i32)
+}
+
+priv fn stamp_tack(mut atlas: kit.Image) {
+    let pal: Map<u8, kit.Rgba> = Map.new<u8, kit.Rgba>()
+    pal.insert('.', kit.TRANSPARENT)
+    pal.insert('k', kit.hex_rgba("#3c2114"))
+    pal.insert('B', kit.hex_rgba("#f4d484"))
+    pal.insert('b', kit.hex_rgba("#d29648"))
+    pal.insert('c', kit.hex_rgba("#94552b"))
+    stamp(mut atlas, ".kkk.\nkBBbk\nkBbck\nkccck\n.kkk.", pal, 20i32, 106i32)
+}
+
+priv fn stamp_page_next(mut atlas: kit.Image) {
+    let pal: Map<u8, kit.Rgba> = Map.new<u8, kit.Rgba>()
+    pal.insert('.', kit.TRANSPARENT)
+    pal.insert('k', kit.hex_rgba("#3f382e"))
+    pal.insert('p', kit.hex_rgba("#d5ab66"))
+    pal.insert('d', kit.hex_rgba("#a77c3e"))
+    stamp(mut atlas, "..........kk......\n..........kpk.....\n..kkkkkkkkkppk....\n.kppppppppppppk...\n.kpppppppppppppk..\n.kddddddddddddk...\n..kkkkkkkkkddk....\n..........kdk.....\n..........kk......", pal, 30i32, 106i32)
+}
+
+priv fn stamp_page_prev(mut atlas: kit.Image) {
+    let pal: Map<u8, kit.Rgba> = Map.new<u8, kit.Rgba>()
+    pal.insert('.', kit.TRANSPARENT)
+    pal.insert('k', kit.hex_rgba("#3f382e"))
+    pal.insert('p', kit.hex_rgba("#d5ab66"))
+    pal.insert('d', kit.hex_rgba("#a77c3e"))
+    let img: kit.Image = kit.grid_image("..........kk......\n..........kpk.....\n..kkkkkkkkkppk....\n.kppppppppppppk...\n.kpppppppppppppk..\n.kddddddddddddk...\n..kkkkkkkkkddk....\n..........kdk.....\n..........kk......", pal)
+    let flipped: kit.Image = img.flip_h()
+    atlas.composite(flipped, 52i32, 106i32)
+}
+
+priv fn stamp_refresh(mut atlas: kit.Image) {
+    let pal: Map<u8, kit.Rgba> = Map.new<u8, kit.Rgba>()
+    pal.insert('.', kit.TRANSPARENT)
+    pal.insert('k', kit.hex_rgba("#47423c"))
+    stamp(mut atlas, "..kkkkk..\n.k....kk.\nk....kkk.\nk........\nk.......k\nk.......k\n.k.....k.\n..kkkkk..\n.........", pal, 74i32, 106i32)
+}
+
+priv fn stamp_close(mut atlas: kit.Image) {
+    let pal: Map<u8, kit.Rgba> = Map.new<u8, kit.Rgba>()
+    pal.insert('.', kit.TRANSPARENT)
+    pal.insert('k', kit.hex_rgba("#47423c"))
+    stamp(mut atlas, ".........\n.kk...kk.\n..kk.kk..\n...kkk...\n...kkk...\n..kk.kk..\n.kk...kk.\n.........\n.........", pal, 88i32, 106i32)
+}
+
+priv fn stamp_lens(mut atlas: kit.Image) {
+    let pal: Map<u8, kit.Rgba> = Map.new<u8, kit.Rgba>()
+    pal.insert('.', kit.TRANSPARENT)
+    pal.insert('k', kit.hex_rgba("#59534b"))
+    stamp(mut atlas, "..kkkk...\n.k....k..\nk......k.\nk......k.\n.k....k..\n..kkkkk..\n......kk.\n.......kk\n.........", pal, 102i32, 106i32)
+}
+
+priv fn stamp_compass(mut atlas: kit.Image) {
+    let pal: Map<u8, kit.Rgba> = Map.new<u8, kit.Rgba>()
+    pal.insert('.', kit.TRANSPARENT)
+    pal.insert('r', kit.hex_rgba("#8e252c"))
+    pal.insert('R', kit.hex_rgba("#c84b47"))
+    pal.insert('k', kit.hex_rgba("#3b3630"))
+    pal.insert('b', kit.hex_rgba("#d8aa5a"))
+    pal.insert('s', kit.hex_rgba("#5d564f"))
+    pal.insert('S', kit.hex_rgba("#8a8177"))
+    stamp(mut atlas, ".....r.....\n....rRr....\n....rRr....\n...krrrk...\n.kk..k..kk.\nkbbkkbkkbbk\n.kk..k..kk.\n...ksssk...\n....sSs....\n....sSs....\n.....s.....", pal, 116i32, 106i32)
+}
+
+priv fn stamp_sprout(mut atlas: kit.Image) {
+    let pal: Map<u8, kit.Rgba> = Map.new<u8, kit.Rgba>()
+    pal.insert('.', kit.TRANSPARENT)
+    pal.insert('s', kit.hex_rgba("#366c49"))
+    pal.insert('l', kit.hex_rgba("#589137"))
+    pal.insert('L', kit.hex_rgba("#8ec049"))
+    pal.insert('k', kit.hex_rgba("#4f261e"))
+    pal.insert('c', kit.hex_rgba("#9c4f31"))
+    pal.insert('C', kit.hex_rgba("#c87148"))
+    pal.insert('K', kit.hex_rgba("#e5a664"))
+    stamp(mut atlas, "........llL...\n..llL..lLLl...\n.lLLLl.lLl....\n..llLLls......\n.....lss......\n......s.......\n......s.......\n..kKKKKKKKk...\n..kCcCCcCCk...\n...kCCCCck....\n...kCccCck....\n...kccccck....\n....kkkkk.....\n..............", pal, 132i32, 106i32)
+}
+
+priv fn stamp_mini_bot(mut atlas: kit.Image) {
+    let pal: Map<u8, kit.Rgba> = Map.new<u8, kit.Rgba>()
+    pal.insert('.', kit.TRANSPARENT)
+    pal.insert('g', kit.hex_rgba("#9e6e2b"))
+    pal.insert('G', kit.hex_rgba("#ddb652"))
+    pal.insert('e', kit.hex_rgba("#2e5e3f"))
+    pal.insert('E', kit.hex_rgba("#7adac0"))
+    pal.insert('k', kit.hex_rgba("#3b2c20"))
+    pal.insert('L', kit.hex_rgba("#e5decb"))
+    pal.insert('l', kit.hex_rgba("#bfb59e"))
+    pal.insert('c', kit.hex_rgba("#b8633e"))
+    pal.insert('v', kit.hex_rgba("#1d2226"))
+    pal.insert('p', kit.hex_rgba("#dd8658"))
+    stamp(mut atlas, "...gggggg...\n..gGGggGGg..\n.eeeeeeeeee.\n.gGGGGGGGGg.\n..kLLLLLLk..\n.ckvvvvvvkc.\n.ckvEevEvkc.\n.ckvpvvpvkc.\n..kllllllk..\n....kcck....\n............\n............", pal, 150i32, 106i32)
+}
+
+pub fn build_ui_atlas() -> kit.Image {
+    let atlas: kit.Image = kit.Image.new(256u32, 256u32)
+    paint_oak_stone_desk(mut atlas, 0i32, 0i32, 48i32, 48i32)
+    paint_hud_toast(mut atlas, 52i32, 0i32, 48i32, 32i32)
+    paint_well(mut atlas, 104i32, 0i32, 24i32, 24i32, ui_color("tray_mid"), ui_color("tray_ink"), ui_color("oak_hi"))
+    paint_well(mut atlas, 132i32, 0i32, 24i32, 24i32, ui_color("stone_well"), ui_color("stone_shade"), ui_color("stone_hi"))
+    paint_mojang_button(mut atlas, 0i32, 54i32, 24i32, 18i32, ui_color("stone_mid"), ui_color("stone_hi"), ui_color("#a9a49a"), true, ui_color("stone_shade"))
+    paint_mojang_button(mut atlas, 28i32, 54i32, 24i32, 18i32, ui_color("stone_hover"), ui_color("#f7f5ef"), ui_color("#b4afa5"), true, ui_color("stone_shade"))
+    paint_mojang_button(mut atlas, 56i32, 54i32, 24i32, 18i32, ui_color("stone_dark"), ui_color("#47443e"), ui_color("stone_shade"), true, ui_color("stone_deep"))
+    paint_mojang_button(mut atlas, 84i32, 54i32, 24i32, 18i32, ui_color("#d4d1c9"), ui_color("#dfddd6"), ui_color("#c6c3ba"), true, ui_color("stone_rule"))
+    paint_mojang_button(mut atlas, 112i32, 54i32, 24i32, 18i32, ui_color("em_body"), ui_color("em_hi"), ui_color("em_dark"), true, ui_color("em_ink"))
+    paint_mojang_button(mut atlas, 140i32, 54i32, 24i32, 18i32, ui_color("em_hover"), ui_color("#79b385"), ui_color("em_dark"), true, ui_color("em_ink"))
+    paint_protruding_tab(mut atlas, 0i32, 78i32, 28i32, 22i32, true, false)
+    paint_protruding_tab(mut atlas, 32i32, 80i32, 28i32, 19i32, false, false)
+    paint_protruding_tab(mut atlas, 64i32, 78i32, 28i32, 22i32, true, true)
+    paint_protruding_tab(mut atlas, 96i32, 80i32, 28i32, 19i32, false, true)
+    paint_slot(mut atlas, 130i32, 78i32, false)
+    paint_slot(mut atlas, 152i32, 78i32, true)
+    stamp_arrow(mut atlas)
+    stamp_tack(mut atlas)
+    stamp_page_next(mut atlas)
+    stamp_page_prev(mut atlas)
+    stamp_refresh(mut atlas)
+    stamp_close(mut atlas)
+    stamp_lens(mut atlas)
+    stamp_compass(mut atlas)
+    stamp_sprout(mut atlas)
+    stamp_mini_bot(mut atlas)
+    atlas
+}
+
+pub fn build(out_dir: str, quiet: bool) needs { std.sys.Fs, std.sys.Stdio } fails { kit.ToolError } {
+    let atlas: kit.Image = build_ui_atlas()
+    assert atlas.width == 256u32 && atlas.height == 256u32
+    let dest: str = kit.path_join(out_dir, "assets/techarium/textures/gui/almanac.png")
+    kit.write_png(dest, atlas)?
+    if !quiet {
+        kit.print_line(dest)
+    }
+}

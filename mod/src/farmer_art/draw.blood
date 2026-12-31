@@ -1,0 +1,173 @@
+namespace techarium
+
+// Eighteen model pixels to the block leaves clearance for the brim and
+// grippers in a one-block lane. The bottom of the tread pads is y = 4.2.
+priv const FARMER_PIXEL: f32 = 1.0f32 / 18.0f32
+
+@derive(Copy)
+priv struct FarmerJoint {
+    position: math.V3
+    rotation: anim.Quat
+    light: (u8, u8)
+}
+
+priv fn FarmerJoint.moved(j: FarmerJoint, x: f32, y: f32, z: f32) -> FarmerJoint {
+    let offset = anim.quat_rotate_vec(j.rotation, math.v3(x, y, z))
+    FarmerJoint {
+        position: math.v3_add(j.position, math.v3_scale(offset, FARMER_PIXEL))
+        rotation: j.rotation
+        light: j.light
+    }
+}
+
+priv fn FarmerJoint.rotated(j: FarmerJoint, q: anim.Quat) -> FarmerJoint {
+    FarmerJoint { position: j.position, rotation: anim.quat_mul(j.rotation, q), light: j.light }
+}
+
+priv fn FarmerJoint.angled(j: FarmerJoint, x: f32, y: f32, z: f32) -> FarmerJoint {
+    j.rotated(anim.quat_from_euler_zyx(x * math.DEG_TO_RAD, y * math.DEG_TO_RAD, z * math.DEG_TO_RAD))
+}
+
+priv fn FarmerJoint.instance(j: FarmerJoint) -> marrow.MeshInstance {
+    let q = j.rotation
+    marrow.MeshInstance {
+        rel_pos_sx: [j.position.x, j.position.y, j.position.z, FARMER_PIXEL]
+        quat: [q.x, q.y, q.z, q.w]
+        scale_yz: [FARMER_PIXEL, FARMER_PIXEL]
+        uv_rect: [0u16, 0u16, 65535u16, 65535u16]
+        rgba_le: 0xFFFFFFFFu32
+        light_mat: [j.light.0, j.light.1, 0u8, 255u8]
+        meta: [0u16, 0u16, marrow.MESH_FLAG_WORLD_LIT | marrow.MESH_FLAG_FOG, 0u16]
+    }
+}
+
+priv fn farmer_part(mesh: u32, instance: marrow.MeshInstance) -> u32 needs { marrow.Gpu } {
+    let batch: [marrow.MeshInstance; 1] = [instance]
+    marrow.Gpu.mesh_draw_instanced(mesh, batch)
+    1
+}
+
+priv fn FarmerJoint.wheel(j: FarmerJoint, x: f32, y: f32, angle: f32) -> marrow.MeshInstance {
+    j.moved(x, y, 0.0f32).rotated(anim.quat_from_euler_zyx(0.0f32, 0.0f32, angle)).instance()
+}
+
+priv fn FarmerArt.tracks(art: FarmerArt, base: FarmerJoint, rolled: f32) -> u32 needs { marrow.Gpu } {
+    // Moving by one pitch exchanges adjacent pads. Keep a single mesh for
+    // all 18 pairs and submit the entire loop as one instance batch.
+    let turns = rolled / art.pitch
+    let phase = ((turns - std.f32.floor(turns)) * 8.0f32 + 0.5f32).to_u64() % 8
+    let shoes: [marrow.MeshInstance; 18] = [base.instance(); 18]
+    let i: u64 = 0
+    while i < shoes.len() {
+        let link = art.links[phase * shoes.len() + i]
+        let q = anim.Quat { x: 0.0f32, y: 0.0f32, z: link.z, w: link.w }
+        shoes[i] = base.moved(link.x, link.y, 0.0f32).rotated(q).instance()
+        i += 1
+    }
+    marrow.Gpu.mesh_draw_instanced(art.parts[FARMER_SHOE], shoes)
+    let rollers: [marrow.MeshInstance; 3] = [
+        base.wheel(-2.2f32, 5.98f32, -rolled / 0.8f32),
+        base.wheel(0.0f32, 5.98f32, -rolled / 0.8f32),
+        base.wheel(2.2f32, 5.98f32, -rolled / 0.8f32),
+    ]
+    marrow.Gpu.mesh_draw_instanced(art.parts[FARMER_ROLLER], rollers)
+    let count = shoes.len().to_u32() + rollers.len().to_u32()
+    count += farmer_part(art.parts[FARMER_IDLER], base.wheel(3.4f32, 7.2f32, -rolled / 1.6f32))
+    count += farmer_part(art.parts[FARMER_DRIVE], base.wheel(-3.4f32, 7.328172f32, art.drive - rolled / 1.7218284f32))
+    count
+}
+
+priv fn FarmerArt.arm(art: FarmerArt, body: FarmerJoint, arm: FarmerArm, side: f32) -> u32 needs { marrow.Gpu } {
+    let shoulder = body.moved(-2.5f32, 5.5f32, side * 5.0f32).angled(-side * arm.outward, 0.0f32, arm.shoulder)
+    let elbow = shoulder.moved(0.0f32, -5.0f32, -side * 0.03f32).angled(side * arm.inward, 0.0f32, arm.elbow)
+    let hand = elbow.moved(0.0f32, -4.0f32 - arm.extension, -side * 0.03f32).angled(arm.roll, arm.sweep, arm.wrist)
+    // Only the piston extends. The hand and tool stay rigid at its far end.
+    let fore = elbow.instance()
+    fore.scale_yz[0] *= 1.0f32 + arm.extension / 3.0f32
+    let count = farmer_part(art.parts[FARMER_UPPER], shoulder.instance())
+    count += farmer_part(art.parts[FARMER_FORE], fore)
+    if arm.deploy > 0.02f32 {
+        count += farmer_part(art.parts[FARMER_GRIP], hand.instance())
+        let tool = hand.instance()
+        tool.rel_pos_sx[3] *= arm.deploy
+        tool.scale_yz[0] *= arm.deploy
+        tool.scale_yz[1] *= arm.deploy
+        count += farmer_part(art.parts[arm.tool], tool)
+    } else {
+        let slot = if side > 0.0f32 { FARMER_RIGHT } else { FARMER_LEFT }
+        count += farmer_part(art.parts[slot], hand.instance())
+    }
+    count
+}
+
+priv fn FarmerArt.upper(art: FarmerArt, base: FarmerJoint, p: FarmerPose) -> u32 needs { marrow.Gpu } {
+    let r = p.rig()
+    let pivot = base.moved(0.0f32, 8.0f32, 0.0f32)
+    let body = pivot.moved(0.0f32, r.lift, 0.0f32).angled(0.0f32, r.turn, r.lean)
+    let torso = body.instance()
+    torso.rgba_le = marrow.pack_rgba_le((p.tint << 8u32) | 0xFFu32)
+    let count = farmer_part(art.parts[FARMER_BODY], torso)
+    if r.lift > 0.0f32 {
+        let post = pivot.instance()
+        post.scale_yz[0] *= (r.lift + 0.7f32) / 9.0f32
+        count += farmer_part(art.parts[FARMER_LIFT], post)
+    }
+    if p.load > 0 {
+        // Keep the bottom anchored to the rim, nine pixels above the waist.
+        // The higher floor keeps the crate slats visible on a light load.
+        let ratio = p.load.to_f32() / std.num.max(p.capacity, 1u32).to_f32()
+        let fill = 0.42f32 + 0.58f32 * std.f32.sqrt(math.clamp01(ratio))
+        let cargo = body.moved(0.0f32, 9.0f32 * (1.0f32 - fill), 0.0f32).instance()
+        cargo.scale_yz[0] *= fill
+        count += farmer_part(art.parts[FARMER_LOAD], cargo)
+    }
+    let neck = body.moved(0.5f32, 9.0f32, 0.0f32).angled(0.0f32, 0.0f32, r.neck)
+    let head = neck.moved(0.0f32, 2.6f32, 0.0f32).angled(0.0f32, r.look, r.tilt)
+    count += farmer_part(art.parts[FARMER_NECK], neck.instance())
+    count += farmer_part(art.parts[FARMER_HEAD], head.instance())
+    let eyes = head.instance()
+    if p.action == .Sleep || std.f32.sin(p.ticks * 0.074f32) > 0.998f32 {
+        eyes.rgba_le = 0xFF26334Du32
+    } else {
+        eyes.light_mat[2] = marrow.encode_hdr_q3_5(1.6f32)
+    }
+    count += farmer_part(art.parts[FARMER_EYES], eyes)
+    count += art.arm(body, r.work, 1.0f32)
+    count += art.arm(body, r.other, -1.0f32)
+    count
+}
+
+/// Call in WorldRenderInstanced for a Farmer in the camera's dimension.
+/// Returns the number of instances queued, or zero if culled or unavailable.
+pub fn draw_farmer(mut art: FarmerArt, pose: FarmerPose) -> u32 needs { marrow.Gpu, marrow.Assets } {
+    let cam = marrow.Gpu.camera_pose()
+    // Subtract in double precision to preserve sub-block motion far from spawn.
+    let delta = math.v3((pose.x - cam.x).to_f32(), (pose.y - cam.y).to_f32(), (pose.z - cam.z).to_f32())
+    let distance2 = math.v3_dot(delta, delta)
+    if !(distance2 <= 64.0f32 * 64.0f32) || !std.f32.is_finite(pose.yaw) || !std.f32.is_finite(pose.ticks) { return 0 }
+    let rolled = pose.rolled()
+    if !std.f32.is_finite(rolled) || !art.ready() { return 0 }
+    let base = FarmerJoint {
+        position: math.v3(delta.x, delta.y - 4.2f32 * FARMER_PIXEL, delta.z)
+        rotation: anim.quat_from_euler_zyx(0.0f32, -(90.0f32 + pose.yaw) * math.DEG_TO_RAD, 0.0f32)
+        light: (marrow.pack_mesh_light(pose.light.0), marrow.pack_mesh_light(pose.light.1))
+    }
+    let count = art.upper(base, pose)
+    if distance2 > 20.0f32 * 20.0f32 {
+        count += farmer_part(art.parts[FARMER_DISTANT], base.instance())
+    } else {
+        count += farmer_part(art.parts[FARMER_FRAME], base.instance())
+        count += art.tracks(base, rolled)
+    }
+    let lamps = base.instance()
+    if pose.action == .Sleep {
+        lamps.rgba_le = 0xFF333333u32
+    } else if pose.action == .Blocked {
+        lamps.rgba_le = 0xFF207AFFu32
+        let pulse = 0.95f32 + 0.45f32 * std.f32.sin(pose.ticks * 0.35f32)
+        lamps.light_mat[2] = marrow.encode_hdr_q3_5(pulse)
+    } else {
+        lamps.light_mat[2] = marrow.encode_hdr_q3_5(1.1f32)
+    }
+    count + farmer_part(art.parts[FARMER_LIGHTS], lamps)
+}

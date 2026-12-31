@@ -1,0 +1,342 @@
+namespace proof
+
+// Kitchen phases of the shared world visit: worker, tomato slices, oven,
+// kitchen screens, orders and shared stock helpers.
+priv struct StarterDone {
+    pub evidence: str
+    pub planting_tick: i64
+}
+
+priv struct GrowthDone {
+    pub evidence: str
+    pub dry_ticks: i64
+    pub dry_potatoes: i64
+}
+priv fn stock_of(mut live: Live, store: str, item: str) -> i64 needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { kit.ToolError } {
+    let message: str = visit_command(mut live, "stock $store $item", .Some("available of"))?
+    let pair: (i64, i64) = run_parse_stock(message)?
+    if pair.0 != pair.1 {
+        fail kit.tool_err("Stock receipt mismatch: $message")
+    }
+    pair.1
+}
+
+priv fn store_one(mut live: Live, item: str) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { kit.ToolError } {
+    let player: std.json.Value = jfield(jfield(live_state(mut live)?, "server")?, "player")?
+    let stacks: std.json.Value = jfield(player, "inventory")?
+    let slot: i64 = -1i64
+    let n: u64 = jlist_len(stacks)
+    let i: u64 = 0u64
+    while i < n {
+        let s: std.json.Value = jlist_at(stacks, i)?
+        if jstr_field(s, "id")? == item && ji64_field(s, "slot")? >= 0i64 && ji64_field(s, "slot")? <= 6i64 {
+            slot = ji64_field(s, "slot")?
+            break
+        }
+        i += 1u64
+    }
+    if slot < 0i64 {
+        fail kit.tool_err("No harvested $item in hand slots")
+    }
+    live_slot(mut live, slot)?
+    live_wait_ticks(mut live, 3i64)?
+    let before: i64 = live_obs_count(mut live, item)?
+    visit_command(mut live, "put 1", .Some("Stored 1 $item"))?
+    let deadline: u64 = poll_deadline(8u64)
+    loop {
+        if live_obs_count(mut live, item)? == before - 1i64 {
+            break
+        }
+        if poll_expired(deadline) {
+            fail kit.tool_err("Paid the pantry one $item: timed out")
+        }
+        poll_tick()
+    }
+    live_wait_ticks(mut live, 4i64)?
+    live_slot(mut live, 7i64)?
+    if stock_of(mut live, "pantry", item)? != 1i64 {
+        fail kit.tool_err("Crate did not receive $item")
+    }
+}
+
+priv fn cook_dish(mut live: Live, recipe: str, product: str, count: i64) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { kit.ToolError } {
+    let before: i64 = live_obs_count(mut live, product)?
+    visit_command(mut live, "cook $recipe", .Some("Prepared 1 batch"))?
+    if stock_of(mut live, "output", product)? != count {
+        fail kit.tool_err("$recipe missing from the counter")
+    }
+    visit_command(mut live, "collect $product $count", .Some("Collected $count $product"))?
+    let deadline: u64 = poll_deadline(10u64)
+    loop {
+        if live_obs_count(mut live, product)? == before + count {
+            break
+        }
+        if poll_expired(deadline) {
+            fail kit.tool_err("Collected $product: timed out")
+        }
+        poll_tick()
+    }
+    live_wait_ticks(mut live, 4i64)?
+    if stock_of(mut live, "output", product)? != 0i64 {
+        fail kit.tool_err("Counter did not debit the collected dish")
+    }
+    let o: std.json.ObjectBuilder = obj_new()
+    o.push("item", kit.json_str(product))
+    o.push("before", kit.json_i64(before))
+    o.push("after", kit.json_i64(before + count))
+    obj_finish(move o)
+}
+
+priv fn phase_worker(mut live: Live) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { kit.ToolError } {
+    live_slot(mut live, 7i64)?
+    live_teleport(mut live, 5.6, -60.0, 14.2, 101.0, 19.0)?
+    visit_command(mut live, "job 1 harvest 2 replant", .Some("Worker 1 assigned harvest with replanting on rows 2."))?
+    let bed: Pos3 = pos_of(4i64, -60i64, 13i64)
+    let start: i64 = stock_of(mut live, "pantry", run_potato())?
+    if live_obs_block(mut live, bed.x, bed.y, bed.z)? != "techarium:crop_potato_3" {
+        fail kit.tool_err("Farmer needs a ripe target")
+    }
+    let tick: i64 = ji64_field(jfield(live_state(mut live)?, "server")?, "tick")?
+    visit_command(mut live, "worker 1 start", .Some("Worker 1 started."))?
+    live_wait_ticks(mut live, 24i64)?
+    live_shot(mut live, "farmer")?
+    let harvest_deadline: u64 = poll_deadline(16u64)
+    loop {
+        if live_obs_block(mut live, bed.x, bed.y, bed.z)? == "techarium:crop_potato_0" {
+            break
+        }
+        if poll_expired(harvest_deadline) {
+            fail kit.tool_err("Farmer harvested and replanted the end of row 2: timed out")
+        }
+        poll_tick()
+    }
+    let replanted: i64 = ji64_field(jfield(live_state(mut live)?, "server")?, "tick")?
+    live_shot(mut live, "replanted")?
+    live_wait_ticks(mut live, 26i64)?
+    visit_command(mut live, "worker 1 pause", .Some("Worker 1 paused"))?
+    let stopped: str = visit_command(mut live, "worker 1", .Some("Paused"))?
+    let delivered: i64 = stock_of(mut live, "pantry", run_potato())? - start
+    if delivered <= 0i64 || !std.text.contains(stopped, "Cargo 0/") {
+        fail kit.tool_err("No complete crate delivery")
+    }
+    if live_obs_block(mut live, bed.x, bed.y, bed.z)? != "techarium:crop_potato_0" {
+        fail kit.tool_err("Missing planted bed after delivery")
+    }
+    let o: std.json.ObjectBuilder = obj_new()
+    o.push("site", kit.json_str(pos_key(bed)))
+    o.push("replanted", kit.json_bool(true))
+    o.push("start_tick", kit.json_i64(tick))
+    o.push("replanted_tick", kit.json_i64(replanted))
+    o.push("delivery", kit.json_i64(delivered))
+    o.push("item", kit.json_str(run_potato()))
+    o.push("worker", kit.json_str(stopped))
+    obj_finish(move o)
+}
+
+priv fn phase_tomato_slices(mut live: Live) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { kit.ToolError } {
+    live_teleport(mut live, 3.5, -60.0, 14.2, -27.0, 29.0)?
+    store_one(mut live, run_tomato())?
+    let served: str = cook_dish(mut live, "tomato_slices", run_slices(), 2i64)?
+    if stock_of(mut live, "pantry", run_tomato())? != 0i64 {
+        fail kit.tool_err("Tomato debit mismatch")
+    }
+    served
+}
+
+priv fn phase_oven(mut live: Live) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { kit.ToolError } {
+    live_teleport(mut live, 5.5, -60.0, 14.2, 0.0, 27.0)?
+    let before: i64 = stock_of(mut live, "pantry", run_potato())?
+    if before <= 0i64 {
+        fail kit.tool_err("The oven is waiting for the Farmer")
+    }
+    let served: std.json.Value = kit.parse_json_str(cook_dish(mut live, "baked_potato", run_baked(), 1i64)?)?
+    let remaining: i64 = stock_of(mut live, "pantry", run_potato())?
+    if remaining != before - 1i64 {
+        fail kit.tool_err("The oven did not use one of the delivered potatoes")
+    }
+    let o: std.json.ObjectBuilder = obj_new()
+    o.push("served", served)
+    if remaining > 0i64 {
+        let order: str = visit_command(mut live, "order baked_potato 1", .Some("Order #"))?
+        o.push("order", kit.json_str(order))
+    }
+    let diet_all: str = visit_command(mut live, "diet", .Some("Balanced "))?
+    let diet_cn: str = visit_command(mut live, "diet chinese", .Some("chinese"))?
+    o.push("diet", kit.json_str(diet_all))
+    o.push("diet_chinese", kit.json_str(diet_cn))
+    live_shot(mut live, "kitchen")?
+    obj_finish(move o)
+}
+
+priv fn starter_garden(mut live: Live) -> StarterDone needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { kit.ToolError } {
+    live_cmd(mut live, "clear @p")?
+    live_cmd(mut live, "gamemode survival @p")?
+    live_slot(mut live, 7i64)?
+    let evidence: str = establish(mut live)?
+    let parsed: std.json.Value = kit.parse_json_str(evidence)?
+    StarterDone { evidence: evidence, planting_tick: ji64_field(parsed, "planting_tick")? }
+}
+
+priv fn growth_cycle(mut live: Live, planting_tick: i64) -> GrowthDone needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { kit.ToolError } {
+    live_teleport(mut live, -8.5, -60.0, 3.5, 90.0, 46.0)?
+    let before: Map<str, i64> = live_obs_inventory(mut live)?
+    let preview: str = visit_command(mut live, "preview potato -10 2", .Some("Plant 1 × potato"))?
+    live_wait_ticks(mut live, 10i64)?
+    live_shot(mut live, "preview")?
+    let same: Map<str, i64> = live_obs_inventory(mut live)?
+    if !mkt_inv_matches(same, before, "", 0i64, .None) {
+        fail kit.tool_err("Read-only preview consumed an item")
+    }
+    visit_command(mut live, "status", .Some("1 row · 0/1 ripe"))?
+    let sprout: Pos3 = pos_of(-10i64, -60i64, 3i64)
+    let stages: Vec<std.json.Value> = Vec.new<std.json.Value>()
+    let stage: i64 = 1i64
+    while stage <= 3i64 {
+        let want: str = "techarium:crop_potato_$stage"
+        let growth_deadline: u64 = poll_deadline(65u64)
+        let tick: i64 = loop {
+            if live_obs_block(mut live, sprout.x, sprout.y, sprout.z)? == want {
+                break ji64_field(jfield(live_state(mut live)?, "server")?, "tick")?
+            }
+            if poll_expired(growth_deadline) {
+                fail kit.tool_err("Survival growth stage $stage: timed out")
+            }
+            poll_tick()
+        }
+        let so: std.json.ObjectBuilder = obj_new()
+        so.push("block", kit.json_str(want))
+        so.push("tick", kit.json_i64(tick))
+        stages.push(so.finish())
+        if stage < 3i64 {
+            live_wait_ticks(mut live, 180i64)?
+        }
+        stage += 1i64
+    }
+    visit_command(mut live, "status", .Some("1 row · 1/1 ripe"))?
+    live_wait_ticks(mut live, 8i64)?
+    live_shot(mut live, "ripe")?
+    let harvest: HarvestInfo = harvest_ripe(mut live, sprout, run_potato(), -8.5, -60.0, 3.5, 90.0, 46.0, "minecraft:air", 2i64, 5i64)?
+    let last_tick: i64 = match stages[stages.len() - 1u64] {
+        .Object { .. } => ji64_field(stages[stages.len() - 1u64], "tick")?,
+        _ => fail kit.tool_err("Survival growth stage 3: timed out"),
+    }
+    let o: std.json.ObjectBuilder = obj_new()
+    o.push("preview", kit.json_str(preview))
+    o.push("growth", kit.json_list(move stages))
+    o.push("harvest", kit.parse_json_str(harvest.evidence)?)
+    GrowthDone { evidence: obj_finish(move o), dry_ticks: last_tick - planting_tick, dry_potatoes: harvest.picked }
+}
+
+priv fn order_phase(mut live: Live) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { kit.ToolError } {
+    live_teleport(mut live, 5.5, -60.0, 14.3, 0.0, 36.0)?
+    if stock_of(mut live, "output", run_baked())? != 1i64 {
+        fail kit.tool_err("Waiting for the scheduled oven batch")
+    }
+    visit_command(mut live, "collect minecraft:baked_potato", .Some("Collected 1 minecraft:baked_potato"))?
+    live_wait_ticks(mut live, 5i64)?
+    if live_obs_count(mut live, run_baked())? != 1i64 || stock_of(mut live, "output", run_baked())? != 0i64 {
+        fail kit.tool_err("Scheduled dish did not transfer into survival inventory")
+    }
+    let o: std.json.ObjectBuilder = obj_new()
+    o.push("collected_in_survival", kit.json_str(run_baked()))
+    o.push("count", kit.json_i64(1i64))
+    obj_finish(move o)
+}
+
+
+priv fn kitchen(mut live: Live) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { kit.ToolError } {
+    let refused_a: str = "Wait for the last field change to finish."
+    let refused_b: str = "Finishing the last edit. Check /techarium status."
+    let attempt: i64 = 0i64
+    while attempt < 4i64 {
+        let cursor: u64 = live_obs_mark(mut live)?
+        live_cmd(mut live, "execute as @p at @s run techarium desk orders")?
+        live_wait_frames(mut live, 8i64)?
+        if live_screen_open(mut live)? {
+            break
+        }
+        let entries: std.json.Value = jfield(live_logs(mut live, cursor)?, "entries")?
+        let n: u64 = jlist_len(entries)
+        let hit: str = ""
+        let i: u64 = 0u64
+        while i < n {
+            let message: str = jstr_field(jlist_at(entries, i)?, "msg")?
+            if std.text.ends_with(message, refused_a) || std.text.ends_with(message, refused_b) {
+                hit = message
+                break
+            }
+            i += 1u64
+        }
+        if hit.len() == 0u64 {
+            break
+        }
+        let o: std.json.ObjectBuilder = obj_new()
+        o.push("declined", kit.json_str("desk orders"))
+        o.push("response", kit.json_str(hit))
+        live_record(mut live, o.finish())?
+        live_wait_ticks(mut live, 4i64 + 2i64 * attempt)?
+        attempt += 1i64
+    }
+    if attempt >= 4i64 && !live_screen_open(mut live)? {
+        fail kit.tool_err("\"desk orders\" still blocked by an unfinished field edit")
+    }
+    let open_deadline: u64 = poll_deadline(7u64)
+    loop {
+        if live_screen_open(mut live)? {
+            break
+        }
+        if poll_expired(open_deadline) {
+            fail kit.tool_err("Orders at the Field Desk: timed out")
+        }
+        poll_tick()
+    }
+    live_wait_frames(mut live, 10i64)?
+    live_shot(mut live, "orders")?
+    live_key(mut live, "4")?
+    live_wait_frames(mut live, 12i64)?
+    live_shot(mut live, "pantry")?
+    live_key(mut live, "7")?
+    live_wait_frames(mut live, 12i64)?
+    live_shot(mut live, "market-browse")?
+    if live_screen_open(mut live)? {
+        live_key(mut live, "escape")?
+    }
+    let out: Vec<std.json.Value> = Vec.new<std.json.Value>()
+    out.push(kit.json_str("orders.png"))
+    out.push(kit.json_str("pantry.png"))
+    out.push(kit.json_str("market-browse.png"))
+    std.json.Value.encode(kit.json_list(move out))
+}
+
+
+priv fn finish_phase(mut live: Live) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { kit.ToolError } {
+    live_wait_ticks(mut live, 12i64)?
+    live_save_world(mut live)?
+    let state: std.json.Value = live_state(mut live)?
+    let server: std.json.Value = jfield(state, "server")?
+    let trap: i64 = ji64_field(state, "trap_count")?
+    let quarantined: i64 = ji64_field(state, "quarantined_count")?
+    let dropped: i64 = ji64_field(state, "dropped_commands")?
+    if trap != 0i64 || quarantined != 0i64 || dropped != 0i64 {
+        fail kit.tool_err("Marrow counters: trap=$trap quarantined=$quarantined dropped=$dropped")
+    }
+    let frame: i64 = ji64_field(state, "frame")?
+    let tick: i64 = ji64_field(server, "tick")?
+    let active: std.json.Value = match kit.json_obj_get(state, "active_mods") {
+        .Some(v) => move v,
+        .None => kit.parse_json_str("null")?,
+    }
+    let runtime: std.json.ObjectBuilder = obj_new()
+    runtime.push("tick", kit.json_i64(tick))
+    runtime.push("frame", kit.json_i64(frame))
+    runtime.push("active_mods", active)
+    runtime.push("trap_count", kit.json_i64(trap))
+    runtime.push("quarantined_count", kit.json_i64(quarantined))
+    runtime.push("dropped_commands", kit.json_i64(dropped))
+    let inv: Map<str, i64> = live_obs_inventory(mut live)?
+    let o: std.json.ObjectBuilder = obj_new()
+    o.push("runtime", runtime.finish())
+    o.push("inventory", kit.json_str(mkt_inv_text(inv)))
+    obj_finish(move o)
+}
+

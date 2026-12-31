@@ -1,0 +1,154 @@
+namespace farm
+
+/// A reachable work position, with the travel distance before the tool moves.
+@derive(Copy, Eq)
+pub struct Stop {
+    pub tile: Tile
+    pub steps: u32
+}
+
+const UNREACHED: u32 = std.u32.MAX
+
+@derive(Copy)
+priv struct Trail {
+    before: u32 = 0
+    steps: u32 = UNREACHED
+    taught: u32 = 0
+    elevation: i32 = 0
+    known: bool = false
+    reserved: bool = false
+}
+
+/// All routes from one worker in a single snapshot. Good for choosing among a
+/// whole field of ready plants without a separate search per candidate.
+pub struct Reach {
+    priv area: Bounds
+    priv trails: Vec<Trail>
+}
+
+priv fn travel_lane(c: LandCell) -> bool {
+    !c.flooded && c.headroom >= 2 && (c.kind is .Lane || c.kind is .Door || c.kind is .Dock)
+}
+
+// A one-block step sweeps an extra block on the downhill side. Widen heights
+// before subtracting so a malformed site cannot overflow or form a shortcut.
+priv fn can_step(a: LandCell, b: LandCell) -> bool {
+    if b.occupied || !travel_lane(b) { return false }
+    let rise = b.elevation.to_i64() - a.elevation.to_i64()
+    rise == 0 || (rise == 1 && a.headroom >= 3) || (rise == -1 && b.headroom >= 3)
+}
+
+/// Re-check just the next edge against the latest terrain and worker reservations.
+pub fn Layout.can_move(land: Layout, start: Tile, next: Tile) -> bool {
+    if !land.area.inside(start) || !land.area.inside(next) { return false }
+    let dx = start.x - next.x
+    let dz = start.z - next.z
+    if dx * dx + dz * dz != 1 { return false }
+    let a = land.at(start)
+    travel_lane(a) && can_step(a, land.at(next))
+}
+
+/// Verify the actual work position even if the surrounding field changed
+/// while the worker was en route.
+pub fn Layout.can_reach(land: Layout, stop: Tile, target: Tile) -> bool {
+    if !land.area.inside(stop) || !land.area.inside(target) { return false }
+    if !travel_lane(land.at(stop)) || land.unavailable(target) is .Some(_) { return false }
+    let dx = stop.x - target.x
+    let dz = stop.z - target.z
+    let rise = land.at(stop).elevation.to_i64() - land.at(target).elevation.to_i64()
+    dx * dx + dz * dz == 1 && rise >= -1 && rise <= 1
+}
+
+// Equal-length paths prefer more taught lanes, then north/west/east/south
+// discovery order. Finish each BFS layer before expanding its children.
+priv fn Trail.improves(t: Trail, incumbent: Trail) -> bool {
+    t.steps < incumbent.steps || (t.steps == incumbent.steps && t.taught > incumbent.taught)
+}
+
+/// Start from a dock or a clear lane, including one's own occupied square.
+/// No other occupied cell can be entered. A dock is a terminal, never a shortcut.
+pub fn Layout.reach(land: Layout, start: Tile) -> Result<Reach, LayoutIssue> {
+    land.traffic_map(start, .None, [])
+}
+
+// Allow the worker's own dock to link two service aisles. Mark moving bodies
+// directly in the search scratch space without copying the whole landscape.
+fn Layout.traffic_map(land: Layout, start: Tile, home: Option<Tile>, blocked: [Tile]) -> Result<Reach, LayoutIssue> {
+    if land.unavailable(start) is .Some(issue) { return .Err(issue) }
+    let .Some(origin) = land.area.index_at(start) else { return .Err(land_fault(start, .Outside)) }
+    if !land.area.inside(start) || !travel_lane(land.cells[origin]) { return .Err(land_fault(start, .NoPath)) }
+    let trails = Vec.with_capacity<Trail>(land.cells.len())
+    for cell in land.cells {
+        let known = !(cell.kind is .Unknown || cell.kind is .Protected)
+        trails.push(Trail { elevation: cell.elevation, known })
+    }
+    for p in blocked {
+        if land.area.index_at(p) is .Some(i) { trails[i].reserved = true }
+    }
+    let queue = Vec.with_capacity<u32>(trails.len())
+    trails[origin].steps = 0
+    queue.push(origin.to_u32())
+    let cursor = 0u64
+    while cursor < queue.len() {
+        let i = queue[cursor].to_u64()
+        cursor += 1
+        let from = land.cells[i]
+        if i != origin && from.kind is .Dock && home != .Some(land.area.tile_at(i)) { continue }
+        for side in [0u8, 1u8, 2u8, 3u8] {
+            let .Some(j) = land.area.neighbor(i, side) else { continue }
+            let next = land.cells[j]
+            if trails[j].reserved || !can_step(from, next) || !land.area.inside(land.area.tile_at(j)) { continue }
+            let trail = Trail {
+                before: i.to_u32(), steps: trails[i].steps + 1,
+                taught: trails[i].taught + (if next.taught { 1u32 } else { 0u32 }),
+                elevation: next.elevation, known: true
+            }
+            if !trail.improves(trails[j]) { continue }
+            if trails[j].steps == UNREACHED { queue.push(j.to_u32()) }
+            trails[j] = trail
+        }
+    }
+    .Ok(Reach { area: land.area, trails: move trails })
+}
+
+/// Constant-time access test when choosing an assignment and its return route.
+fn Reach.has(r: Reach, stop: Tile) -> bool {
+    let .Some(i) = r.area.index_at(stop) else { return false }
+    r.trails[i].steps != UNREACHED
+}
+
+/// Nearest orthogonally adjacent work position. A route never walks through
+/// a crop, crate, hedge or worker to reach an otherwise tempting target.
+pub fn Reach.approach(r: Reach, target: Tile) -> Option<Stop> {
+    if !r.area.inside(target) { return .None }
+    let goal = r.area.index_at(target)?
+    if !r.trails[goal].known { return .None }
+    let best = Trail {}
+    let index = 0u64
+    for side in [0u8, 1u8, 2u8, 3u8] {
+        let .Some(j) = r.area.neighbor(goal, side) else { continue }
+        let trail = r.trails[j]
+        if !trail.improves(best) { continue }
+        let delta = trail.elevation.to_i64() - r.trails[goal].elevation.to_i64()
+        if delta < -1 || delta > 1 { continue }
+        best = trail
+        index = j
+    }
+    if best.steps == UNREACHED { return .None }
+    .Some(Stop { tile: r.area.tile_at(index), steps: best.steps })
+}
+
+/// Materialize the chosen path once. An empty path means already there.
+/// Each element is exactly one move and the last is the requested stop.
+fn Reach.path(r: Reach, stop: Tile) -> Result<Vec<Tile>, LayoutIssue> {
+    let .Some(i) = r.area.index_at(stop) else { return .Err(land_fault(stop, .Outside)) }
+    if r.trails[i].steps == UNREACHED { return .Err(land_fault(stop, .NoPath)) }
+    let path = Vec.with_capacity<Tile>(r.trails[i].steps.to_u64())
+    let current = i
+    while r.trails[current].steps > 0 {
+        path.push(r.area.tile_at(current))
+        current = r.trails[current].before.to_u64()
+    }
+    path.reverse()
+    .Ok(move path)
+}

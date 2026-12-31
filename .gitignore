@@ -1,0 +1,10 @@
+.toolchain/
+.blood/
+.marrow/
+dist/
+build/
+work/*
+!work/dgx-spark-run-log.md
+proof/**/finish
+__pycache__/
+*.pyc

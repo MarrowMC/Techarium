@@ -1,0 +1,251 @@
+namespace verify
+
+// Farmer binary validation for canonical asset checks.
+
+priv const ASSETS_FARMER_MAGIC: u32 = 0x31524D46u32
+// Part count pinned by the Option A Farmer bake: make_parts emits exactly 21
+// parts (see farmer_art.build), so any other count means a foreign file.
+priv const ASSETS_FARMER_PARTS: u32 = 21u32
+priv const ASSETS_FARMER_ATLAS_END: u64 = 16u64 + 128u64 * 128u64 * 4u64
+priv const ASSETS_TREAD_LINKS: u64 = 144u64
+priv const ASSETS_QUAD_BYTES: u64 = 128u64
+priv fn farmer_head(raw: [u8], path: str, mut errors: Vec<str>) -> Option<u32> {
+    if raw.len() < ASSETS_FARMER_ATLAS_END + ASSETS_TREAD_LINKS * 16u64 {
+        errors.push("$path: truncated FMR1 (${raw.len()} bytes)")
+        return .None
+    }
+    let magic: u32 = std.bytes.load_u32_le(raw, 0u64)
+    let parts: u32 = std.bytes.load_u32_le(raw, 4u64)
+    if magic != ASSETS_FARMER_MAGIC || parts != ASSETS_FARMER_PARTS {
+        errors.push("$path: bad header, want FMR1 with 21 parts")
+        return .None
+    }
+    let pitch: f32 = std.f32.from_bits(std.bytes.load_u32_le(raw, 8u64))
+    let drive: f32 = std.f32.from_bits(std.bytes.load_u32_le(raw, 12u64))
+    if !std.f32.is_finite(drive) || !(pitch > 1.0f32 && pitch < 2.0f32) {
+        errors.push("$path: out-of-range pitch and drive")
+        return .None
+    }
+    .Some(parts)
+}
+
+priv fn farmer_links(raw: [u8], path: str, mut errors: Vec<str>) -> Option<u64> {
+    let cursor: u64 = ASSETS_FARMER_ATLAS_END
+    let link: u64 = 0u64
+    while link < ASSETS_TREAD_LINKS {
+        let x: f32 = std.f32.from_bits(std.bytes.load_u32_le(raw, cursor))
+        let y: f32 = std.f32.from_bits(std.bytes.load_u32_le(raw, cursor + 4u64))
+        let z: f32 = std.f32.from_bits(std.bytes.load_u32_le(raw, cursor + 8u64))
+        let w: f32 = std.f32.from_bits(std.bytes.load_u32_le(raw, cursor + 12u64))
+        if !std.f32.is_finite(x) || !std.f32.is_finite(y) || !std.f32.is_finite(z) || !std.f32.is_finite(w) {
+            errors.push("$path: non-finite tread link $link")
+            return .None
+        }
+        link += 1u64
+        cursor += 16u64
+    }
+    .Some(cursor)
+}
+
+priv fn farmer_pixels(raw: [u8], path: str, mut errors: Vec<str>) -> bool {
+    let bad: u64 = kit.count_pure_bw_bytes(raw[16u64..ASSETS_FARMER_ATLAS_END])
+    if bad > 0u64 {
+        errors.push("$path: $bad pure black/white atlas pixels")
+        return false
+    }
+    true
+}
+
+priv fn assets_check_farmer(path: str, strict: bool, mut errors: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { kit.ToolError } {
+    if !kit.is_file(path) {
+        errors.push("missing Farmer binary: $path")
+        return
+    }
+    let data: Vec<u8> = kit.read_bytes(path)?
+    let raw: [u8] = data.view_of()
+    let .Some(parts) = farmer_head(raw, path, mut errors) else {
+        return
+    }
+    let .Some(cursor) = farmer_links(raw, path, mut errors) else {
+        return
+    }
+    if strict && !farmer_pixels(raw, path, mut errors) {
+        return
+    }
+    if !farmer_parts(raw, path, parts, mut cursor, mut errors) {
+        return
+    }
+}
+
+priv fn farmer_parts(raw: [u8], path: str, parts: u32, mut cursor: u64, mut errors: Vec<str>) -> bool needs { std.sys.Stdio } {
+    let total: u64 = 0u64
+    let slot: u64 = 0u64
+    while slot < parts.to_u64() {
+        let room: u64 = raw.len() - cursor
+        if room < 4u64 {
+            errors.push("$path: truncated part $slot")
+            return false
+        }
+        let quads: u64 = std.bytes.load_u32_le(raw, cursor).to_u64()
+        cursor += 4u64
+        let rest: u64 = raw.len() - cursor
+        let need: u64 = quads * ASSETS_QUAD_BYTES
+        if quads == 0u64 || need > rest {
+            errors.push("$path: invalid quad count $quads at part $slot")
+            return false
+        }
+        if !farmer_verts(raw, path, slot, cursor, quads, mut errors) {
+            return false
+        }
+        total += quads
+        cursor += quads * ASSETS_QUAD_BYTES
+        slot += 1u64
+    }
+    if cursor != raw.len() {
+        errors.push("$path: trailing bytes (${raw.len() - cursor})")
+        return false
+    }
+    kit.print_line("farmer.bin: OK ($parts parts, $total quads, ${raw.len()} bytes)")
+    true
+}
+
+// Strict per-lane vertex check for the 32-byte FMR1 vertex (see
+// farmer_art.mesh.serialize_quad): px/py/pz are f32 and must be finite; the
+// octahedral normal and tangent lanes are i16 pairs inside the encoder domain
+// [-32767, 32767], so -32768 never occurs in a genuine bake; the UV lane is
+// two u16 atlas coords with no invalid value; the two padding lanes are
+// fixed (0x00000000, 0x000000ff). Packed-int lanes cannot be checked with
+// f32 finiteness: genuine octa maxima (0x7fff) read back as f32 NaN.
+priv fn farmer_lane_finite(raw: [u8], base: u64) -> bool {
+    let i: u64 = 0u64
+    while i < 3u64 {
+        let x: f32 = std.f32.from_bits(std.bytes.load_u32_le(raw, base + i * 4u64))
+        if !std.f32.is_finite(x) {
+            return false
+        }
+        i += 1u64
+    }
+    true
+}
+
+priv fn farmer_lane_octa(raw: [u8], base: u64) -> bool {
+    // The octa encoder only emits [-32767, 32767], so the lone i16 value it
+    // never emits (0x8000) marks a corrupt normal or tangent lane.
+    let i: u64 = 0u64
+    while i < 4u64 {
+        if std.bytes.load_u16_le(raw, base + 12u64 + i * 2u64) == 0x8000u16 {
+            return false
+        }
+        i += 1u64
+    }
+    true
+}
+
+priv fn farmer_lane_pad(raw: [u8], base: u64) -> bool {
+    std.bytes.load_u32_le(raw, base + 24u64) == 0u32 && std.bytes.load_u32_le(raw, base + 28u64) == 0x000000FFu32
+}
+
+priv fn farmer_verts(raw: [u8], path: str, slot: u64, cursor: u64, quads: u64, mut errors: Vec<str>) -> bool {
+    let v: u64 = 0u64
+    while v < quads * 4u64 {
+        let base: u64 = cursor + v * 32u64
+        if !farmer_lane_finite(raw, base) {
+            errors.push("$path: non-finite vertex in part $slot")
+            return false
+        }
+        if !farmer_lane_octa(raw, base) || !farmer_lane_pad(raw, base) {
+            errors.push("$path: invalid packed vertex lane in part $slot")
+            return false
+        }
+        v += 1u64
+    }
+    true
+}
+
+priv fn assets_list_sorted(folder: str, suffix: str) -> Vec<str> needs { std.sys.Fs } fails { kit.ToolError } {
+    let out: Vec<str> = []
+    if !kit.is_dir(folder) {
+        return out
+    }
+    let entries: Vec<std.sys.DirEntry> = try {
+        std.sys.Fs.list(folder)?
+    } catch {
+        e => fail kit.io_err("list", e)
+    }
+    let i: u64 = 0u64
+    while i < entries.len() {
+        if entries[i].kind is .File && entries[i].name.ends_with(suffix) {
+            out.push(entries[i].name.clone())
+        }
+        i += 1u64
+    }
+    out.sort()
+    out
+}
+
+priv fn assets_check_gui(path: str, mut errors: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } {
+    if !kit.is_file(path) {
+        errors.push("missing GUI atlas: $path")
+        return
+    }
+    match try kit.read_png(path) {
+        .Ok { value } => {
+            if value.width != 256u32 || value.height != 256u32 {
+                errors.push("$path: size ${value.width}x${value.height} != 256x256")
+            } else {
+                kit.print_line("almanac.png: OK (256x256)")
+            }
+        },
+        .Err { .. } => {
+            errors.push("$path: corrupt GUI atlas PNG")
+        }
+    }
+}
+
+priv fn assets_check_texture_file(full: str, strict: bool, mut errors: Vec<str>) -> bool needs { std.sys.Fs } {
+    match try kit.read_png(full) {
+        .Ok { value } => {
+            if value.width != 16u32 || value.height != 16u32 {
+                errors.push("$full: texture size ${value.width}x${value.height} != 16x16")
+                return false
+            }
+            if strict {
+                let bad: u64 = kit.count_pure_bw_opaque(value)
+                if bad > 0u64 {
+                    errors.push("$full: $bad pure black/white slop pixels")
+                    return false
+                }
+            }
+            true
+        },
+        .Err { .. } => {
+            errors.push("$full: corrupt PNG")
+            false
+        }
+    }
+}
+
+priv fn assets_check_textures(assets_dir: str, strict: bool, mut errors: Vec<str>) -> u64 needs { std.sys.Fs } fails { kit.ToolError } {
+    let checked: u64 = 0u64
+    let subs: Vec<str> = ["textures/block", "textures/item"]
+    let si: u64 = 0u64
+    while si < subs.len() {
+        let folder: str = kit.path_join(assets_dir, subs[si])
+        let names: Vec<str> = assets_list_sorted(folder, ".png")?
+        let ni: u64 = 0u64
+        while ni < names.len() {
+            checked += 1u64
+            let tex_name: str = names[ni].clone()
+            let stem: str = kit.path_stem(tex_name)
+            if subs[si] == "textures/item" && kit.is_vanilla_untouched_item(stem) {
+                errors.push("$tex_name: must not override vanilla item $stem")
+            }
+            let full: str = kit.path_join(folder, names[ni])
+            assets_check_texture_file(full, strict, mut errors)
+            ni += 1u64
+        }
+        si += 1u64
+    }
+    checked
+}
+

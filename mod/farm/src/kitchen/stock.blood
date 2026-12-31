@@ -1,0 +1,124 @@
+namespace farm
+
+/// Count includes the units protected from ordinary withdrawals.
+@derive(Eq, std.Json)
+@std.Json(deny_unknown_fields: true)
+pub struct StockItem {
+    pub item: str
+    pub count: u32
+    // Kept for std.Json save compatibility; stock_available/stock_take enforce it, so no mutators are exposed.
+    pub reserved: u32 = 0
+}
+
+/// One physical store. Capacity counts units, including reserved units.
+@derive(Eq, std.Json)
+@std.Json(deny_unknown_fields: true)
+pub struct Stock {
+    pub items: Vec<StockItem> = []
+    pub capacity: u32 = 1024
+    pub locked: bool = false
+}
+
+/// Check a deserialized store without throwing away unfamiliar item keys.
+pub fn validate_stock(stock: Stock) -> Result<(), str> {
+    let seen = Set.new<str>()
+    let room = stock.capacity
+    for row in stock.items {
+        if row.item.is_empty() || !seen.insert(row.item.clone()) { return .Err("Empty or repeated stock item ${row.item}") }
+        if row.count == 0 || row.reserved > row.count { return .Err("Invalid count or reservation for ${row.item}") }
+        if room < row.count { return .Err("Stock exceeds capacity ${stock.capacity}") }
+        room -= row.count
+    }
+    .Ok(())
+}
+
+pub fn stock_count(stock: Stock, item: str) -> u32 {
+    for row in stock.items { if row.item == item { return row.count } }
+    0
+}
+
+pub fn stock_total(stock: Stock) -> u32 {
+    let total = 0u32
+    for row in stock.items {
+        if row.count > std.u32.MAX - total { return std.u32.MAX }
+        total += row.count
+    }
+    total
+}
+
+pub fn stock_available(stock: Stock, item: str) -> u32 {
+    if stock.locked { return 0 }
+    for row in stock.items {
+        if row.item == item {
+            if row.reserved > row.count { return 0 }
+            return row.count - row.reserved
+        }
+    }
+    0
+}
+
+pub fn stock_room(stock: Stock) -> u32 {
+    if stock.locked { return 0 }
+    let held = stock_total(stock)
+    if held >= stock.capacity { 0 } else { stock.capacity - held }
+}
+
+// Only called after checking the entire incoming quantity against room.
+// The resulting total bounds every per-item addition as well.
+priv fn credit_stock(mut stock: Stock, item: str, count: u32) {
+    for i in 0..stock.items.len() {
+        if stock.items[i].item == item {
+            stock.items[i].count += count
+            return
+        }
+    }
+    stock.items.push(StockItem { item: item.clone(), count })
+}
+
+pub fn stock_add(mut stock: Stock, item: str, count: u32) -> bool {
+    if item.is_empty() || count == 0 || count > stock_room(stock) { return false }
+    credit_stock(mut stock, item, count)
+    true
+}
+
+pub fn stock_take(mut stock: Stock, item: str, count: u32) -> bool {
+    if stock.locked || item.is_empty() || count == 0 { return false }
+    for i in 0..stock.items.len() {
+        if stock.items[i].item != item { continue }
+        let held = stock.items[i].count
+        if count > held || stock.items[i].reserved > held - count { return false }
+        if count == held { return (try stock.items.remove(i)).is_ok() }
+        stock.items[i].count -= count
+        return true
+    }
+    false
+}
+
+// Preflight the complete manifest, including returns, before adding any item.
+priv fn receive_goods(mut stock: Stock, goods: [Product]) -> Result<(), str> {
+    if stock.locked { return .Err("Destination locked") }
+    if goods.is_empty() { return .Err("Empty shipment") }
+    let room = stock_room(stock).to_u64()
+    let need = 0u64
+    for p in goods {
+        if p.count == 0 || p.item.is_empty() { return .Err("Invalid shipment line") }
+        need += p.count.to_u64()
+        if need > std.u32.MAX_U64 { return .Err("Shipment exceeds the quantity limit") }
+    }
+    if need > room { return .Err("Destination needs ${need - room} more spaces for the complete batch") }
+    for p in goods { credit_stock(mut stock, p.item, p.count) }
+    .Ok(())
+}
+
+/// Move a mixed shipment, all or nothing. Repeated lines draw from the same
+/// staged balance. No other caller can spend the reserved part of that balance.
+fn stock_transfer(mut source: Stock, mut destination: Stock, goods: [Product]) -> Result<(), str> {
+    if goods.is_empty() { return .Err("Empty shipment") }
+    let next = source.clone()
+    for p in goods {
+        if !stock_take(mut next, p.item, p.count) { return .Err("Unavailable ${p.count} x ${p.item}") }
+    }
+    receive_goods(mut destination, goods)?
+    source = move next
+    .Ok(())
+}

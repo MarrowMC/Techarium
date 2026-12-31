@@ -1,0 +1,189 @@
+namespace techarium
+
+priv fn tally_row_sites(row: farm.Row, g: farm.Garden, field: farm.Field, book: farm.Almanac)
+    -> (str, bool, u64, u64, u64, u64, str) {
+    // Count fruit sites, not occupied ground cells. A single tree can carry
+    // several independent harvests. Only the five visible rows need detail.
+    let variety = ""
+    let mixed = false
+    let sites = 0u64
+    let ripe = 0u64
+    let spent = 0u64
+    let blocked = 0u64
+    let hint = ""
+    for site in g.sites {
+        if site.row != row.id { continue }
+        if variety.is_empty() { variety = site.plant.crop_id.clone() }
+        else if variety != site.plant.crop_id { mixed = true }
+        sites += 1
+        if field.blocked.contains(site.key) { blocked += 1 }
+        else if site.plant.spent { spent += 1 }
+        else if site.plant.ripe { ripe += 1 }
+        else if hint.is_empty() && farm.crop_index(book.crops, site.plant.crop_id) is .Some(i) {
+            hint = field.condition_in(site, book.crops.crops[i], g)
+        }
+    }
+    (move variety, mixed, sites, ripe, spent, blocked, move hint)
+}
+
+priv fn desk_row(row: farm.Row, g: farm.Garden, field: farm.Field, book: farm.Almanac) -> DeskEntry {
+    let (variety, mixed, sites, ripe, spent, blocked, hint) = tally_row_sites(row, g, field, book)
+    let crop = "Empty bed"
+    if mixed { crop = "Mixed crops" }
+    else if sites > 0 {
+        crop = match farm.crop_index(book.crops, variety.clone()) {
+            .Some(i) => g.strain_of(variety.clone()).title(book.crops.crops[i].name),
+            .None => "Unavailable crop",
+        }
+    }
+    let hand = if row.hand_only || !book.rules.allow_automation { ", hand" } else { "" }
+    let length = if row.cells.len() == 1 { "1 block" } else { "${row.cells.len()} blocks" }
+    let detail = "$ripe of $sites ripe, $length"
+    if sites == 0 { detail = "$length, walk the bed to plant" }
+    else if blocked > 0 { detail = "$ripe of $sites ripe, $blocked blocked, check bed" }
+    else if spent > 0 { detail = "$ripe of $sites ripe, $spent to replant" }
+    else if !hint.is_empty() { detail = "$ripe of $sites ripe, $hint" }
+    // A clean bed can still improve its named grade. Never overwrite a block, spent or care hint.
+    // The key carries the live grade and focus so a concurrent upgrade fails safely.
+    let select_strain: farm.Strain = farm.Strain {}
+    let select_ready = false
+    if book.rules.agronomy.allow_grades && book.rules.agronomy.grade_max > 0 && !mixed && sites > 0 && blocked == 0 && spent == 0 && hint.is_empty() {
+        if farm.crop_index(book.crops, variety.clone()) is .Some(i) {
+            select_strain = g.strain_of(variety.clone())
+            select_ready = select_strain.grade < book.rules.agronomy.grade_max
+            if select_ready {
+                let cost = farm.strain_upgrade_cost(book.rules.agronomy, select_strain.grade, false)
+                let have = farm.stock_available(g.pantry, book.crops.crops[i].produce)
+                let ripe_name = farm.Strain { grade: select_strain.grade + 1u8, focus: select_strain.focus }.title(book.crops.crops[i].name)
+                if have >= cost {
+                    detail = "$ripe of $sites ripe, $length, $ripe_name ready"
+                } else {
+                    detail = "$ripe of $sites ripe, $length, needs $cost ${book.crops.crops[i].produce}"
+                }
+            }
+        }
+    }
+    let entry = DeskEntry {
+        key: "row:${row.id}", title: desk_caption("Row ${row.id}$hand, $crop", 28),
+        detail: desk_caption(detail)
+    }
+    if select_ready {
+        entry.key = "row:${row.id}:$variety:${select_strain.grade}:${select_strain.focus_name()}"
+    }
+    offer(mut entry, "Locate", "locate row ${row.id}")
+    if book.rules.allow_automation && field.issue.is_empty() {
+        offer(mut entry, if row.hand_only { "Allow" } else { "Hand" }, "row ${row.id}")
+        if !row.hand_only && !g.fleet.workers.is_empty() {
+            offer(mut entry, "Assign", "assign ${row.id}")
+        }
+    }
+    // Three buttons already fill a Desk row, so offer never overflows it.
+    // The Select command repeats the live focus so clicking never resets a
+    // focused strain back to Balanced on a stale row.
+    if select_ready && entry.choices.len() < 3 {
+        let focus = std.text.ascii_lower_str(select_strain.focus_name())
+        offer(mut entry, "Select", "select $variety $focus")
+    }
+    move entry
+}
+
+priv fn assignment_scope(job: farm.Job) -> str {
+    if job.rows.is_empty() { return "All rows" }
+    if job.rows.len() == 1 { return "Row ${job.rows[0]}" }
+    "${job.rows.len()} rows"
+}
+
+// The picker replaces one harvest assignment. Never convert a carrier or
+// care worker into a harvester, and never silently drop a replant preference.
+priv fn assignment_buttons(mut entry: DeskEntry, w: farm.Worker, n: u64, row: u64) {
+    if !(w.job.mode is .Harvest) {
+        entry.detail = "Choose a harvest worker"
+        return
+    }
+    // Keep changing positions, cargo and idle animations out of the identity.
+    // A different assignment made by another grower invalidates this offer.
+    entry.key.push(std.json.encode(w.job))
+    offer(mut entry, "Pick", "job $n harvest $row")
+    offer(mut entry, "Pick+sow", "job $n harvest $row replant")
+    if !w.job.rows.is_empty() {
+        let command = if w.job.replant { "job $n harvest all replant" } else { "job $n harvest all" }
+        offer(mut entry, "All rows", command)
+    }
+}
+
+priv fn desk_worker(w: farm.Worker, n: u64, field: farm.Field, book: farm.Almanac, assign_row: u64) -> DeskEntry {
+    let job = match w.job.mode {
+        .Harvest => if w.job.replant { "Harvest+sow" } else { "Harvest" },
+        .Plant => "Plant", .Water => "Water", .Fertilize => "Fertilize",
+        .Pollinate => "Pollinate", .Weed => "Weed", .Deliver => "Carrier", _ => "Idle",
+    }
+    let dock = field.land.at(w.dock).kind is .Dock
+    let receiver = field.land.at(w.crate_at).kind is .Crate
+    let status = if !dock { "Restore the dock" }
+        else if !receiver { "Restore the receiving crate" }
+        else if !w.enabled { "Paused" } else { w.status.clone() }
+    let held = farm.stock_total(w.cargo)
+    let name = desk_caption(w.name, 11)
+    let entry = DeskEntry {
+        key: "dock:${w.dock.x}:${w.dock.z}", title: "$n $name, $job",
+        detail: desk_caption("$held of ${w.cargo.capacity}, $status")
+    }
+    if w.job.mode is .Harvest {
+        entry.detail = desk_caption("${assignment_scope(w.job)}, $held of ${w.cargo.capacity}, $status")
+    }
+    let available = book.rules.allow_automation && field.issue.is_empty() && dock && receiver
+    if assign_row != 0 {
+        if w.order is .Some(order) && order.serial != 0 { entry.detail = "Finishing a transfer. Refresh shortly." }
+        else if available { assignment_buttons(mut entry, w, n, assign_row) }
+        return move entry
+    }
+    offer(mut entry, "Locate", "locate worker $n")
+    if w.order is .Some(order) && order.serial != 0 { return move entry }
+    if w.enabled { offer(mut entry, "Pause", "worker $n pause") }
+    else if available { offer(mut entry, "Start", "worker $n start") }
+    // Never widen a row assignment or overwrite a carrier's route. The job
+    // command preserves crop and tool filters as well as priority.
+    if available && w.job.mode is .Harvest && w.job.rows.is_empty() {
+        if w.job.replant { offer(mut entry, "Skip sow", "job $n harvest all") }
+        else { offer(mut entry, "Replant", "job $n harvest all replant") }
+    }
+    move entry
+}
+
+fn desk_fields(mut sheet: DeskPage, plot: farm.Plot, field: farm.Field, book: farm.Almanac) {
+    let g: view farm.Garden = plot.garden
+    if sheet.tab == DESK_ROWS {
+        let (first, end) = desk_slice(mut sheet, g.rows.len())
+        let manual = 0u64
+        for row in g.rows { if row.hand_only { manual += 1 } }
+        let marked = if g.rows.len() == 1 { "1 marked row" } else { "${g.rows.len()} marked rows" }
+        sheet.summary = "$marked, $manual hand only"
+        if !book.rules.allow_automation { sheet.summary = "$marked, tend by hand" }
+        if g.rows.is_empty() { sheet.summary = "Use a row marker on both ends of a bed." }
+        if book.rules.allow_field_upgrades {
+            let up = farm.field_upgrade(g, field, book)
+            let base = sheet.summary.clone()
+            sheet.summary = "${upgrade_title(up.tier)}, $base"
+            sheet.message = upgrade_message(up)
+        }
+        for i in first..end { sheet.entries.push(desk_row(g.rows[i], g, field, book)) }
+    } else if sheet.tab == DESK_WORKERS {
+        let workers: view Vec<farm.Worker> = g.fleet.workers
+        let (first, end) = desk_slice(mut sheet, workers.len())
+        let active = 0u64
+        for w in workers.view_of() { if w.enabled { active += 1 } }
+        sheet.summary = "${workers.len()}/${book.rules.workers_per_plot} Farmers, $active enabled"
+        if !book.rules.charge_item.is_empty() { sheet.summary.push(", ${g.charges} charge left") }
+        if sheet.assign_row != 0 {
+            let eligible = false
+            for row in g.rows {
+                if row.id == sheet.assign_row && !row.hand_only { eligible = true; break }
+            }
+            if !eligible { sheet.summary = "Row unavailable. Press 2 to choose another row."; return }
+            sheet.summary = "Harvest row ${sheet.assign_row} only, choose a Farmer or press 2 to cancel"
+        }
+        if workers.is_empty() { sheet.summary = "Place a crate, then use a Farmer on a dock." }
+        if !book.rules.allow_automation { sheet.summary = "Farmers are disabled in this pack." }
+        for i in first..end { sheet.entries.push(desk_worker(workers[i], i + 1, field, book, sheet.assign_row)) }
+    }
+}

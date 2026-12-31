@@ -1,0 +1,131 @@
+namespace miniature
+
+/// Project each part of the current live plot, including current block states.
+/// For restoration, at is the proposed location on the new parcel.
+pub struct Part {
+    pub key: str
+    pub at: farm.TransferSite
+    pub installed: str
+}
+
+pub struct Survey {
+    pub serial: u64
+    pub direction: farm.TransferDirection
+    pub schema: u32
+    pub tick: u64
+    pub parts: Vec<Part>
+}
+
+/// Return Terrain only for editable, unoccupied, supported substrate. Return
+/// Managed only for a reversible, identified farm object, never a linked store.
+pub enum Reading {
+    Unloaded
+    Unsafe(str)
+    Terrain(str)
+    Managed { plot: str, owner: str, key: str, state: str, substrate: str }
+}
+
+fn inspect(
+    a: Array, direction: farm.TransferDirection, key: str, installed: str, at: farm.TransferSite, reading: Reading
+) -> Result<farm.TransferCell, str> {
+    let seen = farm.TransferObservation.Unknown
+    let vacant = match reading {
+        .Unloaded => return .Err("Wait for the chunk containing $key")
+        .Unsafe(reason) => return .Err("Unsafe site for $key: $reason")
+        .Terrain(state) => {
+            if direction != .Restore { return .Err("Missing source object $key") }
+            seen = .Clear
+            state.clone()
+        }
+        .Managed { plot, owner, key: identity, state, substrate } => {
+            if direction != .Compress { return .Err("Restore destination occupied at $key") }
+            if plot != a.plot || owner != a.owner || key != identity || state != installed {
+                return .Err("Changed or foreign source object $key")
+            }
+            seen = .Owned
+            substrate.clone()
+        }
+    }
+    .Ok(farm.TransferCell {
+        key: key.clone(), plot: a.plot.clone(), owner: a.owner.clone(), at: at.clone(),
+        installed: installed.clone(), vacant: move vacant, seen
+    })
+}
+
+/// Read-only inspection. The supplied projection and active tick must come
+/// from live. The adapter only reads already resident chunks.
+pub fn Array.preview<T: std.Json>(
+    a: Array, c: farm.Custody, live: T, policy: Policy, link: Link, survey: Survey,
+    read: farm.TransferSite -> Reading
+) -> Result<farm.TransferPlan, str> from { read } {
+    let terms = a.terms(c, policy, link)
+    if !terms.permits(c.owner()) { return .Err("No authorized array for this plot") }
+    if survey.direction == .Compress && !c.physical() { return .Err("No active physical farm to inspect") }
+    if survey.direction == .Restore && !c.miniature(terms) { return .Err("No authorized miniature to restore") }
+    if survey.parts.is_empty() || survey.parts.len() > farm.TRANSFER_CELL_LIMIT { return .Err("Invalid projected footprint") }
+    let cells = Vec.with_capacity<farm.TransferCell>(survey.parts.len())
+    for part in survey.parts {
+        let cell = inspect(a, survey.direction, part.key, part.installed, part.at, read(part.at))?
+        cells.push(move cell)
+    }
+    let plan = farm.TransferPlan {
+        plot: a.plot.clone(), owner: a.owner.clone(), direction: survey.direction, serial: survey.serial,
+        schema: survey.schema, tick: survey.tick, snapshot: std.json.encode(live), cells: move cells
+    }
+    let _ = c.preview(terms, plan)?
+    .Ok(move plan)
+}
+
+/// Recheck the confirmed preview while holding the server's plot lock. A
+/// changed plot or destination needs a new preview before the freeze.
+pub fn Array.confirm<T: std.Json>(
+    a: Array, mut c: farm.Custody, live: T, policy: Policy, link: Link, plan: farm.TransferPlan,
+    read: farm.TransferSite -> Reading, store: (farm.Custody, T) -> Result<(), str>
+) -> Result<u64, str> from { read, store } {
+    let terms = a.terms(c, policy, link)
+    let next = c.clone()
+    let serial = next.begin(terms, plan)?
+    if c.serial() == serial { return .Ok(serial) }
+    if std.json.encode(live) != plan.snapshot { return .Err("Farm changed during preview") }
+    for cell in plan.cells {
+        let observed = inspect(a, plan.direction, cell.key, cell.installed, cell.at, read(cell.at))?
+        if observed != cell { return .Err("Site changed during preview at ${cell.key}") }
+    }
+    store(next, live)?
+    c = move next
+    .Ok(serial)
+}
+
+/// Answer Preserve from a fresh durable read of the lock-protected farm.
+pub fn readback<T: std.Json>(saved: farm.Custody, plot: T) -> Result<farm.TransferOutcome, str> {
+    let .Some(plan) = saved.frozen() else { return .Err("No frozen record in save") }
+    saved.validate(plan.plot, plan.owner)?
+    if saved.stage() != .Preserve || std.json.encode(plot) != plan.snapshot {
+        return .Err("Saved farm does not match the frozen transfer")
+    }
+    .Ok(.Stored(std.json.encode(saved)))
+}
+
+/// Poll once per writer turn. The host implements durable reads, idempotent
+/// cell exchange and the handoff fence. A failed publication leaves the same
+/// id pending for receipt lookup on the next turn.
+pub fn Array.service<T: std.Json>(
+    a: Array, mut c: farm.Custody, live: T, policy: Policy, link: Link,
+    dispatch: farm.TransferEffect -> Result<farm.TransferOutcome, str>,
+    store: (farm.Custody, T) -> Result<(), str>
+) -> Result<farm.TransferStage, str> from { dispatch, store } {
+    let terms = a.terms(c, policy, link)
+    let effect = match c.request(terms) {
+        .Ok(pending) => move pending
+        .Err(_) => c.reconcile(terms)?
+    }
+    let .Some(plan) = c.frozen() else { return .Err("Missing transfer snapshot") }
+    if std.json.encode(live) != plan.snapshot { return .Err("Frozen plot changed. Reconcile the save") }
+    let outcome = dispatch(effect)?
+    if outcome is .Verified(_, _, proof) && proof != terms { return .Err("Provider changed during handoff") }
+    let next = c.clone()
+    next.ack(effect, outcome)?
+    store(next, live)?
+    c = move next
+    .Ok(c.stage())
+}

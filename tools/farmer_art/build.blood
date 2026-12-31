@@ -1,0 +1,192 @@
+namespace farmer_art
+
+// Atlas packing (128x128 RGBA8, native texel scale, deterministic shelf pack),
+// FMR1 serialization, and the public build entry for the Option A Farmer.
+
+priv struct PackedAtlas {
+    pub img: kit.Image
+    pub rects: Map<str, Rect>
+}
+
+priv fn pack_order() -> Vec<str> {
+    [
+        "body_front", "body_side", "body_top", "head_front", "head_side",
+        "head_back", "copper", "straw_top", "straw_band", "sprout",
+        "crate_back", "crate_side", "cargo_top", "iron_frame", "tread_pad",
+        "wheel", "brass_piston", "lamp_front", "lamp_rear", "hoe_wood",
+        "hoe_steel", "eye_lens", "leather", "brass",
+    ]
+}
+
+priv fn pack_atlas(mut textures: Map<str, kit.Image>) -> PackedAtlas fails { kit.ToolError } {
+    let atlas: kit.Image = kit.Image.new(128u32, 128u32)
+    let rects: Map<str, Rect> = Map.new()
+    let order: Vec<str> = pack_order()
+    let x: u64 = 0u64
+    let y: u64 = 0u64
+    let row_h: u64 = 0u64
+    let i: u64 = 0u64
+    while i < order.len() {
+        let key: str = order[i].clone()
+        let .Some(img) = textures.shift_remove(key) else {
+            fail kit.tool_err("farmer_art: missing texture")
+        }
+        let w: u64 = img.width.to_u64()
+        let h: u64 = img.height.to_u64()
+        if x + w > 128u64 {
+            x = 0u64
+            y += row_h
+            row_h = 0u64
+        }
+        if y + h > 128u64 {
+            fail kit.tool_err("farmer_art: atlas overflow")
+        }
+        atlas.blit_copy(img, x.to_i32(), y.to_i32())
+        rects.insert(order[i].clone(), Rect { x: x.to_f64(), y: y.to_f64(), w: w.to_f64(), h: h.to_f64() })
+        x += w
+        if h > row_h {
+            row_h = h
+        }
+        i += 1u64
+    }
+    PackedAtlas { img: move atlas, rects: move rects }
+}
+
+priv fn check_ramps() -> bool {
+    let want: Vec<str> = ["oak_wood", "brick_clay", "hearth_slate", "copper", "foliage", "market_cloth", "living_soil", "produce_red", "produce_gold"]
+    let got: Vec<str> = kit.master_ramp_names()
+    if got.len() != want.len() {
+        return false
+    }
+    let i: u64 = 0u64
+    while i < want.len() {
+        if got[i] != want[i] {
+            return false
+        }
+        i += 1u64
+    }
+    true
+}
+
+priv fn check_atlas(atlas: kit.Image) -> bool {
+    if atlas.width != 128u32 || atlas.height != 128u32 {
+        return false
+    }
+    let px: [u8] = atlas.pixels.view_of()
+    let opaque: u64 = 0u64
+    let bad: u64 = 0u64
+    let i: u64 = 0u64
+    while i < px.len() {
+        let a: u8 = px[i + 3u64]
+        if a > 0u8 {
+            opaque += 1u64
+            let r: u8 = px[i]
+            let g: u8 = px[i + 1u64]
+            let b: u8 = px[i + 2u64]
+            if (r == 0u8 && g == 0u8 && b == 0u8) || (r == 255u8 && g == 255u8 && b == 255u8) {
+                bad += 1u64
+            }
+        }
+        i += 4u64
+    }
+    opaque > 0u64 && bad == 0u64
+}
+
+priv fn check_parts(parts: Vec<Vec<Vec<f64>>>) -> bool {
+    if parts.len() != 21u64 {
+        return false
+    }
+    let i: u64 = 0u64
+    while i < parts.len() {
+        if parts[i].len() == 0u64 {
+            return false
+        }
+        let j: u64 = 0u64
+        while j < parts[i].len() {
+            if parts[i][j].len() != 23u64 {
+                return false
+            }
+            let k: u64 = 0u64
+            while k < 4u64 {
+                let o: u64 = k * 5u64 + 3u64
+                let u: f64 = parts[i][j][o]
+                let v: f64 = parts[i][j][o + 1u64]
+                if u < 0.0 || u > 128.0 || v < 0.0 || v > 128.0 {
+                    return false
+                }
+                k += 1u64
+            }
+            j += 1u64
+        }
+        i += 1u64
+    }
+    true
+}
+
+pub fn build(out_dir: str, quiet: bool) needs { std.sys.Fs, std.sys.Stdio } fails { kit.ToolError } {
+    if !check_ramps() {
+        fail kit.tool_err("farmer_art: canonical palette ramps changed")
+    }
+    let texmap: Map<str, kit.Image> = build_farmer_textures()
+    let packed: PackedAtlas = pack_atlas(mut texmap)?
+    if !check_atlas(packed.img) {
+        fail kit.tool_err("farmer_art: atlas validation failed")
+    }
+    let belt: Belt = farmer_belt()
+    if belt.pitch <= 1.0 || belt.pitch >= 2.0 {
+        fail kit.tool_err("farmer_art: pitch out of range")
+    }
+    if !std.f64.is_finite(belt.drive) {
+        fail kit.tool_err("farmer_art: drive not finite")
+    }
+    let parts: Vec<Vec<Vec<f64>>> = try {
+        make_parts(packed.rects, belt)?
+    } catch {
+        _ => fail kit.tool_err("farmer_art: missing texture rect"),
+    }
+    if !check_parts(parts) {
+        fail kit.tool_err("farmer_art: part validation failed")
+    }
+    let out: std.bytes.Bytes = std.bytes.Bytes.with_capacity(188772u64)
+    out.push_bytes(b"FMR1")
+    out.push_u32_le(parts.len().to_u32())
+    push_f32_le(mut out, belt.pitch)
+    push_f32_le(mut out, belt.drive)
+    out.push_bytes(packed.img.pixels.view_of())
+    let step: u64 = 0u64
+    while step < 8u64 {
+        let shoe: u64 = 0u64
+        while shoe < 18u64 {
+            let p: Pose = belt_sample(belt, (shoe.to_f64() - step.to_f64() / 8.0) * belt.pitch)
+            push_f32_le(mut out, p.x)
+            push_f32_le(mut out, p.y)
+            push_f32_le(mut out, std.f64.sin(p.angle / 2.0))
+            push_f32_le(mut out, std.f64.cos(p.angle / 2.0))
+            shoe += 1u64
+        }
+        step += 1u64
+    }
+    let total_quads: u64 = 0u64
+    let i: u64 = 0u64
+    while i < parts.len() {
+        out.push_u32_le(parts[i].len().to_u32())
+        let j: u64 = 0u64
+        while j < parts[i].len() {
+            serialize_quad(mut out, parts[i][j])
+            j += 1u64
+        }
+        total_quads += parts[i].len()
+        i += 1u64
+    }
+    let dest: str = if out_dir.ends_with(".bin") || kit.path_name(out_dir) == "farmer.bin" {
+        out_dir.clone()
+    } else {
+        kit.path_join(out_dir, "assets/techarium/data/farmer.bin")
+    }
+    let size: u64 = out.len()
+    kit.write_bytes(dest, out.into_vec())?
+    if !quiet {
+        let msg: str = "${dest}: ${parts.len()} parts, ${total_quads} quads, ${size} bytes"
+        kit.print_line(msg)
+    }
+}

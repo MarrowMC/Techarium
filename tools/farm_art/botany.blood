@@ -1,0 +1,442 @@
+namespace farm_art
+
+// Data-driven botanical stage compiler: leaves, orchard boughs, vine curtains,
+// and rooted/specialty crops driven by art/{materials,stamps,crops}.json and
+// standalone 16x16 PNGs. Zero hardcoded variety or fruit cascades.
+
+priv fn leaf(mut t: Tile, x: i32, y: i32, inks: Vec<kit.Rgba>, shape: str, left: bool, hang: bool, lib: ArtLib) fails { kit.ToolError } {
+    let motif: str = match lib.leaves.lookup(shape.clone()) {
+        .Some(m) => move m,
+        .None => fail kit.tool_err("farm_art: unknown leaf shape '$shape'")
+    }
+    let rows: Vec<str> = kit.str_split_byte(motif, '/')
+    let first_len: u64 = std.bytes.of_str(rows[0]).len()
+    let xx: i32 = if left { x - (first_len.to_i32() - 1i32) } else { x }
+    let ordered: Vec<str> = Vec.new<str>()
+    if hang {
+        let i: u64 = rows.len()
+        while i > 0u64 {
+            ordered.push(rows[i - 1u64].clone())
+            i -= 1u64
+        }
+    } else {
+        let i: u64 = 0u64
+        while i < rows.len() {
+            ordered.push(rows[i].clone())
+            i += 1u64
+        }
+    }
+    let yy: i32 = if hang { y } else { y - (ordered.len().to_i32() - 1i32) }
+    tile_stamp(mut t, xx, yy, std.text.join(ordered, "/"), inks, left)
+}
+
+priv fn flower(mut t: Tile, x: i32, y: i32, vis: CropVisual, large: bool, lib: ArtLib) fails { kit.ToolError } {
+    if large {
+        tile_stamp(mut t, x - 2i32, y - 2i32, "..4../.343./43234/.323./..3..", vis.bloom, false)
+    } else {
+        tile_stamp(mut t, x - 1i32, y - 1i32, ".4./434/.3.", vis.bloom, false)
+    }
+    let gold: Vec<kit.Rgba> = art_mat(lib, "gold")?
+    let heart: kit.Rgba = if vis.bloom == gold { art_mat(lib, "seed")?[1] } else { art_mat(lib, "brass")?[3] }
+    tile_dot(mut t, x, y, heart)
+}
+
+priv fn paint_blossom(mut t: Tile, x: i32, y: i32, mid: kit.Rgba, light: kit.Rgba, heart: kit.Rgba, big: bool) {
+    if big {
+        let dy: i32 = 0i32
+        while dy <= 2i32 {
+            let dx: i32 = 0i32
+            while dx <= 2i32 {
+                let corner: bool = (dx == 0i32 || dx == 2i32) && (dy == 0i32 || dy == 2i32)
+                if !corner {
+                    if (dx == 0i32 && dy == 1i32) || (dx == 1i32 && dy == 0i32) {
+                        tile_dot(mut t, x + dx, y + dy, light)
+                    } else {
+                        tile_dot(mut t, x + dx, y + dy, mid)
+                    }
+                }
+                dx += 1i32
+            }
+            dy += 1i32
+        }
+        tile_dot(mut t, x + 1i32, y + 1i32, heart)
+    } else {
+        tile_dot(mut t, x, y, light)
+        tile_dot(mut t, x + 1i32, y, mid)
+        tile_dot(mut t, x, y + 1i32, mid)
+        tile_dot(mut t, x + 1i32, y + 1i32, heart)
+    }
+}
+
+priv fn hole_mask(base: Tile) -> Vec<bool> {
+    let hole: Vec<bool> = Vec.filled<bool>(256u64, false)
+    let y: u64 = 0u64
+    while y < 16u64 {
+        let x: u64 = 0u64
+        while x < 16u64 {
+            if base.img.get(x.to_u32(), y.to_u32()).a == 0u8 {
+                hole[y * 16u64 + x] = true
+            }
+            x += 1u64
+        }
+        y += 1u64
+    }
+    hole
+}
+
+priv fn dot_open(mut t: Tile, hole: Vec<bool>, pts: Vec<u64>, c: kit.Rgba) {
+    let i: u64 = 0u64
+    while i + 1u64 < pts.len() {
+        if !hole[pts[i + 1u64] * 16u64 + pts[i]] {
+            tile_dot(mut t, pts[i].to_i32(), pts[i + 1u64].to_i32(), c)
+        }
+        i += 2u64
+    }
+}
+
+priv fn recolor_foliage(base: Tile, hole: Vec<bool>, src_ramp: Vec<kit.Rgba>, dst_ramp: Vec<kit.Rgba>) -> Tile {
+    let t: Tile = tile_new()
+    let y: u64 = 0u64
+    while y < 16u64 {
+        let x: u64 = 0u64
+        while x < 16u64 {
+            if !hole[y * 16u64 + x] {
+                let c: kit.Rgba = base.img.get(x.to_u32(), y.to_u32())
+                let tone: u64 = 2u64
+                let k: u64 = 0u64
+                while k < src_ramp.len() {
+                    if c == src_ramp[k] {
+                        tone = k
+                        break
+                    }
+                    k += 1u64
+                }
+                let out: kit.Rgba = if tone < dst_ramp.len() { dst_ramp[tone] } else { dst_ramp[2] }
+                tile_dot(mut t, x.to_i32(), y.to_i32(), out)
+            }
+            x += 1u64
+        }
+        y += 1u64
+    }
+    t
+}
+
+priv fn stamp_fruit(mut t: Tile, hole: Vec<bool>, stamp: FruitStamp, vis: CropVisual, shadow: kit.Rgba, lib: ArtLib) fails { kit.ToolError } {
+    for pt in stamp.fill_holes {
+        if hole[pt.1 * 16u64 + pt.0] {
+            tile_dot(mut t, pt.0.to_i32(), pt.1.to_i32(), vis.bough_greens[2])
+        }
+    }
+    let ramp: Vec<kit.Rgba> = if stamp.mat.len() > 0u64 { art_mat(lib, stamp.mat)? } else { vis.crop.clone() }
+    for off in stamp.offsets {
+        let ry: u64 = 0u64
+        while ry < stamp.grid.len() {
+            let raw: [u8] = std.bytes.of_str(stamp.grid[ry])
+            let rx: u64 = 0u64
+            while rx < raw.len() {
+                let ch: u8 = raw[rx]
+                let px: i32 = off.0 + stamp.dx + rx.to_i32()
+                let py: i32 = off.1 + stamp.dy + ry.to_i32()
+                if ch >= '0' && ch <= '4' {
+                    let idx: u64 = (ch - '0').to_u64()
+                    tile_dot(mut t, px, py, ramp[idx])
+                } else if ch == 's' {
+                    tile_dot(mut t, px, py, shadow)
+                } else if ch != '.' {
+                    match stamp.accents.lookup(ch) {
+                        .Some(acc) => {
+                            if acc.mat == "_greens_opaque" {
+                                if px >= 0i32 && px < 16i32 && py >= 0i32 && py < 16i32 {
+                                    if !hole[py.to_u64() * 16u64 + px.to_u64()] {
+                                        tile_dot(mut t, px, py, vis.greens[acc.stop])
+                                    }
+                                }
+                            } else if acc.mat == "_greens" {
+                                tile_dot(mut t, px, py, vis.greens[acc.stop])
+                            } else if acc.mat == "_curtain_1" {
+                                tile_dot(mut t, px, py, vis.greens[1])
+                            } else {
+                                let ar: Vec<kit.Rgba> = art_mat(lib, acc.mat)?
+                                tile_dot(mut t, px, py, ar[acc.stop])
+                            }
+                        },
+                        .None => fail kit.tool_err("farm_art: unknown fruit stamp glyph")
+                    }
+                }
+                rx += 1u64
+            }
+            ry += 1u64
+        }
+    }
+}
+
+priv fn orchard_bough_stage(vis: CropVisual, stage: u64, lib: ArtLib) -> Tile needs { std.sys.Fs } fails { kit.ToolError } {
+    let base: Tile = art_tex_req(lib, "orchard_bough")?
+    let hole: Vec<bool> = hole_mask(base)
+    let base_ramp: Vec<kit.Rgba> = art_mat(lib, "bough_base")?
+    let t: Tile = recolor_foliage(base, hole, base_ramp, vis.bough_greens)
+    let shadow: kit.Rgba = vis.bough_greens[0]
+    if stage == 0u64 {
+        let buds: Vec<u64> = [6u64, 4u64, 10u64, 8u64, 3u64, 13u64]
+        dot_open(mut t, hole, buds, vis.bough_greens[1])
+    } else if stage == 1u64 {
+        let lime: Vec<kit.Rgba> = art_mat(lib, "lime")?
+        let shoots: Vec<u64> = [5u64, 5u64, 11u64, 7u64, 2u64, 10u64]
+        let si: u64 = 0u64
+        while si + 1u64 < shoots.len() {
+            if !hole[shoots[si + 1u64] * 16u64 + shoots[si]] {
+                tile_dot(mut t, shoots[si].to_i32(), shoots[si + 1u64].to_i32(), lime[4])
+            }
+            if shoots[si + 1u64] + 1u64 < 16u64 && !hole[(shoots[si + 1u64] + 1u64) * 16u64 + shoots[si]] {
+                tile_dot(mut t, shoots[si].to_i32(), (shoots[si + 1u64] + 1u64).to_i32(), lime[3])
+            }
+            si += 2u64
+        }
+        let buds: Vec<u64> = [6u64, 4u64, 10u64, 8u64, 3u64, 13u64]
+        dot_open(mut t, hole, buds, vis.bl_a)
+    } else if stage == 2u64 {
+        let fill: Vec<u64> = [1u64, 4u64, 2u64, 3u64, 1u64, 11u64, 0u64, 12u64, 5u64, 8u64, 4u64, 9u64, 9u64, 2u64, 8u64, 3u64, 7u64, 2u64, 11u64, 10u64]
+        let fi: u64 = 0u64
+        while fi + 1u64 < fill.len() {
+            if hole[fill[fi + 1u64] * 16u64 + fill[fi]] {
+                tile_dot(mut t, fill[fi].to_i32(), fill[fi + 1u64].to_i32(), vis.bough_greens[2])
+            }
+            fi += 2u64
+        }
+        let spots: Vec<u64> = [4u64, 2u64, 12u64, 3u64, 6u64, 6u64, 0u64, 9u64, 11u64, 12u64]
+        let pi: u64 = 0u64
+        while pi + 1u64 < spots.len() {
+            paint_blossom(mut t, spots[pi].to_i32(), spots[pi + 1u64].to_i32(), vis.bl_a, vis.bl_b, vis.bl_c, pi % 4u64 == 0u64)
+            pi += 2u64
+        }
+    } else if stage == 3u64 {
+        let stamp: FruitStamp = match lib.fruits.lookup(vis.fruit_stamp.clone()) {
+            .Some(s) => s,
+            .None => match lib.fruits.lookup("addon") {
+                .Some(s) => s,
+                .None => fail kit.tool_err("farm_art: missing fallback 'addon' fruit stamp")
+            }
+        }
+        stamp_fruit(mut t, hole, stamp, vis, shadow, lib)?
+    }
+    t
+}
+
+priv fn pergola_curtain(vis: CropVisual, stage: u64, lib: ArtLib) -> Tile needs { std.sys.Fs } fails { kit.ToolError } {
+    let base: Tile = art_tex_req(lib, "kiwi_drape")?
+    let hole: Vec<bool> = hole_mask(base)
+    let drape_ramp: Vec<kit.Rgba> = art_mat(lib, "drape_base")?
+    let t: Tile = recolor_foliage(base, hole, drape_ramp, vis.greens)
+    if stage == 0u64 {
+        let sxs: Vec<u64> = [3u64, 7u64, 11u64, 14u64]
+        let si: u64 = 0u64
+        while si < 4u64 {
+            let sx: u64 = sxs[si]
+            let sy: u64 = 0u64
+            while sy < 7u64 {
+                if !hole[sy * 16u64 + sx] {
+                    tile_dot(mut t, sx.to_i32(), sy.to_i32(), vis.greens[1])
+                }
+                sy += 1u64
+            }
+            if !hole[7u64 * 16u64 + sx] {
+                tile_dot(mut t, sx.to_i32(), 7i32, vis.greens[2])
+            }
+            si += 1u64
+        }
+        let tend: Vec<u64> = [4u64, 8u64, 10u64, 5u64, 7u64, 12u64]
+        dot_open(mut t, hole, tend, vis.greens[1])
+    } else if stage == 1u64 {
+        leaf(mut t, 5i32, 5i32, vis.greens, vis.shape, false, false, lib)?
+        leaf(mut t, 9i32, 6i32, vis.greens, vis.shape, false, false, lib)?
+        leaf(mut t, 10i32, 3i32, vis.greens, vis.shape, false, false, lib)?
+        let tend: Vec<u64> = [4u64, 6u64, 7u64, 12u64]
+        dot_open(mut t, hole, tend, vis.greens[1])
+    } else if stage == 2u64 {
+        leaf(mut t, 5i32, 5i32, vis.greens, vis.shape, false, false, lib)?
+        leaf(mut t, 9i32, 6i32, vis.greens, vis.shape, false, false, lib)?
+        let gold: Vec<kit.Rgba> = art_mat(lib, "gold")?
+        let spots: Vec<u64> = [2u64, 3u64, 12u64, 8u64, 7u64, 11u64]
+        let pi: u64 = 0u64
+        while pi + 1u64 < spots.len() {
+            paint_blossom(mut t, spots[pi].to_i32(), spots[pi + 1u64].to_i32(), vis.bloom[3], vis.bloom[4], gold[3], false)
+            pi += 2u64
+        }
+    } else if stage == 3u64 {
+        if vis.curtain_leaves.len() > 0u64 {
+            leaf(mut t, 5i32, 5i32, vis.greens, vis.curtain_leaves, false, false, lib)?
+            leaf(mut t, 9i32, 6i32, vis.greens, vis.curtain_leaves, false, false, lib)?
+        }
+        let sname: str = if vis.fruit_stamp != "addon" { vis.fruit_stamp.clone() } else { "curtain_default" }
+        let stamp: FruitStamp = match lib.fruits.lookup(sname) {
+            .Some(s) => s,
+            .None => match lib.fruits.lookup("curtain_default") {
+                .Some(s) => s,
+                .None => fail kit.tool_err("farm_art: missing curtain_default stamp")
+            }
+        }
+        stamp_fruit(mut t, hole, stamp, vis, vis.greens[0], lib)?
+    }
+    t
+}
+
+priv fn specialty_tex(vis: CropVisual, stage: u64, lib: ArtLib) -> Tile fails { kit.ToolError } {
+    let t: Tile = tile_new()
+    if stage == 0u64 {
+        tile_line(mut t, 8i32, 15i32, 8i32, 10i32, vis.greens[2])
+        leaf(mut t, 7i32, 13i32, vis.greens, "bud", true, false, lib)?
+        leaf(mut t, 8i32, 13i32, vis.greens, "bud", false, false, lib)?
+        leaf(mut t, 6i32, 14i32, vis.greens, "slim", true, false, lib)?
+        leaf(mut t, 9i32, 14i32, vis.greens, "slim", false, false, lib)?
+        leaf(mut t, 7i32, 11i32, vis.greens, "bud", true, false, lib)?
+        leaf(mut t, 8i32, 11i32, vis.greens, "round", false, false, lib)?
+        tile_dot(mut t, 8i32, 10i32, vis.greens[4])
+        tile_dot(mut t, 7i32, 12i32, vis.greens[3])
+        tile_dot(mut t, 9i32, 12i32, vis.greens[3])
+        return t
+    }
+    let height: u64 = if stage <= 1u64 { 9u64 } else if stage == 2u64 { 12u64 } else { 14u64 }
+    let top: u64 = 15u64 - height
+    tile_line(mut t, 8i32, 15i32, 8i32, top.to_i32(), vis.greens[1])
+    let i: u64 = 0u64
+    let yy: i64 = 13i64
+    while yy >= top.to_i64() {
+        let left: bool = i % 2u64 == 0u64
+        let x: i32 = if left { 5i32 } else { 10i32 }
+        tile_line(mut t, 8i32, yy.to_i32(), x, (yy - 1i64).to_i32(), vis.greens[1])
+        leaf(mut t, x, yy.to_i32(), vis.greens, vis.shape, left, false, lib)?
+        i += 1u64
+        yy -= 3i64
+    }
+    if stage == 2u64 {
+        flower(mut t, 5i32, (top + 2u64).to_i32(), vis, true, lib)?
+        flower(mut t, 10i32, (top + 3u64).to_i32(), vis, false, lib)?
+    }
+    if stage == 3u64 {
+        let sxs: Vec<u64> = [5u64, 11u64, 8u64]
+        let sys: Vec<u64> = [4u64, 5u64, 2u64]
+        let si: u64 = 0u64
+        while si < 3u64 {
+            let sx: u64 = sxs[si]
+            let sy: u64 = top + sys[si]
+            tile_stamp(mut t, (sx - 1u64).to_i32(), (sy - 1u64).to_i32(), ".2./222/.1.", vis.crop, false)
+            tile_dot(mut t, sx.to_i32(), sy.to_i32(), vis.crop[3])
+            si += 1u64
+        }
+        tile_dot(mut t, 6i32, (top + 1u64).to_i32(), vis.bloom[4])
+        tile_dot(mut t, 10i32, (top + 2u64).to_i32(), vis.bloom[4])
+    }
+    t
+}
+
+priv fn stage_bottom(stage: u64) -> f64 {
+    if stage == 0u64 { 11.0 } else if stage == 1u64 { 9.0 } else if stage == 2u64 { 6.5 } else { 4.0 }
+}
+
+priv fn bed_hash_planes(mut m: Model, tex: Swatch) {
+    model_panel(mut m, tex, num_i(4), num_i(-1), num_i(0), num_i(4), num_i(15), num_i(16), true)
+    model_panel(mut m, tex, num_i(12), num_i(-1), num_i(0), num_i(12), num_i(15), num_i(16), true)
+    model_panel(mut m, tex, num_i(0), num_i(-1), num_i(4), num_i(16), num_i(15), num_i(4), true)
+    let _ = model_panel(mut m, tex, num_i(0), num_i(-1), num_i(12), num_i(16), num_i(15), num_i(12), true)
+}
+
+priv fn bed_stake(mut m: Model, lib: ArtLib) needs { std.sys.Fs } fails { kit.ToolError } {
+    let nm: str = model_detail(mut m, "stake", art_tex_req(lib, "bed_stake")?)
+    let side: Swatch = sw(nm, num_i(6), num_i(0), num_i(10), num_i(16))
+    let cap: Swatch = sw(nm, num_i(6), num_i(6), num_i(10), num_i(10))
+    let _ = model_box6(mut m, fm_sw(side), num_f(7.5), num_i(-1), num_f(7.5), num_f(8.5), num_i(14), num_f(8.5), true, no_rot(), face_swatch(side), face_swatch(side), face_swatch(cap), face_swatch(cap), face_swatch(side), face_swatch(side))
+}
+
+priv fn canopy_model(block: str, vis: CropVisual, stage: u64, tree: bool, lib: ArtLib) -> Model needs { std.sys.Fs } fails { kit.ToolError } {
+    if tree {
+        let tile: Tile = match art_pack_override_opt(lib, block)? {
+            .Some(ov) => move ov,
+            .None => orchard_bough_stage(vis, stage, lib)?
+        }
+        let tm: Model = model_new(block, move tile, true)
+        let _ = model_box(mut tm, block, num_i(0), num_i(0), num_i(0), num_i(16), num_i(16), num_i(16), false, no_rot())
+        return tm
+    }
+    let m: Model = model_new(block, art_tex_req(lib, "kiwi_canopy")?, true)
+    m.particle = "kiwi_canopy"
+    m.tiles.insert("kiwi_canopy", art_tex_req(lib, "kiwi_canopy")?)
+    m.tiles.insert("kiwi_drape", art_tex_req(lib, "kiwi_drape")?)
+    model_box(mut m, "bark", num_i(0), num_i(15), num_i(7), num_i(16), num_i(16), num_i(9), false, no_rot())
+    model_panel(mut m, sw_full("kiwi_canopy"), num_i(0), num_f(15.2), num_i(0), num_i(16), num_f(15.2), num_i(16), false)
+    let yb: f64 = stage_bottom(stage)
+    let yt: f64 = 15.2
+    let height: f64 = yt - yb
+    let ve: i64 = kit.round_f64_i64(height * 16.0 / 11.2)
+    let vend: i64 = if ve < 6i64 { 6i64 } else if ve > 16i64 { 16i64 } else { ve }
+    match art_pack_override_opt(lib, block)? {
+        .Some(ov) => {
+            let nm: str = model_detail(mut m, "curtain", move ov)
+            let v1: N = if stage < 2u64 { num_i(vend) } else { num_i(16) }
+            let tex: Swatch = sw(nm, num_i(0), num_i(0), num_i(16), v1)
+            model_cross(mut m, tex, num_i(8), num_f(yb), num_i(8), num_i(15), num_f(height), false)
+        },
+        .None => if vis.curtain_fruit_tex.len() > 0u64 && stage == 3u64 {
+            let ftex: str = vis.curtain_fruit_tex.clone()
+            m.tiles.insert(ftex.clone(), art_tex_req(lib, ftex)?)
+            let fruit_sw: Swatch = sw(ftex, num_i(0), num_i(0), num_i(16), num_i(16))
+            model_cross(mut m, fruit_sw, num_i(8), num_f(yb), num_i(8), num_i(15), num_f(height), false)
+        } else {
+            let cur_name: str = "${block}_curtain"
+            let cur_tile: Tile = match art_pack_override_opt(lib, cur_name)? {
+                .Some(ov) => move ov,
+                .None => pergola_curtain(vis, stage, lib)?
+            }
+            let nm: str = model_detail(mut m, "curtain", move cur_tile)
+            let v1: N = if stage < 2u64 { num_i(vend) } else { num_i(16) }
+            let tex: Swatch = sw(nm, num_i(0), num_i(0), num_i(16), v1)
+            model_cross(mut m, tex, num_i(8), num_f(yb), num_i(8), num_i(15), num_f(height), false)
+        }
+    }
+    if stage >= 1u64 {
+        let side_bottom: f64 = if yb + 2.0 < 13.5 { yb + 2.0 } else { 13.5 }
+        let se: i64 = kit.round_f64_i64(yt - side_bottom)
+        let side_v: i64 = if se < 5i64 { 5i64 } else if se > 16i64 { 16i64 } else { se }
+        let side: Swatch = sw("kiwi_drape", num_i(0), num_i(0), num_i(16), num_i(side_v))
+        model_panel(mut m, side, num_i(0), num_f(side_bottom), num_f(2.5), num_i(16), num_f(yt), num_f(2.5), false)
+        let _ = model_panel(mut m, side, num_i(0), num_f(side_bottom), num_f(13.5), num_i(16), num_f(yt), num_f(13.5), false)
+    }
+    m
+}
+
+priv fn crop_model(block: str, name: str, habit: str, stage: u64, lib: ArtLib) -> Model needs { std.sys.Fs } fails { kit.ToolError } {
+    let vis: CropVisual = art_resolve_crop(lib, name)?
+    if habit == "canopy" || habit == "tree" {
+        return canopy_model(block, vis, stage, habit == "tree", lib)?
+    }
+    let stage_stem: str = if vis.bed_stages.len() > 0u64 { vis.bed_stages.clone() } else { name.clone() }
+    let stage_tex: str = "crop_${stage_stem}_"
+    stage_tex.push_u64(stage)
+    let tile: Tile = match art_pack_override_opt(lib, block)? {
+        .Some(ov) => move ov,
+        .None => match art_tex_opt(lib, stage_tex)? {
+            .Some(base_t) => move base_t,
+            .None => specialty_tex(vis, stage, lib)?
+        }
+    }
+    let rm: Model = model_new(block, move tile, true)
+    rm.particle = block.clone()
+    let full: Swatch = sw_full(block)
+    if habit == "fungus" {
+        let _ = model_cross(mut rm, full, num_i(8), num_i(-1), num_i(8), num_f(13.0), num_i(14), true)
+        return rm
+    }
+    let h2: str = if habit == "wet" {
+        if vis.wet_habit.len() > 0u64 { vis.wet_habit.clone() } else { "field" }
+    } else {
+        habit.clone()
+    }
+    if h2 == "bush" || vis.cross_crop {
+        let _ = model_cross(mut rm, full, num_i(8), num_i(-1), num_i(8), num_f(15.2), num_i(16), true)
+    } else if h2 == "vine" {
+        bed_hash_planes(mut rm, full)
+        bed_stake(mut rm, lib)?
+    } else {
+        bed_hash_planes(mut rm, full)
+    }
+    rm
+}

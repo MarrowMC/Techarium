@@ -1,0 +1,156 @@
+namespace techarium
+
+/// A server-selected line or point. Tiles are world columns, y is foot level.
+@derive(std.Json)
+pub struct Trace {
+    pub a: farm.Tile
+    pub b: farm.Tile
+    pub y: i32
+    pub style: str
+}
+
+fn line(a: farm.Tile, b: farm.Tile, y: i32, style: str) -> Trace {
+    Trace { a, b, y, style: style.clone() }
+}
+
+fn boundary(area: farm.Bounds, y: i32) -> Vec<Trace> {
+    let a = farm.Tile { x: area.min_x, z: area.min_z }
+    let b = farm.Tile { x: area.max_x, z: area.min_z }
+    let c = farm.Tile { x: area.max_x, z: area.max_z }
+    let d = farm.Tile { x: area.min_x, z: area.max_z }
+    [line(a, b, y, "survey"), line(b, c, y, "survey"), line(c, d, y, "survey"), line(d, a, y, "survey")]
+}
+
+/// Reuse the segment storage from frame to frame. Markers own no world blocks.
+pub struct MarkerArt {
+    lines: Vec<marrow.BeamSegment> = []
+}
+
+priv const MARKER_TRACES: u64 = 64
+priv const MARKER_SEGMENTS: u64 = MARKER_TRACES * 4
+
+priv fn marker_point(t: farm.Tile, y: i32, cam: marrow.CameraPose) -> math.V3 {
+    // Use the same tile centers as the Farmer. Lift the ink half a texture
+    // pixel to avoid coincident depth with a flat soil surface.
+    math.v3(
+        (t.x.to_f64() + 0.5f64 - cam.x).to_f32(),
+        (y.to_f64() + 0.03125f64 - cam.y).to_f32(),
+        (t.z.to_f64() + 0.5f64 - cam.z).to_f32(),
+    )
+}
+
+priv fn MarkerArt.stroke(mut art: MarkerArt, a: math.V3, b: math.V3, color: u32, width: f32) {
+    let tint = marrow.pack_rgba_le(color)
+    art.lines.push(marrow.BeamSegment {
+        rel_start: [a.x, a.y, a.z]
+        rel_end: [b.x, b.y, b.z]
+        width: width
+        glow_or_dash: 0.0f32
+        rgba_start: tint
+        rgba_end: tint
+        uv_flags: [marrow.BEAM_PIXEL_WIDTH, 0u16, 0u16, 0u16]
+    })
+}
+
+priv fn MarkerArt.stake(mut art: MarkerArt, a: math.V3, color: u32) {
+    art.stroke(a, math.v3(a.x, a.y + 0.68f32, a.z), color, 2.6f32)
+}
+
+priv fn MarkerArt.point(mut art: MarkerArt, a: math.V3, style: str, color: u32) {
+    if style == "issue" {
+        let slash = math.v3(0.38f32, 0.0f32, 0.38f32)
+        let back = math.v3(0.38f32, 0.0f32, -0.38f32)
+        art.stroke(math.v3_sub(a, slash), math.v3_add(a, slash), color, 3.4f32)
+        art.stroke(math.v3_sub(a, back), math.v3_add(a, back), color, 3.4f32)
+        art.stake(a, color)
+        return
+    }
+    let x = math.v3(0.41f32, 0.0f32, 0.0f32)
+    let z = math.v3(0.0f32, 0.0f32, 0.41f32)
+    let east = math.v3_add(a, x)
+    let west = math.v3_sub(a, x)
+    let north = math.v3_sub(a, z)
+    let south = math.v3_add(a, z)
+    if style == "ready" {
+        art.stroke(north, east, color, 2.4f32)
+        art.stroke(east, south, color, 2.4f32)
+        art.stroke(south, west, color, 2.4f32)
+        art.stroke(west, north, color, 2.4f32)
+    } else {
+        art.stroke(north, south, color, 2.0f32)
+        art.stroke(west, east, color, 2.0f32)
+        if style == "survey" { art.stake(a, color) }
+    }
+}
+
+priv fn MarkerArt.trace(mut art: MarkerArt, mark: Trace, cam: marrow.CameraPose, budget: u64) {
+    let color: u32 = match mark.style {
+        "survey" => 0xFFE4A8F5
+        "row" => 0x9FF576F0
+        "lane" => 0x69DDF7F0
+        "issue" => 0xFF574BFF
+        "ready" => 0xFFCB42FF
+        _ => 0
+    }
+    if color == 0 { return }
+    let a = marker_point(mark.a, mark.y, cam)
+    if mark.a == mark.b || mark.style == "issue" || mark.style == "ready" {
+        if math.v3_dot(a, a) <= 4096.0f32 { art.point(a, mark.style, color) }
+        return
+    }
+    if mark.a.x != mark.b.x && mark.a.z != mark.b.z { return }
+    let b = marker_point(mark.b, mark.y, cam)
+    let vector = math.v3_sub(b, a)
+    let length = std.f32.abs(vector.x) + std.f32.abs(vector.z)
+    if !(length > 0.0f32 && length <= 128.0f32) { return }
+    // A long survey edge can pass under a player while both ends are far away.
+    let t = math.clamp01(-math.v3_dot(a, vector) / (length * length))
+    let nearest = math.v3_lerp(a, b, t)
+    if !(math.v3_dot(nearest, nearest) <= 4096.0f32) { return }
+
+    let along = math.v3_scale(vector, 1.0f32 / length)
+    let across = math.v3(-along.z * 0.22f32, 0.0f32, along.x * 0.22f32)
+    if mark.style == "survey" {
+        art.stake(a, color)
+        art.stake(b, color)
+    } else if mark.style == "row" {
+        art.stroke(math.v3_sub(a, across), math.v3_add(a, across), color, 2.0f32)
+        art.stroke(math.v3_sub(b, across), math.v3_add(b, across), color, 2.0f32)
+    } else {
+        let foot = math.v3_sub(b, math.v3_scale(along, 0.33f32))
+        art.stroke(math.v3_sub(foot, across), b, color, 2.0f32)
+        art.stroke(math.v3_add(foot, across), b, color, 2.0f32)
+    }
+
+    // Marrow's x-ray dash flag applies behind walls. Separate visible dashes
+    // keep depth testing and leave the corners intact. Stretch their pitch
+    // on large plots so a long boundary never displaces the next marker.
+    if budget < 4 { return }
+    let dashes = std.num.min(budget - 2, length.to_u64() * 2 + 1)
+    let pitch = 1.0f32 / (dashes.to_f32() - 0.34f32)
+    for i in 0..dashes {
+        let start = math.v3_lerp(a, b, i.to_f32() * pitch)
+        let end = math.v3_lerp(a, b, (i.to_f32() + 0.66f32) * pitch)
+        art.stroke(start, end, color, 1.8f32)
+    }
+}
+
+/// Call only for traces in the camera's dimension. Each trace gets at least
+/// four strokes, enough for a complete point or a capped two-dash segment.
+pub fn draw_markers(mut art: MarkerArt, traces: [Trace]) needs { marrow.Gpu, marrow.Assets } {
+    art.lines.clear()
+    if traces.len() == 0 { return }
+    let cam = marrow.Gpu.camera_pose()
+    let count = std.num.min(traces.len(), MARKER_TRACES)
+    art.lines.reserve(MARKER_SEGMENTS)
+    for i in 0..count {
+        let budget = (MARKER_SEGMENTS - art.lines.len()) / (count - i)
+        art.trace(traces[i], cam, budget)
+    }
+    if !art.lines.is_empty() { marrow.Gpu.line_draw(art.lines.view_of(), false) }
+}
+
+/// The host owns the transient line pass. Drop only the client staging buffer.
+pub fn release_markers(mut art: MarkerArt) needs { marrow.Gpu } {
+    art.lines = []
+}

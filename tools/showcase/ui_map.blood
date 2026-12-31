@@ -1,0 +1,445 @@
+namespace showcase
+
+// Showcase farm-map tiles in pure Blood: the 21x17 plot grid, the map ink
+// table, and one small painter per tile kind. Tile inks live here (they
+// match mod/src/ui/map_palette.blood in-game, not any tools Blood API).
+
+priv fn ui_mink_table() -> Map<str, kit.Rgba> {
+    let m: Map<str, kit.Rgba> = Map.new<str, kit.Rgba>()
+    m.insert("hedge", kit.hex_rgba("#355d34"))
+    m.insert("hedge_hi", kit.hex_rgba("#4e7c44"))
+    m.insert("hedge_sh", kit.hex_rgba("#234124"))
+    m.insert("lane", kit.hex_rgba("#e3dac6"))
+    m.insert("grass", kit.hex_rgba("#98ae70"))
+    m.insert("flower", kit.hex_rgba("#e8d468"))
+    m.insert("soil", kit.hex_rgba("#825a3c"))
+    m.insert("soil_dark", kit.hex_rgba("#66452c"))
+    m.insert("planted", kit.hex_rgba("#4d883f"))
+    m.insert("plant_hi", kit.hex_rgba("#6fa94e"))
+    m.insert("ripe", kit.hex_rgba("#f4c23a"))
+    m.insert("ripe_rim", kit.hex_rgba("#8c5616"))
+    m.insert("ripe_hi", kit.hex_rgba("#fff1b8"))
+    m.insert("water", kit.hex_rgba("#5b94b8"))
+    m.insert("water_hi", kit.hex_rgba("#93c5de"))
+    m.insert("water_deep", kit.hex_rgba("#346f99"))
+    m.insert("stone_ch", kit.hex_rgba("#63666b"))
+    m.insert("glass_rim", kit.hex_rgba("#3d7569"))
+    m.insert("glass_pane", kit.hex_rgba("#c8e0de"))
+    m.insert("oak", kit.hex_rgba("#9b6e3b"))
+    m.insert("oak_dark", kit.hex_rgba("#4a2e18"))
+    m.insert("copper", kit.hex_rgba("#d17746"))
+    m.insert("market_em", kit.hex_rgba("#326846"))
+    m.insert("market_ln", kit.hex_rgba("#ebe1c4"))
+    m.insert("hive", kit.hex_rgba("#cfa044"))
+    m.insert("station", kit.hex_rgba("#a65541"))
+    m.insert("slate", kit.hex_rgba("#4b4d52"))
+    m.insert("dock_led", kit.hex_rgba("#59c28a"))
+    m.insert("hat", kit.hex_rgba("#e3b856"))
+    m.insert("visor", kit.hex_rgba("#78e8be"))
+    m.insert("player_dot", kit.hex_rgba("#c23232"))
+    m.insert("gate", kit.hex_rgba("#a67b43"))
+    m.insert("quiet_lane", kit.hex_rgba("#dad2c0"))
+    m.insert("quiet_bed", kit.hex_rgba("#9e8e7a"))
+    m.insert("quiet_hdg", kit.hex_rgba("#687862"))
+    m.insert("wet_lane", kit.hex_rgba("#78b8db"))
+    m.insert("wet_bed", kit.hex_rgba("#4d8fb5"))
+    m.insert("dry_bed", kit.hex_rgba("#b57b52"))
+    m.insert("seal_lane", kit.hex_rgba("#82c4a8"))
+    m.insert("seal_bed", kit.hex_rgba("#549e80"))
+    m.insert("leak", kit.hex_rgba("#d95a48"))
+    m.insert("bee_lane", kit.hex_rgba("#ebd178"))
+    m.insert("bee_bed", kit.hex_rgba("#cca442"))
+    m.insert("bee_flw", kit.hex_rgba("#d9624a"))
+    m
+}
+
+priv fn ui_mink(key: str) -> kit.Rgba {
+    match ui_mink_table().lookup(key) {
+        .Some(c) => c,
+        .None => kit.hex_rgba("#c0cf9e"),
+    }
+}
+
+priv struct UiGrid {
+    pub cells: Vec<u8>
+    pub care: Vec<u64>
+    pub wx: u64
+    pub wz: u64
+}
+
+priv fn ui_grid_idx(x: u64, z: u64) -> u64 {
+    z * 21u64 + x
+}
+
+priv fn ui_grid_ripe(x: u64, z: u64) -> bool {
+    let v: u64 = x * 5u64 + z * 7u64
+    v - (v / 13u64) * 13u64 >= 6u64
+}
+
+priv fn ui_base_rows() -> Vec<str> {
+    [
+        "EEEEEEEEGEEEEEEEEEEEE",
+        "EFLLLLLLLLNLLNHHHHHHE",
+        "ELLLLLLLLLLLLLHCCCCHE",
+        "EFCLCLCLLFCLCLHLLLLHE",
+        "EFCLCLCPLFCLCLHCCCCHE",
+        "EFCLCLCLLNCLCLHHHHHHE",
+        "EPCLCLCULCNLLNLLLLLCE",
+        "ELCLCLCLLNCLCLFLLLLCE",
+        "EUCLCLCPLACLCLLLOLLCE",
+        "ELCLCLCLLLCLCLFLLLLCE",
+        "EPCLCLCLLFNLLNLLLLLCE",
+        "EFCLCLCLLFCLCLLLLLLCE",
+        "EFCLCLCPLLCLCAFLLLLCE",
+        "EFCLCLCLLVCLCLLLOLLCE",
+        "ELLLLLLLLLLLLLLLLLLLE",
+        "EDKSSSSLLLNLLNFLLLFLE",
+        "EEEEEEEEEEEEEEEEEEEEE",
+    ]
+}
+
+priv fn ui_base_cell(x: u64, z: u64) -> u8 {
+    let rows: Vec<str> = ui_base_rows()
+    std.bytes.of_str(rows[z])[x]
+}
+
+priv fn ui_base_care(x: u64, z: u64, ch: u8) -> u64 {
+    let f: u64 = 0u64
+    if ch == 'C' && ((x == 9u64 && z == 6u64) || ui_grid_ripe(x, z)) {
+        f += 16u64
+    }
+    if x >= 15u64 && x <= 18u64 && z >= 2u64 && z <= 4u64 {
+        f += 2u64
+    }
+    f
+}
+
+priv fn ui_near(x: u64, z: u64, pts: Vec<u64>, radius: u64) -> bool {
+    let i: u64 = 0u64
+    while i < pts.len() {
+        let px: u64 = pts[i]
+        let pz: u64 = pts[i + 1u64]
+        let dx: u64 = if x >= px { x - px } else { px - x }
+        let dz: u64 = if z >= pz { z - pz } else { pz - z }
+        let dd: u64 = if dx >= dz { dx } else { dz }
+        if dd <= radius {
+            return true
+        }
+        i += 2u64
+    }
+    false
+}
+
+priv fn ui_has_flag(flags: u64, bit: u64) -> bool {
+    std.u64.bit(flags, bit)
+}
+
+priv fn ui_build_grid() -> UiGrid {
+    let cells: Vec<u8> = Vec.new<u8>()
+    let base: Vec<u64> = Vec.new<u64>()
+    let z: u64 = 0u64
+    while z < 17u64 {
+        let x: u64 = 0u64
+        while x < 21u64 {
+            let ch: u8 = ui_base_cell(x, z)
+            cells.push(ch)
+            base.push(ui_base_care(x, z, ch))
+            x += 1u64
+        }
+        z += 1u64
+    }
+    let sprinklers: Vec<u64> = [7u64, 4u64, 7u64, 8u64, 7u64, 12u64, 1u64, 6u64, 1u64, 10u64]
+    let hives: Vec<u64> = [9u64, 8u64, 13u64, 12u64]
+    let care: Vec<u64> = Vec.new<u64>()
+    let z2: u64 = 0u64
+    while z2 < 17u64 {
+        let x2: u64 = 0u64
+        while x2 < 21u64 {
+            let idx: u64 = ui_grid_idx(x2, z2)
+            let ch: u8 = cells[idx]
+            let f: u64 = base[idx]
+            if ch == 'U' || ch == 'I' || ch == 'P' || ui_near(x2, z2, sprinklers, 4u64) {
+                if !ui_has_flag(f, 0u64) {
+                    f += 1u64
+                }
+            }
+            if ui_near(x2, z2, hives, 6u64) {
+                if !ui_has_flag(f, 2u64) {
+                    f += 4u64
+                }
+            }
+            if x2 == 3u64 && z2 == 13u64 {
+                f += 32u64
+            }
+            care.push(f)
+            x2 += 1u64
+        }
+        z2 += 1u64
+    }
+    UiGrid { cells: move cells, care: move care, wx: 3u64, wz: 13u64 }
+}
+
+priv fn ui_tile_kinds() -> Map<u8, u64> {
+    let m: Map<u8, u64> = Map.new<u8, u64>()
+    m.insert('B', 1u64)
+    m.insert('C', 1u64)
+    m.insert('O', 2u64)
+    m.insert('H', 3u64)
+    m.insert('V', 4u64)
+    m.insert('A', 4u64)
+    m.insert('K', 4u64)
+    m.insert('D', 4u64)
+    m.insert('S', 4u64)
+    m.insert('E', 5u64)
+    m.insert('F', 5u64)
+    m.insert('U', 5u64)
+    m.insert('I', 5u64)
+    m.insert('P', 5u64)
+    m.insert('G', 5u64)
+    m.insert('N', 5u64)
+    m
+}
+
+priv fn ui_tile_kind(ch: u8) -> u64 {
+    match ui_tile_kinds().lookup(ch) {
+        .Some(k) => k,
+        .None => 0u64,
+    }
+}
+
+priv fn draw_tile_bed(mut ui: Ui, px: i32, py: i32, u: i32, ch: u8) {
+    ui_fill(mut ui, px, py, u, u, ui_mink("soil"))
+    ui_fill(mut ui, px, py, 1i32, u, ui_mink("soil_dark"))
+    if ch == 'C' || ch == 'O' {
+        let ins: i32 = if u >= 10i32 { 2i32 } else { 1i32 }
+        ui_fill(mut ui, px + ins, py + ins, u - 2i32 * ins, u - 2i32 * ins, ui_mink("planted"))
+        ui_fill(mut ui, px + ins, py + ins, u - 2i32 * ins - 1i32, 1i32, ui_mink("plant_hi"))
+        ui_fill(mut ui, px + ins, py + ins, 1i32, u - 2i32 * ins - 1i32, ui_mink("plant_hi"))
+    }
+}
+
+priv fn draw_tile_orchard(mut ui: Ui, px: i32, py: i32, u: i32) {
+    ui_fill(mut ui, px, py, u, u, ui_mink("grass"))
+    let ins: i32 = if u >= 10i32 { 2i32 } else { 1i32 }
+    ui_fill(mut ui, px + ins, py + ins, u - 2i32 * ins, u - 2i32 * ins, ui_mink("hedge"))
+    ui_fill(mut ui, px + ins, py + ins, u - 2i32 * ins, 1i32, ui_mink("plant_hi"))
+    ui_fill(mut ui, px + ins, py + ins, 1i32, u - 2i32 * ins, ui_mink("plant_hi"))
+    let pip: i32 = if u >= 10i32 { 3i32 } else { 2i32 }
+    let ox: i32 = (u - pip) / 2i32
+    ui_fill(mut ui, px + ox + 1i32, py + ox + 1i32, pip, pip, ui_mink("oak_dark"))
+    ui_fill(mut ui, px + ox, py + ox, pip, pip, ui_mink("oak"))
+    ui_px(mut ui, px + ox, py + ox, ui_mink("plant_hi"))
+}
+
+priv fn draw_tile_glass(mut ui: Ui, px: i32, py: i32, u: i32) {
+    ui_fill(mut ui, px, py, u, u, ui_mink("glass_rim"))
+    ui_fill(mut ui, px + 1i32, py + 1i32, u - 2i32, u - 2i32, ui_mink("glass_pane"))
+    ui_fill(mut ui, px + 2i32, py + 2i32, 2i32, 1i32, ui_art.ui_color("paper_hi"))
+}
+
+priv fn draw_tile_market(mut ui: Ui, px: i32, py: i32, u: i32, ch: u8) {
+    if ch == 'V' {
+        ui_fill(mut ui, px, py, u, u, ui_mink("oak_dark"))
+        let sx: i32 = 1i32
+        while sx < u - 1i32 {
+            let k: i32 = (sx - 1i32) / 2i32
+            if k - (k / 2i32) * 2i32 == 0i32 {
+                ui_fill(mut ui, px + sx, py + 1i32, 1i32, u - 2i32, ui_mink("market_em"))
+            } else {
+                ui_fill(mut ui, px + sx, py + 1i32, 1i32, u - 2i32, ui_mink("market_ln"))
+            }
+            sx += 1i32
+        }
+    } else if ch == 'A' {
+        ui_fill(mut ui, px, py, u, u, ui_mink("grass"))
+        ui_fill(mut ui, px + 1i32, py + 1i32, u - 2i32, u - 2i32, ui_mink("oak_dark"))
+        ui_fill(mut ui, px + 2i32, py + 2i32, u - 4i32, u - 4i32, ui_mink("hive"))
+        ui_fill(mut ui, px + 2i32, py + 2i32, u - 4i32, 2i32, ui_mink("market_em"))
+    } else if ch == 'K' {
+        ui_fill(mut ui, px, py, u, u, ui_mink("oak_dark"))
+        ui_fill(mut ui, px + 1i32, py + 1i32, u - 2i32, u - 2i32, ui_mink("oak"))
+        ui_fill(mut ui, px + 2i32, py + u / 2i32, u - 4i32, 1i32, ui_mink("oak_dark"))
+        ui_fill(mut ui, px + u / 2i32 - 1i32, py + 2i32, 2i32, 2i32, ui_mink("copper"))
+    } else if ch == 'D' {
+        ui_fill_key(mut ui, px, py, u, u, "oak_ink")
+        ui_fill(mut ui, px + 1i32, py + 1i32, u - 2i32, u - 2i32, ui_mink("slate"))
+        ui_fill(mut ui, px + 2i32, py + 2i32, 2i32, 2i32, ui_mink("dock_led"))
+        ui_fill(mut ui, px + u - 4i32, py + u - 4i32, 2i32, 2i32, ui_mink("copper"))
+    } else {
+        ui_fill_key(mut ui, px, py, u, u, "oak_ink")
+        ui_fill(mut ui, px + 1i32, py + 1i32, u - 2i32, u - 2i32, ui_mink("station"))
+        ui_fill(mut ui, px + 2i32, py + 2i32, u - 4i32, u - 4i32, ui_mink("slate"))
+    }
+}
+
+priv fn draw_tile_infra(mut ui: Ui, px: i32, py: i32, u: i32, ch: u8, flags: u64) {
+    if ch == 'E' {
+        ui_fill(mut ui, px, py, u, u, ui_mink("hedge"))
+        ui_fill(mut ui, px, py, u, 1i32, ui_mink("hedge_hi"))
+        ui_fill(mut ui, px, py, 1i32, u, ui_mink("hedge_hi"))
+        ui_fill(mut ui, px, py + u - 1i32, u, 1i32, ui_mink("hedge_sh"))
+        ui_fill(mut ui, px + u - 1i32, py, 1i32, u, ui_mink("hedge_sh"))
+    } else if ch == 'F' {
+        ui_fill(mut ui, px, py, u, u, ui_mink("grass"))
+        ui_fill(mut ui, px + u / 2i32 - 1i32, py + u / 2i32 - 1i32, 2i32, 2i32, ui_mink("flower"))
+    } else if ch == 'U' {
+        ui_fill(mut ui, px, py, u, u, ui_mink("soil_dark"))
+        ui_fill(mut ui, px + 1i32, py + 1i32, u - 2i32, u - 2i32, ui_mink("water"))
+        ui_fill(mut ui, px + 2i32, py + 2i32, u - 5i32, 1i32, ui_mink("water_hi"))
+    } else if ch == 'I' {
+        ui_fill(mut ui, px, py, u, u, ui_mink("lane"))
+        ui_fill(mut ui, px + 1i32, py + 1i32, u - 2i32, u - 2i32, ui_mink("stone_ch"))
+        ui_fill(mut ui, px + 2i32, py + 2i32, u - 4i32, u - 4i32, ui_mink("water"))
+        ui_fill(mut ui, px + 2i32, py + 2i32, u - 5i32, 1i32, ui_mink("water_hi"))
+    } else if ch == 'P' {
+        ui_fill(mut ui, px, py, u, u, ui_mink("stone_ch"))
+        ui_fill(mut ui, px + 1i32, py + 1i32, u - 2i32, u - 2i32, ui_mink("water"))
+        ui_fill(mut ui, px + 1i32, py + u / 2i32 - 1i32, u - 2i32, 2i32, ui_mink("copper"))
+        ui_fill(mut ui, px + u / 2i32 - 1i32, py + 1i32, 2i32, u - 2i32, ui_mink("copper"))
+        ui_fill(mut ui, px + u / 2i32 - 1i32, py + u / 2i32 - 1i32, 2i32, 2i32, ui_mink("oak_dark"))
+    } else if ch == 'G' {
+        ui_fill(mut ui, px, py, u, u, ui_mink("lane"))
+        ui_fill(mut ui, px, py + 2i32, u, u - 4i32, ui_mink("oak_dark"))
+        ui_fill(mut ui, px + 1i32, py + 3i32, u - 2i32, u - 6i32, ui_mink("gate"))
+        ui_fill(mut ui, px + 1i32, py + u / 2i32, u - 2i32, 1i32, ui_mink("oak_dark"))
+    } else if ch == 'N' {
+        ui_fill(mut ui, px, py, u, u, ui_mink("lane"))
+        let ins: i32 = (u - 4i32) / 2i32
+        ui_fill(mut ui, px + ins, py + ins, u - 2i32 * ins, u - 2i32 * ins, ui_mink("oak_dark"))
+        ui_fill(mut ui, px + ins + 1i32, py + ins + 1i32, u - 2i32 * ins - 2i32, u - 2i32 * ins - 2i32, ui_mink("oak"))
+    } else {
+        let ripe: bool = ui_has_flag(flags, 4u64)
+        if ripe {
+            ui_fill_hex(mut ui, px, py, u, u, "#c0cf9e")
+        } else {
+            ui_fill(mut ui, px, py, u, u, ui_mink("lane"))
+        }
+        if ui_has_flag(flags, 1u64) {
+            ui_blend(mut ui, px, py, u, u, ui_mink("glass_pane"), 70u8)
+        }
+    }
+}
+
+priv fn draw_tile_care_water(mut ui: Ui, px: i32, py: i32, u: i32, ch: u8, wet: bool, bed: bool) {
+    if ch == 'U' || ch == 'I' {
+        ui_fill(mut ui, px, py, u, u, ui_mink("water_deep"))
+        ui_fill(mut ui, px + 2i32, py + 2i32, u - 4i32, 1i32, ui_mink("water_hi"))
+    } else if ch == 'P' {
+        ui_fill(mut ui, px, py, u, u, ui_mink("water_deep"))
+        ui_fill(mut ui, px + 1i32, py + u / 2i32 - 1i32, u - 2i32, 2i32, ui_mink("copper"))
+        ui_fill(mut ui, px + u / 2i32 - 1i32, py + 1i32, 2i32, u - 2i32, ui_mink("copper"))
+        ui_fill(mut ui, px + u / 2i32 - 1i32, py + u / 2i32 - 1i32, 2i32, 2i32, ui_art.ui_color("paper_hi"))
+    } else if wet {
+        if bed {
+            ui_fill(mut ui, px, py, u, u, ui_mink("wet_bed"))
+        } else {
+            ui_fill(mut ui, px, py, u, u, ui_mink("wet_lane"))
+        }
+        if bed {
+            ui_fill(mut ui, px, py, 1i32, u, ui_mink("water_deep"))
+        }
+    } else if bed {
+        ui_fill(mut ui, px, py, u, u, ui_mink("dry_bed"))
+        ui_fill(mut ui, px, py, 1i32, u, ui_mink("soil_dark"))
+    } else {
+        ui_fill(mut ui, px, py, u, u, ui_mink("quiet_lane"))
+    }
+}
+
+priv fn draw_tile_care_glass(mut ui: Ui, px: i32, py: i32, u: i32, ch: u8, sealed: bool, bed: bool) {
+    if ch == 'H' {
+        ui_fill(mut ui, px, py, u, u, ui_mink("glass_rim"))
+        ui_fill(mut ui, px + 1i32, py + 1i32, u - 2i32, u - 2i32, ui_mink("glass_pane"))
+    } else if sealed {
+        if bed {
+            ui_fill(mut ui, px, py, u, u, ui_mink("seal_bed"))
+        } else {
+            ui_fill(mut ui, px, py, u, u, ui_mink("seal_lane"))
+        }
+        if bed {
+            ui_fill(mut ui, px, py, 1i32, u, ui_mink("glass_rim"))
+        }
+    } else if bed {
+        ui_fill(mut ui, px, py, u, u, ui_mink("quiet_bed"))
+        ui_fill(mut ui, px, py, 1i32, u, ui_mink("soil_dark"))
+    } else {
+        ui_fill(mut ui, px, py, u, u, ui_mink("quiet_lane"))
+    }
+}
+
+priv fn draw_tile_care_bees(mut ui: Ui, px: i32, py: i32, u: i32, ch: u8, bees: bool, bed: bool) {
+    if ch == 'A' {
+        ui_fill(mut ui, px, py, u, u, ui_mink("oak_dark"))
+        ui_fill(mut ui, px + 1i32, py + 1i32, u - 2i32, u - 2i32, ui_mink("hive"))
+        ui_fill(mut ui, px + 1i32, py + 1i32, u - 2i32, 2i32, ui_mink("market_em"))
+    } else if ch == 'F' {
+        if bees {
+            ui_fill(mut ui, px, py, u, u, ui_mink("bee_lane"))
+        } else {
+            ui_fill(mut ui, px, py, u, u, ui_mink("quiet_lane"))
+        }
+        let ins: i32 = (u - 4i32) / 2i32
+        ui_fill(mut ui, px + ins, py + ins, u - 2i32 * ins, u - 2i32 * ins, ui_mink("bee_flw"))
+        ui_fill(mut ui, px + ins + 1i32, py + ins + 1i32, 2i32, 2i32, ui_mink("flower"))
+    } else if bees {
+        if bed {
+            ui_fill(mut ui, px, py, u, u, ui_mink("bee_bed"))
+        } else {
+            ui_fill(mut ui, px, py, u, u, ui_mink("bee_lane"))
+        }
+        if bed {
+            ui_fill(mut ui, px, py, 1i32, u, ui_mink("oak"))
+        }
+    } else if bed {
+        ui_fill(mut ui, px, py, u, u, ui_mink("quiet_bed"))
+        ui_fill(mut ui, px, py, 1i32, u, ui_mink("soil_dark"))
+    } else {
+        ui_fill(mut ui, px, py, u, u, ui_mink("quiet_lane"))
+    }
+}
+
+priv fn draw_tile_care(mut ui: Ui, px: i32, py: i32, u: i32, ch: u8, flags: u64, layer: u64) {
+    let bed: bool = ch == 'B' || ch == 'C' || ch == 'O'
+    if layer == 1u64 {
+        draw_tile_care_water(mut ui, px, py, u, ch, ui_has_flag(flags, 0u64), bed)
+    } else if layer == 2u64 {
+        draw_tile_care_glass(mut ui, px, py, u, ch, ui_has_flag(flags, 1u64), bed)
+    } else {
+        draw_tile_care_bees(mut ui, px, py, u, ch, ui_has_flag(flags, 2u64), bed)
+    }
+}
+
+priv fn ui_tile(mut ui: Ui, px: i32, py: i32, u: i32, ch: u8, flags: u64, layer: u64) {
+    if layer != 0u64 {
+        if ch == 'E' {
+            ui_fill(mut ui, px, py, u, u, ui_mink("quiet_hdg"))
+            return
+        }
+        if ch == 'G' {
+            ui_fill(mut ui, px, py, u, u, ui_mink("quiet_lane"))
+            ui_fill(mut ui, px + 1i32, py + 3i32, u - 2i32, u - 6i32, ui_mink("gate"))
+            return
+        }
+        draw_tile_care(mut ui, px, py, u, ch, flags, layer)
+        return
+    }
+    let kind: u64 = ui_tile_kind(ch)
+    if kind == 1u64 {
+        draw_tile_bed(mut ui, px, py, u, ch)
+    } else if kind == 2u64 {
+        draw_tile_orchard(mut ui, px, py, u)
+    } else if kind == 3u64 {
+        draw_tile_glass(mut ui, px, py, u)
+    } else if kind == 4u64 {
+        draw_tile_market(mut ui, px, py, u, ch)
+    } else {
+        draw_tile_infra(mut ui, px, py, u, ch, flags)
+    }
+    if ui_has_flag(flags, 4u64) {
+        let ps: i32 = if u >= 11i32 { 4i32 } else { 3i32 }
+        let ox: i32 = (u - ps) / 2i32
+        ui_fill(mut ui, px + ox + 1i32, py + ox + 1i32, ps, ps, ui_mink("ripe_rim"))
+        ui_fill(mut ui, px + ox, py + ox, ps, ps, ui_mink("ripe"))
+        ui_px(mut ui, px + ox, py + ox, ui_mink("ripe_hi"))
+    }
+}

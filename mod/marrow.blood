@@ -1,0 +1,31 @@
+Mod {
+    id: "techarium"
+    name: "Techarium"
+    version: "0.2.0"
+    description: "Barter for seeds, grow a mixed farm, train a canopy and send a Farmer down the rows. Bring the harvest into a working kitchen."
+    side: .Both
+    sdk: "^0.3.25"
+    mc: ["26.4.1"]
+    namespaces: ["techarium"]
+    client_config: ["client.pins", "client.field_card"]
+    caps: [.Assets, .WorldRead, .WorldWrite, .Save, .Net, .Input, .Hud, .Render]
+    hooks: [
+        .WorldLoad, .WorldSave, .ServerTick, .Shutdown,
+        .BlockPlace, .BlockBreak, .BlockInteract, .ItemAction,
+        .CommandExec, .PlayerJoin, .PlayerLeave, .NetS2c, .ClientTick,
+        .Hud2d, .Input, .WorldRenderInstanced, .CraftEval, .ItemTooltip
+    ]
+    commands: [
+        Command {
+            name: "techarium"
+            aliases: ["farm"]
+            side: .Server
+            perm_level: 0
+            executable: true
+            children: [
+                Arg { name: "action", kind: .Greedy, executable: true }
+            ]
+        }
+    ]
+    deps: ["echo"]
+}

@@ -1,0 +1,186 @@
+namespace kit
+
+// Techarium canonical daylight palette and pixel-art helpers.
+// Single source of truth for the 9 locked material ramps. Every world surface
+// (blocks, crops, items, Farmer kit, UI joinery) calibrates against these ramps.
+// Never use pure black #000000 or pure white #ffffff for opaque pixels.
+
+@derive(Copy, Eq)
+pub struct Rgba {
+    pub r: u8
+    pub g: u8
+    pub b: u8
+    pub a: u8
+}
+
+pub const TRANSPARENT: Rgba = Rgba { r: 0u8, g: 0u8, b: 0u8, a: 0u8 }
+
+pub fn rgba(r: u8, g: u8, b: u8, a: u8) -> Rgba {
+    Rgba { r: r, g: g, b: b, a: a }
+}
+
+priv fn hex_nibble(b: u8) -> u8 {
+    if b >= '0' && b <= '9' {
+        b - '0'
+    } else if b >= 'a' && b <= 'f' {
+        b - 'a' + 10u8
+    } else if b >= 'A' && b <= 'F' {
+        b - 'A' + 10u8
+    } else {
+        assert false
+        0u8
+    }
+}
+
+priv fn hex_pair(raw: [u8], at: u64) -> u8 {
+    (hex_nibble(raw[at]) << 4u8) | hex_nibble(raw[at + 1u64])
+}
+
+pub fn hex_rgba(h: str) -> Rgba {
+    let raw: [u8] = std.bytes.of_str(h)
+    let off: u64 = if raw.len() > 0u64 && raw[0] == '#' { 1u64 } else { 0u64 }
+    let rem: u64 = raw.len() - off
+    assert rem == 6u64 || rem == 8u64
+    let r: u8 = hex_pair(raw, off)
+    let g: u8 = hex_pair(raw, off + 2u64)
+    let b: u8 = hex_pair(raw, off + 4u64)
+    let a: u8 = if rem == 8u64 { hex_pair(raw, off + 6u64) } else { 255u8 }
+    Rgba { r: r, g: g, b: b, a: a }
+}
+
+pub fn is_pure_bw_opaque(c: Rgba) -> bool {
+    c.a == 255u8 && ((c.r == 0u8 && c.g == 0u8 && c.b == 0u8) || (c.r == 255u8 && c.g == 255u8 && c.b == 255u8))
+}
+
+pub fn ink(h: str) -> Rgba {
+    let c: Rgba = hex_rgba(h)
+    assert !is_pure_bw_opaque(c)
+    c
+}
+
+pub fn parse_ink(h: str) -> Rgba fails { ToolError } {
+    let raw: [u8] = std.bytes.of_str(h)
+    let off: u64 = if raw.len() > 0u64 && raw[0] == '#' { 1u64 } else { 0u64 }
+    let rem: u64 = raw.len() - off
+    if rem != 6u64 && rem != 8u64 {
+        fail tool_err("invalid hex color '$h'")
+    }
+    let i: u64 = off
+    while i < raw.len() {
+        let b: u8 = raw[i]
+        let ok: bool = (b >= '0' && b <= '9') || (b >= 'a' && b <= 'f') || (b >= 'A' && b <= 'F')
+        if !ok {
+            fail tool_err("invalid hex color '$h'")
+        }
+        i += 1u64
+    }
+    let c: Rgba = hex_rgba(h)
+    if is_pure_bw_opaque(c) {
+        fail tool_err("pure #000000 or #ffffff hex color '$h' is forbidden")
+    }
+    c
+}
+
+pub fn round_f64_i64(v: f64) -> i64 {
+    std.f64.round_ties_even(v).to_i64()
+}
+
+priv fn clamp_u8(v: i64) -> u8 {
+    if v <= 0i64 {
+        0u8
+    } else if v >= 255i64 {
+        255u8
+    } else {
+        v.to_u8()
+    }
+}
+
+pub fn mix_rgba(a: Rgba, b: Rgba, t: f64) -> Rgba {
+    let r: f64 = a.r.to_f64() + (b.r.to_f64() - a.r.to_f64()) * t
+    let g: f64 = a.g.to_f64() + (b.g.to_f64() - a.g.to_f64()) * t
+    let bl: f64 = a.b.to_f64() + (b.b.to_f64() - a.b.to_f64()) * t
+    let al: f64 = a.a.to_f64() + (b.a.to_f64() - a.a.to_f64()) * t
+    Rgba {
+        r: clamp_u8(round_f64_i64(r)),
+        g: clamp_u8(round_f64_i64(g)),
+        b: clamp_u8(round_f64_i64(bl)),
+        a: clamp_u8(round_f64_i64(al)),
+    }
+}
+
+// 9 locked MASTER_RAMPS (identical hex stops to canonical palette).
+
+pub fn ramp_oak_wood() -> Vec<str> {
+    ["#3a2519", "#543822", "#6f4d2b", "#896437", "#a47d47", "#bd9659", "#d1ad6d"]
+}
+
+pub fn ramp_brick_clay() -> Vec<str> {
+    ["#683232", "#884339", "#a55543", "#be6b52", "#d08264"]
+}
+
+pub fn ramp_hearth_slate() -> Vec<str> {
+    ["#1b1a1d", "#29292e", "#3b3c41", "#4d4e53", "#606164", "#747372"]
+}
+
+pub fn ramp_copper() -> Vec<str> {
+    ["#542923", "#7d3e2c", "#a85738", "#cb7249", "#e08e5f", "#eec486"]
+}
+
+pub fn ramp_foliage() -> Vec<str> {
+    ["#1e3824", "#31562c", "#497630", "#669635", "#87b540"]
+}
+
+pub fn ramp_market_cloth() -> Vec<str> {
+    ["#254d38", "#366c49", "#4a8656", "#c2b192", "#d8caa8", "#c99945"]
+}
+
+pub fn ramp_living_soil() -> Vec<str> {
+    ["#28150c", "#3b2113", "#52301b", "#6a4328", "#825736", "#996c47", "#b08358"]
+}
+
+pub fn ramp_produce_red() -> Vec<str> {
+    ["#680f20", "#a41926", "#d42c2a", "#ea5b43", "#f69c7c"]
+}
+
+pub fn ramp_produce_gold() -> Vec<str> {
+    ["#72491e", "#9d6d28", "#c59437", "#dfb650", "#ebd074"]
+}
+
+pub fn master_ramp(name: str) -> Vec<str> {
+    if name == "oak_wood" {
+        ramp_oak_wood()
+    } else if name == "brick_clay" {
+        ramp_brick_clay()
+    } else if name == "hearth_slate" {
+        ramp_hearth_slate()
+    } else if name == "copper" {
+        ramp_copper()
+    } else if name == "foliage" {
+        ramp_foliage()
+    } else if name == "market_cloth" {
+        ramp_market_cloth()
+    } else if name == "living_soil" {
+        ramp_living_soil()
+    } else if name == "produce_red" {
+        ramp_produce_red()
+    } else if name == "produce_gold" {
+        ramp_produce_gold()
+    } else {
+        assert false
+        []
+    }
+}
+
+pub fn master_ramp_names() -> Vec<str> {
+    [
+        "oak_wood",
+        "brick_clay",
+        "hearth_slate",
+        "copper",
+        "foliage",
+        "market_cloth",
+        "living_soil",
+        "produce_red",
+        "produce_gold",
+    ]
+}

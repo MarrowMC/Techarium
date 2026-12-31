@@ -1,0 +1,82 @@
+namespace techarium
+
+// The runtime publishes a bucket on its own schedule. Pages go to the
+// inactive bank first. Only an accepted pointer makes them authoritative.
+priv const LEDGER_POINTER: str = "techarium:garden/v1"
+priv const PAGE_BYTES: u64 = 1_048_576
+// Marrow flushes at most 64 MiB per mod including bucket metadata. Allow
+// 30 one-MiB pages per bank, leaving 4 MiB for the directory and overhead.
+priv const MAX_SAVE: u64 = 30 * PAGE_BYTES
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields: true)
+struct Directory {
+    bank: bool = false
+    size: u64 = 0
+    checksum: u64 = 0
+}
+
+priv fn page_key(bank: bool, i: u64) -> u64 {
+    marrow.channel_hash("techarium:garden/v1/$bank/$i")
+}
+
+fn open_gardens() -> Result<(farm.Ledger, Directory), str> needs { marrow.Save } {
+    let key = marrow.channel_hash(LEDGER_POINTER)
+    let head: [u8; 512] = [0u8; 512]
+    let n = marrow.Save.load_blob(key, mut head)
+    if n == -1 { return .Ok((farm.Ledger {}, Directory {})) }
+    if n <= 0 || n > head.len().to_i64() { return .Err("The world save is unavailable.") }
+    let .Ok(info) = try std.text.from_utf8_slice(head[0..n.to_u64()]) else { return .Err("Damaged garden directory.") }
+    let .Ok(dir) = try std.json.decode<Directory>(info) else { return .Err("Unreadable garden directory.") }
+    if dir.size == 0 || dir.size > MAX_SAVE { return .Err("Garden save exceeds the supported size.") }
+    let data = Vec.filled<u8>(dir.size, 0u8)
+    let start = 0u64
+    while start < dir.size {
+        let end = std.num.min(dir.size, start + PAGE_BYTES)
+        let part = page_key(dir.bank, start / PAGE_BYTES)
+        if marrow.Save.load_blob(part, mut data[start..end]) != (end - start).to_i64() {
+            return .Err("Incomplete save at byte $start. The previous world file was left intact.")
+        }
+        start = end
+    }
+    if std.hash.xxh64(data, 0) != dir.checksum || !std.bytes.is_valid_utf8(data) { return .Err("Damaged garden contents.") }
+    let .Ok(db) = try std.json.decode<farm.Ledger>(std.text.from_utf8_lossy(data)) else {
+        return .Err("The farm save could not be decoded. Restore its matching version.")
+    }
+    farm.validate_ledger(db)?
+    .Ok((move db, move dir))
+}
+
+fn store_gardens(db: farm.Ledger, mut current: Directory) -> Result<(), str> needs { marrow.Save } {
+    let encoded = std.json.encode(db)
+    let data: [u8] = encoded
+    if data.len() > MAX_SAVE { return .Err("Farm data exceeds the configured save limit.") }
+    let sum = std.hash.xxh64(data, 0)
+    if data.len() == current.size && sum == current.checksum { return .Ok(()) }
+    let next = Directory { bank: !current.bank, size: data.len(), checksum: sum }
+    let start = 0u64
+    while start < data.len() {
+        let end = std.num.min(data.len(), start + PAGE_BYTES)
+        if !marrow.Save.save_blob(page_key(next.bank, start / PAGE_BYTES), data[start..end]) {
+            return .Err("The host refused a garden page. The last save remains selected.")
+        }
+        start = end
+    }
+    if !marrow.Save.save_blob(marrow.channel_hash(LEDGER_POINTER), std.json.encode(next)) {
+        return .Err("The host refused to publish the garden directory.")
+    }
+    current = move next
+    .Ok(())
+}
+
+fn read_catalog(name: str) -> Result<str, str> needs { marrow.Assets } {
+    let key = marrow.channel_hash("assets/techarium/catalog/$name.json")
+    let header: [u8; 1] = [0u8]
+    let n = marrow.Assets.read_asset(key, mut header)
+    if n <= 0 || n > 4_194_304 { return .Err("Missing or oversized $name catalog.") }
+    let bytes = Vec.filled<u8>(n.to_u64(), 0u8)
+    if marrow.Assets.read_asset(key, mut bytes.view_of_mut()) != n || !std.bytes.is_valid_utf8(bytes) {
+        return .Err("Could not load $name.")
+    }
+    .Ok(std.text.from_utf8_lossy(bytes))
+}

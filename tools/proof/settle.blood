@@ -1,0 +1,235 @@
+namespace proof
+
+// Build and plant the handbook's starter field during the shared world visit.
+// The caller provides a cleared survival inventory and flat grass. Commands
+// supply the crafted parts and prepare the repetitive hedge and ground work.
+// The player places the fixtures, marks the field and pays for the first crop.
+
+priv fn stl_nw() -> Pos3 {
+    pos_of(-12i64, -60i64, 0i64)
+}
+
+priv fn stl_se() -> Pos3 {
+    pos_of(-6i64, -60i64, 6i64)
+}
+
+priv fn stl_gate() -> Pos3 {
+    pos_of(-9i64, -60i64, 0i64)
+}
+
+priv fn stl_first() -> Pos3 {
+    pos_of(-10i64, -61i64, 2i64)
+}
+
+priv fn stl_middle() -> Pos3 {
+    pos_of(-10i64, -61i64, 3i64)
+}
+
+priv fn stl_last() -> Pos3 {
+    pos_of(-10i64, -61i64, 4i64)
+}
+
+priv fn stl_sprout() -> Pos3 {
+    pos_of(-10i64, -60i64, 3i64)
+}
+
+priv fn settle_probes() -> Vec<Pos3> {
+    let out: Vec<Pos3> = Vec.new<Pos3>()
+    out.push(stl_nw())
+    out.push(stl_se())
+    out.push(stl_gate())
+    out.push(stl_first())
+    out.push(stl_middle())
+    out.push(stl_last())
+    out.push(stl_sprout())
+    out
+}
+
+priv fn stl_stake() -> str {
+    "techarium:survey_stake"
+}
+
+priv fn stl_door() -> str {
+    "techarium:gate"
+}
+
+priv fn stl_soil() -> str {
+    "techarium:soil_bed"
+}
+
+priv fn stl_surveyor() -> str {
+    "techarium:surveyor"
+}
+
+priv fn stl_marker() -> str {
+    "techarium:row_marker"
+}
+
+priv fn stl_seed() -> str {
+    "minecraft:potato"
+}
+
+priv fn stl_player(mut live: Live) -> std.json.Value needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { kit.ToolError } {
+    let server: std.json.Value = jfield(live_state(mut live)?, "server")?
+    jfield(server, "player")?
+}
+
+priv fn stl_player_stacks(player: std.json.Value) -> std.json.Value fails { kit.ToolError } {
+    jfield(player, "inventory")?
+}
+
+priv fn stl_kit(mut live: Live) -> Map<str, i64> needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { kit.ToolError } {
+    let deadline: u64 = poll_deadline(10u64)
+    loop {
+        let player: std.json.Value = stl_player(mut live)?
+        let mode: str = jstr_field(player, "game_mode")?
+        let stacks: std.json.Value = stl_player_stacks(player)?
+        if mode == "survival" && jlist_len(stacks) == 0u64 {
+            break
+        }
+        if poll_expired(deadline) {
+            fail kit.tool_err("Survival player with a cleared inventory: timed out")
+        }
+        poll_tick()
+    }
+    live_slot(mut live, 0i64)?
+    live_cmd(mut live, "give @p ${stl_stake()} 2")?
+    live_cmd(mut live, "give @p ${stl_door()} 1")?
+    live_cmd(mut live, "give @p ${stl_soil()} 3")?
+    live_cmd(mut live, "give @p ${stl_surveyor()} 1")?
+    live_cmd(mut live, "give @p ${stl_marker()} 1")?
+    live_cmd(mut live, "give @p ${stl_seed()} 2")?
+    let deadline2: u64 = poll_deadline(10u64)
+    loop {
+        let player: std.json.Value = stl_player(mut live)?
+        let stacks: std.json.Value = stl_player_stacks(player)?
+        match stl_hotbar(stacks) {
+            .Some(slots) => break slots,
+            .None => {},
+        }
+        if poll_expired(deadline2) {
+            fail kit.tool_err("Starter tools, building blocks and two potatoes in the hotbar: timed out")
+        }
+        poll_tick()
+    }
+}
+
+priv fn stl_hotbar(stacks: std.json.Value) -> Option<Map<str, i64>> {
+    let counts: Map<str, i64> = Map.new<str, i64>()
+    let slots: Map<str, i64> = Map.new<str, i64>()
+    let n: u64 = jlist_len(stacks)
+    let i: u64 = 0u64
+    while i < n {
+        let s: std.json.Value = match try jlist_at(stacks, i) {
+            .Ok { value } => move value,
+            .Err { .. } => return .None,
+        }
+        let id: str = match kit.json_as_str(match kit.json_obj_get(s, "id") {
+            .Some(v) => move v,
+            .None => return .None,
+        }) {
+            .Some(x) => x.clone(),
+            .None => return .None,
+        }
+        let count: i64 = match kit.json_as_i64(match kit.json_obj_get(s, "count") {
+            .Some(v) => move v,
+            .None => return .None,
+        }) {
+            .Some(x) => x,
+            .None => return .None,
+        }
+        let slot: i64 = match kit.json_as_i64(match kit.json_obj_get(s, "slot") {
+            .Some(v) => move v,
+            .None => return .None,
+        }) {
+            .Some(x) => x,
+            .None => return .None,
+        }
+        if slot < 0i64 || slot > 6i64 {
+            return .None
+        }
+        counts.insert(id.clone(), count)
+        slots.insert(id, slot)
+        i += 1u64
+    }
+    if n != 6u64 {
+        return .None
+    }
+    if stl_count_of(counts, stl_stake()) != 2i64 {
+        return .None
+    }
+    if stl_count_of(counts, stl_door()) != 1i64 {
+        return .None
+    }
+    if stl_count_of(counts, stl_soil()) != 3i64 {
+        return .None
+    }
+    if stl_count_of(counts, stl_surveyor()) != 1i64 {
+        return .None
+    }
+    if stl_count_of(counts, stl_marker()) != 1i64 {
+        return .None
+    }
+    if stl_count_of(counts, stl_seed()) != 2i64 {
+        return .None
+    }
+    .Some(move slots)
+}
+
+priv fn stl_count_of(counts: Map<str, i64>, item: str) -> i64 {
+    match counts.lookup(item) {
+        .Some(n) => n,
+        .None => 0i64,
+    }
+}
+
+priv fn stl_hold(mut live: Live, slots: Map<str, i64>, item: Option<str>) needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { kit.ToolError } {
+    let slot: i64 = match item {
+        .Some(name) => match slots.lookup(name) {
+            .Some(s) => s,
+            .None => fail kit.tool_err("Hotbar has no $name"),
+        },
+        .None => 7i64,
+    }
+    live_slot(mut live, slot)?
+    let want: str = match item {
+        .Some(name) => name.clone(),
+        .None => "",
+    }
+    let deadline: u64 = poll_deadline(8u64)
+    loop {
+        let player: std.json.Value = stl_player(mut live)?
+        let mode: str = jstr_field(player, "game_mode")?
+        let selected: i64 = ji64_field(player, "selected_slot")?
+        let held: str = ""
+        let stacks: std.json.Value = stl_player_stacks(player)?
+        let n: u64 = jlist_len(stacks)
+        let i: u64 = 0u64
+        while i < n {
+            let s: std.json.Value = jlist_at(stacks, i)?
+            if ji64_field(s, "slot")? == slot {
+                held = jstr_field(s, "id")?
+            }
+            i += 1u64
+        }
+        if mode == "survival" && selected == slot && held == want {
+            break
+        }
+        if poll_expired(deadline) {
+            let what: str = if want.len() > 0u64 { want } else { "empty hand" }
+            fail kit.tool_err("Server selected $what in slot $slot: timed out")
+        }
+        poll_tick()
+    }
+}
+
+priv fn stl_place(mut live: Live, target: Pos3, block: str) needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { kit.ToolError } {
+    let payload: str = "{\"type\": \"place\", \"x\": ${target.x}, \"y\": ${target.y - 1i64}, \"z\": ${target.z}, \"face\": \"up\"}"
+    live_act(mut live, payload)?
+    live_wait_ticks(mut live, 5i64)?
+    wait_block_eq(mut live, target.x, target.y, target.z, block, 10u64, "Player placed $block at ${pos_key(target)}")?
+}
+
+priv fn stl_use(mut live: Live, at: Pos3, expected: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { kit.ToolError } {
+    visit_command(mut live, "use ${at.x} ${at.y} ${at.z}", .Some(expected.clone()))?
+}

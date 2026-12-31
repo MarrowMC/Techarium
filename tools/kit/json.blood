@@ -1,0 +1,300 @@
+namespace kit
+
+// JSON value helpers for Techarium native tooling.
+
+pub fn format_f64_clean(x: f64) -> str {
+    let s: str = ""
+    std.text.push_f64_trimmed(mut s, x, 6u8)
+    if s == "-0" {
+        return "0"
+    }
+    s
+}
+
+pub fn json_str(s: str) -> std.json.Value {
+    std.json.Value.Str { value: s.clone() }
+}
+
+pub fn json_bool(b: bool) -> std.json.Value {
+    std.json.Value.Bool { value: b }
+}
+
+pub fn json_i64(n: i64) -> std.json.Value {
+    let s: str = ""
+    s.push_i64(n)
+    std.json.Value.Number { value: std.json.Number { text: s } }
+}
+
+pub fn json_u64(n: u64) -> std.json.Value {
+    let s: str = ""
+    s.push_u64(n)
+    std.json.Value.Number { value: std.json.Number { text: s } }
+}
+
+pub fn json_f64(x: f64) -> std.json.Value {
+    std.json.Value.Number { value: std.json.Number { text: format_f64_clean(x) } }
+}
+
+pub fn json_list(move items: Vec<std.json.Value>) -> std.json.Value {
+    let b: buf<std.json.Value> = std.buf.new<std.json.Value>()
+    let i: u64 = 0u64
+    while i < items.len() {
+        b.push(items[i].clone())
+        i += 1u64
+    }
+    std.json.Value.List { items: move b }
+}
+
+pub fn json_encode_pretty(val: std.json.Value) -> str {
+    let opts: std.json.PrettyOptions = std.json.PrettyOptions { indent: 2u64, max_output: 0u64, escape_non_ascii: false }
+    let s: str = std.json.encode_pretty_with(val, opts)
+    s.push("\n")
+    s
+}
+
+pub fn json_encode_compact(val: std.json.Value) -> str {
+    let s: str = std.json.encode(val)
+    s.push("\n")
+    s
+}
+
+pub fn write_json_pretty(path: str, val: std.json.Value) needs { std.sys.Fs } fails { ToolError } {
+    write_text_file(path, json_encode_pretty(val))?
+}
+
+pub fn parse_json_file(path: str) -> std.json.Value needs { std.sys.Fs } fails { ToolError } {
+    let raw: Vec<u8> = read_bytes(path)?
+    try {
+        std.json.decode_value_bytes(raw.view_of(), 128u64)?
+    } catch {
+        e => fail tool_err("invalid JSON in $path: ${e.format()}")
+    }
+}
+
+pub fn parse_json_str(text: str) -> std.json.Value fails { ToolError } {
+    try {
+        std.json.decode_value_bytes(std.bytes.of_str(text), 128u64)?
+    } catch {
+        e => fail tool_err("invalid JSON: ${e.format()}")
+    }
+}
+
+pub fn parse_f64(text: str) -> f64 fails { ToolError } {
+    let trimmed: str = std.text.trim(text)
+    try {
+        std.json.decode<f64>(trimmed)?
+    } catch {
+        _ => fail tool_err("invalid float: $trimmed")
+    }
+}
+
+pub fn json_obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match try v.get(key) {
+        .Ok { value } => .Some(move value),
+        .Err { .. } => .None
+    }
+}
+
+// Object-shape helpers. Keys keep parser order; non-objects answer empty.
+pub fn json_obj_has(v: std.json.Value, key: str) -> bool {
+    match v {
+        .Object { keys, .. } => {
+            let i: u64 = 0u64
+            while i < std.buf.len(keys) {
+                if std.buf.get(keys, i) == key {
+                    return true
+                }
+                i += 1u64
+            }
+            false
+        },
+        _ => false
+    }
+}
+
+pub fn json_obj_len(v: std.json.Value) -> u64 {
+    match v {
+        .Object { keys, .. } => std.buf.len(keys),
+        _ => 0u64
+    }
+}
+
+pub fn json_obj_keys(v: std.json.Value) -> Vec<str> {
+    let out: Vec<str> = Vec.new<str>()
+    match v {
+        .Object { keys, .. } => {
+            let i: u64 = 0u64
+            while i < std.buf.len(keys) {
+                out.push(std.buf.get(keys, i).clone())
+                i += 1u64
+            }
+        },
+        _ => {}
+    }
+    out
+}
+
+// Tolerant field readers. Missing or mistyped fields answer the default,
+// matching the opt_* helpers downstream packages used to re-implement.
+pub fn json_opt_str(v: std.json.Value, key: str) -> str {
+    match json_obj_get(v, key) {
+        .Some(f) => match json_as_str(f) {
+            .Some(s) => move s,
+            .None => ""
+        },
+        .None => ""
+    }
+}
+
+pub fn json_opt_bool(v: std.json.Value, key: str, def: bool) -> bool {
+    match json_obj_get(v, key) {
+        .Some(f) => match json_as_bool(f) {
+            .Some(b) => b,
+            .None => def
+        },
+        .None => def
+    }
+}
+
+pub fn json_opt_i64(v: std.json.Value, key: str, def: i64) -> i64 {
+    match json_obj_get(v, key) {
+        .Some(f) => match json_as_i64(f) {
+            .Some(n) => n,
+            .None => def
+        },
+        .None => def
+    }
+}
+
+pub fn json_opt_u64(v: std.json.Value, key: str, def: u64) -> u64 {
+    match json_obj_get(v, key) {
+        .Some(f) => match json_as_u64(f) {
+            .Some(n) => n,
+            .None => def
+        },
+        .None => def
+    }
+}
+
+// Strict field readers. Error wording matches the art_req_str helpers so
+// migrated callers keep byte-identical failure messages.
+pub fn json_req_str(v: std.json.Value, key: str, ctx: str) -> str fails { ToolError } {
+    match json_obj_get(v, key) {
+        .Some(f) => match json_as_str(f) {
+            .Some(s) => move s,
+            .None => fail tool_err("$ctx.$key must be a string")
+        },
+        .None => fail tool_err("$ctx missing required '$key'")
+    }
+}
+
+pub fn json_req_list(v: std.json.Value, key: str, ctx: str) -> Vec<std.json.Value> fails { ToolError } {
+    match json_obj_get(v, key) {
+        .Some(f) => match json_as_list(f) {
+            .Some(l) => move l,
+            .None => fail tool_err("$ctx.$key must be an array")
+        },
+        .None => fail tool_err("$ctx missing required '$key'")
+    }
+}
+
+pub fn json_as_str(v: std.json.Value) -> Option<str> {
+    match v {
+        .Str { value } => .Some(value.clone()),
+        _ => .None
+    }
+}
+
+pub fn json_as_bool(v: std.json.Value) -> Option<bool> {
+    match v {
+        .Bool { value } => .Some(value),
+        _ => .None
+    }
+}
+
+pub fn json_as_i64(v: std.json.Value) -> Option<i64> {
+    match v {
+        .Number { value } => {
+            let parsed: Option<i64> = try std.text.parse_i64(value.text)
+            parsed
+        },
+        _ => .None
+    }
+}
+
+pub fn json_as_u64(v: std.json.Value) -> Option<u64> {
+    match v {
+        .Number { value } => {
+            let parsed: Option<u64> = try std.text.parse_u64(value.text)
+            parsed
+        },
+        _ => .None
+    }
+}
+
+
+pub fn json_as_f64(v: std.json.Value) -> Option<f64> {
+    match v {
+        .Number { value } => match try parse_f64(value.text) {
+            .Ok { value: x } => .Some(x),
+            .Err { .. } => .None
+        },
+        _ => .None
+    }
+}
+
+pub fn json_as_list(v: std.json.Value) -> Option<Vec<std.json.Value>> {
+    match v {
+        .List { items, .. } => {
+            let n: u64 = std.buf.len<std.json.Value>(items)
+            let out: Vec<std.json.Value> = Vec.with_capacity<std.json.Value>(n)
+            let i: u64 = 0u64
+            while i < n {
+                out.push(std.buf.get<std.json.Value>(items, i).clone())
+                i += 1u64
+            }
+            .Some(move out)
+        },
+        _ => .None
+    }
+}
+
+// O(n) duplicate-key scan over an already-parsed JSON value. Key order and
+// escapes are already normalized by the parser, so "\u0061" and "a" compare
+// equal here. Returns the first offending key so each caller keeps its own
+// error wording.
+pub fn json_find_dupe_key(v: std.json.Value) -> Option<str> {
+    match v {
+        .Object { keys, values } => {
+            let seen: Set<str> = Set.new<str>()
+            let n: u64 = std.buf.len<str>(keys)
+            let i: u64 = 0u64
+            while i < n {
+                let k: str = std.buf.get<str>(keys, i).clone()
+                if seen.contains(k.clone()) {
+                    return .Some(k)
+                }
+                let _ = seen.insert(k)
+                match json_find_dupe_key(std.buf.get<std.json.Value>(values, i).clone()) {
+                    .Some(dup) => return .Some(dup),
+                    .None => {}
+                }
+                i += 1u64
+            }
+            .None
+        },
+        .List { items, .. } => {
+            let n: u64 = std.buf.len<std.json.Value>(items)
+            let i: u64 = 0u64
+            while i < n {
+                match json_find_dupe_key(std.buf.get<std.json.Value>(items, i).clone()) {
+                    .Some(dup) => return .Some(dup),
+                    .None => {}
+                }
+                i += 1u64
+            }
+            .None
+        },
+        _ => .None
+    }
+}

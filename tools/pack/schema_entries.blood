@@ -1,0 +1,458 @@
+namespace pack
+
+// Crop and recipe entry validation. Shared document helpers live in
+// schema_primitives and schema_rules.
+
+priv fn pack_crop_switches() -> Vec<str> {
+    [
+        "enabled",
+        "simulation",
+        "needs_water",
+        "needs_shelter",
+        "needs_pollination",
+        "needs_ventilation",
+        "shelter_bypasses_season",
+        "shelter_bypasses_weather",
+        "nitrogen_fixer",
+    ]
+}
+
+priv fn pack_crop_numbers() -> Vec<(str, u64, u64)> {
+    [
+        ("spacing", 1u64, 64u64),
+        ("root_depth", 1u64, 3u64),
+        ("headroom", 1u64, 6u64),
+        ("sites", 1u64, 16u64),
+        ("growth_ticks", 1u64, PACK_UINT),
+        ("regrow_ticks", 0u64, PACK_UINT),
+        ("peak_ticks", 0u64, PACK_UINT),
+        ("min_yield", 1u64, 64u64),
+        ("max_yield", 1u64, 64u64),
+        ("seed_return", 0u64, 64u64),
+    ]
+}
+
+priv fn pack_crop_readings_u() -> Vec<(str, u64, u64)> {
+    [
+        ("min_light", 0u64, 15u64),
+        ("min_nutrients", 0u64, 100u64),
+        ("min_humidity", 0u64, 100u64),
+        ("max_humidity", 0u64, 100u64),
+    ]
+}
+
+priv fn pack_estate_periods() -> Vec<str> {
+    ["milk_ticks", "wool_ticks", "egg_ticks", "honey_ticks", "catch_ticks", "graft_ticks"]
+}
+
+priv fn pack_estate_costs() -> Vec<str> {
+    ["feed_per_animal", "feed_per_fish", "compost_per_graft"]
+}
+
+priv fn pack_estate_observations() -> Vec<str> {
+    ["water_per_trough", "water_per_fishery", "flowers_per_hive", "bees_per_hive"]
+}
+
+priv fn pack_estate_switches() -> Vec<str> {
+    ["allow_plain_feed", "graft_needs_bees"]
+}
+
+priv fn pack_crop(row: std.json.Value, where: str, policy: std.json.Value) fails { kit.ToolError } {
+    let required: Vec<str> = ["id", "habit", "planting_item", "produce"]
+    let optional: Vec<str> = ["name", "soil", "season", "weather", "harvest_tool"]
+    for sw in pack_crop_switches() {
+        optional.push(sw.clone())
+    }
+    for num in pack_crop_numbers() {
+        optional.push(num.0.clone())
+    }
+    for rd in pack_crop_readings_u() {
+        optional.push(rd.0.clone())
+    }
+    optional.push("min_temperature")
+    optional.push("max_temperature")
+    optional.push("insect_pollinated")
+    pack_fields(row, where, required, optional)?
+    validate_crop_identity(row, where)?
+    let habit: str = validate_crop_items(row, where, policy)?
+    validate_crop_flags(row, where)?
+    validate_crop_care(row, where)?
+    validate_crop_growth(row, where, habit)?
+}
+
+priv fn validate_crop_identity(row: std.json.Value, where: str) fails { kit.ToolError } {
+    let idw: str = where.clone()
+    idw.push(".id")
+    let id: str = pack_identifier(pack_req(row, "id")?, idw)?
+    let piw: str = where.clone()
+    piw.push(".planting_item")
+    let _ = pack_identifier(pack_req(row, "planting_item")?, piw)?
+    let prw: str = where.clone()
+    prw.push(".produce")
+    let _ = pack_identifier(pack_req(row, "produce")?, prw)?
+    if pack_id_path(id).len() > 184u64 {
+        fail kit.tool_err("$where.id is too long for a generated crop block path")
+    }
+}
+
+priv fn validate_growth_yield(row: std.json.Value, where: str, habit: str) fails { kit.ToolError } {
+    let small: bool = habit == "tree" || habit == "canopy" || habit == "vine" || habit == "fungus"
+    let max_default: u64 = if habit == "tree" { 2u64 } else if habit == "root" { 5u64 } else if small { 3u64 } else { 4u64 }
+    let min_default: u64 = if small { 1u64 } else { 2u64 }
+    let has_min: bool = kit.json_obj_has(row, "min_yield")
+    let has_max: bool = kit.json_obj_has(row, "max_yield")
+    let min_y: u64 = if has_min { kit.json_opt_u64(row, "min_yield", min_default) } else { min_default }
+    let max_y: u64 = if has_max { kit.json_opt_u64(row, "max_yield", max_default) } else { max_default }
+    if min_y > max_y {
+        fail kit.tool_err("$where.min_yield exceeds max_yield")
+    }
+}
+
+priv fn validate_growth_space(row: std.json.Value, where: str, habit: str) fails { kit.ToolError } {
+    if habit == "tree" && kit.json_opt_u64(row, "spacing", 5u64) < 5u64 {
+        fail kit.tool_err("$where.spacing must provide room for a 5-block crown")
+    }
+    let need_head: u64 = if habit == "tree" { 6u64 } else if habit == "canopy" { 3u64 } else if habit == "vine" { 2u64 } else { 1u64 }
+    if kit.json_opt_u64(row, "headroom", need_head) < need_head {
+        fail kit.tool_err("$where.headroom must be at least $need_head")
+    }
+}
+
+priv fn validate_growth_tool(row: std.json.Value, where: str, habit: str) fails { kit.ToolError } {
+    let tool: str = kit.json_opt_str(row, "harvest_tool")
+    let tool_eff: str = if tool == "" { if habit == "root" { "dig" } else { "pick" } } else { tool }
+    let tool_ok: bool = tool_eff == "dig" || tool_eff == "pick" || tool_eff == "reap" || tool_eff == "tap" || tool_eff == "reach"
+    if !tool_ok || (tool_eff == "dig") != (habit == "root") {
+        fail kit.tool_err("$where.harvest_tool is incompatible with $habit")
+    }
+}
+
+priv fn validate_growth_cycle(row: std.json.Value, where: str, habit: str) fails { kit.ToolError } {
+    if habit == "root" && kit.json_opt_u64(row, "regrow_ticks", 0u64) != 0u64 {
+        fail kit.tool_err("$where.regrow_ticks must be zero for a lifted root")
+    }
+    let multi: bool = habit == "canopy" || habit == "tree" || habit == "vine"
+    let annual: bool = habit == "root" || habit == "field" || habit == "wet"
+    let sites: u64 = kit.json_opt_u64(row, "sites", if multi { 2u64 } else { 1u64 })
+    let regrow: u64 = kit.json_opt_u64(row, "regrow_ticks", if annual { 0u64 } else { 1u64 })
+    if sites > 1u64 && regrow == 0u64 {
+        fail kit.tool_err("$where.sites requires a regrowing plant")
+    }
+}
+
+priv fn validate_crop_growth(row: std.json.Value, where: str, habit: str) fails { kit.ToolError } {
+    validate_growth_yield(row, where, habit)?
+    validate_growth_space(row, where, habit)?
+    validate_growth_tool(row, where, habit)?
+    validate_growth_cycle(row, where, habit)?
+}
+
+priv fn validate_crop_items(row: std.json.Value, where: str, policy: std.json.Value) -> str fails { kit.ToolError } {
+    let habit: str = kit.json_opt_str(row, "habit")
+    if !kit.is_habit(habit) {
+        let want: str = pack_quote_list(pack_sorted(kit.habits()))
+        fail kit.tool_err("$where.habit expects one of $want")
+    }
+    if kit.json_obj_has(row, "name") {
+        let nw: str = where.clone()
+        nw.push(".name")
+        pack_line(pack_req(row, "name")?, nw)?
+    }
+    for key in ["soil", "season", "weather"] {
+        validate_crop_condition(row, where, policy, key)?
+    }
+    habit
+}
+
+priv fn validate_crop_condition(row: std.json.Value, where: str, policy: std.json.Value, key: str) fails { kit.ToolError } {
+    if !kit.json_obj_has(row, key) {
+        return
+    }
+    let cw: str = where.clone()
+    cw.push(".")
+    cw.push(key)
+    let cv: std.json.Value = pack_req(row, key)?
+    match cv.clone() {
+        .Str { value } => {
+            if value == "" {
+                return
+            }
+            pack_line(cv, cw)?
+            if key != "soil" && kit.json_opt_bool(row, "enabled", true) {
+                let need: str = key.clone()
+                need.push("_provider")
+                if kit.json_opt_str(policy, need) == "" {
+                    fail kit.tool_err("$where.$key requires rules.$need")
+                }
+            }
+        },
+        _ => pack_line(cv, cw)?
+    }
+}
+
+priv fn validate_crop_care(row: std.json.Value, where: str) fails { kit.ToolError } {
+    for num in pack_crop_numbers() {
+        if kit.json_obj_has(row, num.0) {
+            let w: str = where.clone()
+            w.push(".")
+            w.push(num.0)
+            let _ = pack_integer_u(pack_req(row, num.0)?, w, num.1, num.2)?
+        }
+    }
+    for rd in pack_crop_readings_u() {
+        match kit.json_obj_get(row, rd.0) {
+            .Some(fv) => match fv {
+                .Null => {},
+                _ => {
+                    let w: str = where.clone()
+                    w.push(".")
+                    w.push(rd.0)
+                    let _ = pack_integer_u(fv, w, rd.1, rd.2)?
+                }
+            },
+            .None => {}
+        }
+    }
+    for temp in ["min_temperature", "max_temperature"] {
+        match kit.json_obj_get(row, temp) {
+            .Some(fv) => match fv {
+                .Null => {},
+                _ => {
+                    let w: str = where.clone()
+                    w.push(".")
+                    w.push(temp)
+                    let _ = pack_integer_i(fv, w, PACK_I32_MIN, PACK_I32_MAX)?
+                }
+            },
+            .None => {}
+        }
+    }
+    if pack_has_both(row, "min_temperature", "max_temperature") && kit.json_opt_i64(row, "min_temperature", 0i64) > kit.json_opt_i64(row, "max_temperature", 0i64) {
+        fail kit.tool_err("$where.min_temperature exceeds max_temperature")
+    }
+    if pack_has_both(row, "min_humidity", "max_humidity") && kit.json_opt_u64(row, "min_humidity", 0u64) > kit.json_opt_u64(row, "max_humidity", 0u64) {
+        fail kit.tool_err("$where.min_humidity exceeds max_humidity")
+    }
+}
+
+priv fn pack_has_both(row: std.json.Value, lo_key: str, hi_key: str) -> bool {
+    let has_lo: bool = match kit.json_obj_get(row, lo_key) {
+        .Some(fv) => !pack_is_null(fv),
+        .None => false
+    }
+    let has_hi: bool = match kit.json_obj_get(row, hi_key) {
+        .Some(fv) => !pack_is_null(fv),
+        .None => false
+    }
+    has_lo && has_hi
+}
+
+priv fn validate_crop_flags(row: std.json.Value, where: str) fails { kit.ToolError } {
+    pack_flags(row, pack_crop_switches(), where)?
+    // Nullable tri-state matching Crop.insect_pollinated: absent means the
+    // catalog default, null opts out explicitly, bool opts in or out.
+    match kit.json_obj_get(row, "insect_pollinated") {
+        .Some(fv) => match fv {
+            .Bool { .. } => {},
+            .Null => {},
+            _ => fail kit.tool_err("$where.insect_pollinated expects true, false or null"),
+        },
+        .None => {}
+    }
+}
+
+priv fn pack_recipe_culinary(row: std.json.Value, where: str) fails { kit.ToolError } {
+    match kit.json_obj_get(row, "cuisine") {
+        .Some(fv) => match fv.clone() {
+            .Str { value } => {
+                if value != "" && !kit.is_cuisine(value) {
+                    fail kit.tool_err("$where.cuisine expects a canonical cuisine or empty")
+                }
+            },
+            _ => fail kit.tool_err("$where.cuisine expects a canonical cuisine or empty")
+        },
+        .None => {}
+    }
+    match kit.json_obj_get(row, "course") {
+        .Some(fv) => match fv.clone() {
+            .Str { value } => {
+                if value != "" && !kit.is_course(value) {
+                    fail kit.tool_err("$where.course expects a canonical course or empty")
+                }
+            },
+            _ => fail kit.tool_err("$where.course expects a canonical course or empty")
+        },
+        .None => {}
+    }
+    match kit.json_obj_get(row, "nutrients") {
+        .Some(nv) => {
+            let nw: str = where.clone()
+            nw.push(".nutrients")
+            let n: u64 = pack_array_len(nv, nw, 0u64, 6u64)?
+            let seen: Set<str> = Set.new<str>()
+            let i: u64 = 0u64
+            while i < n {
+                let ev: std.json.Value = pack_arr_at(nv, i)
+                let ew: str = nw.clone()
+                ew.push("[")
+                ew.push_u64(i)
+                ew.push("]")
+                match ev.clone() {
+                    .Str { value } => {
+                        if !kit.is_nutrient(value) {
+                            fail kit.tool_err("$ew expects a canonical nutrient")
+                        }
+                        if seen.contains(value.clone()) {
+                            fail kit.tool_err("$nw repeats $value")
+                        }
+                        let _ = seen.insert(value)
+                    },
+                    _ => fail kit.tool_err("$ew expects a canonical nutrient")
+                }
+                i += 1u64
+            }
+        },
+        .None => {}
+    }
+    match kit.json_obj_get(row, "saturation") {
+        .Some(fv) => {
+            let w: str = where.clone()
+            w.push(".saturation")
+            let _ = pack_integer_u(fv, w, 0u64, 200u64)?
+        },
+        .None => {}
+    }
+    match kit.json_obj_get(row, "consume_ticks") {
+        .Some(fv) => {
+            let w: str = where.clone()
+            w.push(".consume_ticks")
+            let got: u64 = pack_integer_u(fv, w, 0u64, 64u64)?
+            if got != 0u64 && (got < 12u64 || got > 64u64) {
+                fail kit.tool_err("$w expects 0 or 12..64, got $got")
+            }
+        },
+        .None => {}
+    }
+    match kit.json_obj_get(row, "effects") {
+        .Some(ev) => {
+            let ew: str = where.clone()
+            ew.push(".effects")
+            let n: u64 = pack_array_len(ev, ew, 0u64, 4u64)?
+            let seen: Set<str> = Set.new<str>()
+            let i: u64 = 0u64
+            while i < n {
+                let item: std.json.Value = pack_arr_at(ev, i)
+                let iw: str = ew.clone()
+                iw.push("[")
+                iw.push_u64(i)
+                iw.push("]")
+                match item.clone() {
+                    .Str { value } => {
+                        if !kit.is_food_effect(value) {
+                            fail kit.tool_err("$iw expects a canonical food effect")
+                        }
+                        if seen.contains(value.clone()) {
+                            fail kit.tool_err("$ew repeats $value")
+                        }
+                        let _ = seen.insert(value)
+                    },
+                    _ => fail kit.tool_err("$iw expects a canonical food effect")
+                }
+                i += 1u64
+            }
+        },
+        .None => {}
+    }
+}
+
+priv fn pack_recipe(row: std.json.Value, where: str) fails { kit.ToolError } {
+    let required: Vec<str> = ["id", "name", "station", "output", "count", "ticks", "inputs"]
+    let optional: Vec<str> = ["nutrition", "byproducts", "container", "cuisine", "course", "nutrients", "saturation", "consume_ticks", "effects"]
+    pack_fields(row, where, required, optional)?
+    let nv: std.json.Value = pack_req(row, "name")?
+    let nw: str = where.clone()
+    nw.push(".name")
+    pack_line(nv, nw)?
+    let ov: std.json.Value = pack_req(row, "output")?
+    let ow: str = where.clone()
+    ow.push(".output")
+    let output: str = pack_identifier(ov, ow)?
+    let station: str = kit.json_opt_str(row, "station")
+    if !kit.is_station(station) {
+        let ss: Vec<str> = Vec.new<str>()
+        let ids: Vec<str> = kit.station_ids()
+        let i: u64 = 0u64
+        while i < ids.len() {
+            ss.push(ids[i].clone())
+            i += 1u64
+        }
+        let want: str = pack_quote_list(pack_sorted(move ss))
+        fail kit.tool_err("$where.station expects one of $want")
+    }
+    let countv: std.json.Value = pack_req(row, "count")?
+    let cntw: str = where.clone()
+    cntw.push(".count")
+    let _ = pack_integer_u(countv, cntw, 1u64, PACK_UINT)?
+    let ticksv: std.json.Value = pack_req(row, "ticks")?
+    let tickw: str = where.clone()
+    tickw.push(".ticks")
+    let _ = pack_integer_u(ticksv, tickw, 1u64, PACK_UINT)?
+    match kit.json_obj_get(row, "nutrition") {
+        .Some(fv) => {
+            let w: str = where.clone()
+            w.push(".nutrition")
+            let _ = pack_integer_u(fv, w, 0u64, 20u64)?
+        },
+        .None => {}
+    }
+    if kit.json_obj_has(row, "container") {
+        let cv: std.json.Value = pack_req(row, "container")?
+        match cv.clone() {
+            .Str { value } => {
+                if value != "" {
+                    let w: str = where.clone()
+                    w.push(".container")
+                    let _ = pack_identifier(pack_str_of(value), w)?
+                }
+            },
+            other => {
+                let w: str = where.clone()
+                w.push(".container")
+                let _ = pack_identifier(other, w)?
+            }
+        }
+    }
+    pack_recipe_culinary(row, where)?
+    let inputs: std.json.Value = pack_req(row, "inputs")?
+    let iw: str = where.clone()
+    iw.push(".inputs")
+    let n: u64 = pack_array_len(inputs, iw, 1u64, 16u64)?
+    let i: u64 = 0u64
+    while i < n {
+        let part: std.json.Value = pack_arr_at(inputs, i)
+        let here: str = iw.clone()
+        here.push("[")
+        here.push_u64(i)
+        here.push("]")
+        pack_recipe_part(part, here, true, output)?
+        i += 1u64
+    }
+    match kit.json_obj_get(row, "byproducts") {
+        .Some(bv) => {
+            let bw: str = where.clone()
+            bw.push(".byproducts")
+            let m: u64 = pack_array_len(bv, bw, 0u64, 16u64)?
+            let j: u64 = 0u64
+            while j < m {
+                let part: std.json.Value = pack_arr_at(bv, j)
+                let here: str = bw.clone()
+                here.push("[")
+                here.push_u64(j)
+                here.push("]")
+                pack_recipe_part(part, here, false, output)?
+                j += 1u64
+            }
+        },
+        .None => {}
+    }
+}

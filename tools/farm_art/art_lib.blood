@@ -1,0 +1,310 @@
+namespace farm_art
+
+// Declarative farm block & botanical art registry.
+// Loads tools/farm_art/art/{materials,stamps,crops,blocks}.json and merges
+// optional modpack techarium-art.json (materials/crops/blocks) and
+// techarium-block-overrides/*.png.
+
+priv struct AccentRef {
+    pub mat: str
+    pub stop: u64
+}
+
+priv struct FruitStamp {
+    pub mat: str
+    pub dx: i32
+    pub dy: i32
+    pub grid: Vec<str>
+    pub accents: Map<u8, AccentRef>
+    pub offsets: Vec<(i32, i32)>
+    pub fill_holes: Vec<(u64, u64)>
+}
+
+priv struct CropSpec {
+    pub greens: str
+    pub crop: str
+    pub bloom: str
+    pub shape: str
+    pub bough_green: str
+    pub has_blossom: bool
+    pub bl_a_mat: str
+    pub bl_a_stop: u64
+    pub bl_b_mat: str
+    pub bl_b_stop: u64
+    pub bl_c_mat: str
+    pub bl_c_stop: u64
+    pub fruit_stamp: str
+    pub bed_stages: str
+    pub wet_habit: str
+    pub cross_crop: bool
+    pub curtain_leaves: str
+    pub curtain_fruit_tex: str
+}
+
+priv struct CropVisual {
+    pub greens: Vec<kit.Rgba>
+    pub bough_greens: Vec<kit.Rgba>
+    pub crop: Vec<kit.Rgba>
+    pub bloom: Vec<kit.Rgba>
+    pub shape: str
+    pub bl_a: kit.Rgba
+    pub bl_b: kit.Rgba
+    pub bl_c: kit.Rgba
+    pub fruit_stamp: str
+    pub bed_stages: str
+    pub wet_habit: str
+    pub cross_crop: bool
+    pub curtain_leaves: str
+    pub curtain_fruit_tex: str
+}
+
+priv struct ArtLib {
+    pub mats: Map<str, Vec<kit.Rgba>>
+    pub leaves: Map<str, str>
+    pub fruits: Map<str, FruitStamp>
+    pub crops: Map<str, CropSpec>
+    pub blocks: Map<str, std.json.Value>
+    pub block_order: Vec<str>
+    pub base_tex_dir: str
+    pub pack_ov_dir: str
+}
+
+priv fn art_parse_fruit_accents(entry: std.json.Value, name: str) -> Map<u8, AccentRef> fails { kit.ToolError } {
+    let accents: Map<u8, AccentRef> = Map.new<u8, AccentRef>()
+    match kit.json_obj_get(entry, "accents") {
+        .Some(av) => match av {
+            .Object { keys, values } => {
+                let i: u64 = 0u64
+                while i < std.buf.len(keys) {
+                    let ks: str = std.buf.get(keys, i).clone()
+                    let raw: [u8] = std.bytes.of_str(ks)
+                    if raw.len() != 1u64 {
+                        fail kit.tool_err("fruit stamp $name: accent key '$ks' must be 1 char")
+                    }
+                    let pair: Vec<std.json.Value> = match kit.json_as_list(std.buf.get(values, i).clone()) {
+                        .Some(l) => move l,
+                        .None => fail kit.tool_err("fruit stamp $name: accent must be [mat, stop]")
+                    }
+                    if pair.len() != 2u64 {
+                        fail kit.tool_err("fruit stamp $name: accent requires [mat, stop]")
+                    }
+                    let am: str = match kit.json_as_str(pair[0].clone()) { .Some(s) => move s, .None => fail kit.tool_err("fruit stamp $name: bad accent mat") }
+                    let ast: u64 = match kit.json_as_u64(pair[1].clone()) { .Some(n) => n, .None => fail kit.tool_err("fruit stamp $name: bad accent stop") }
+                    if ast >= 5u64 {
+                        fail kit.tool_err("fruit stamp $name: accent stop out of range 0..4")
+                    }
+                    accents.insert(raw[0], AccentRef { mat: move am, stop: ast })
+                    i += 1u64
+                }
+            },
+            _ => fail kit.tool_err("fruit stamp $name: accents must be object")
+        },
+        .None => {}
+    }
+    accents
+}
+
+priv fn art_parse_fruit(entry: std.json.Value, name: str) -> FruitStamp fails { kit.ToolError } {
+    let mat: str = kit.json_opt_str(entry, "mat")
+    let dx: i32 = kit.json_opt_i64(entry, "dx", 0i64).to_i32()
+    let dy: i32 = kit.json_opt_i64(entry, "dy", 0i64).to_i32()
+    let grid: Vec<str> = Vec.new<str>()
+    let rows: Vec<std.json.Value> = kit.json_req_list(entry, "grid", "fruit stamp $name")?
+    for r in rows {
+        match kit.json_as_str(r) {
+            .Some(s) => grid.push(move s),
+            .None => fail kit.tool_err("fruit stamp $name: grid row must be string")
+        }
+    }
+    let accents: Map<u8, AccentRef> = art_parse_fruit_accents(entry, name)?
+    let offsets: Vec<(i32, i32)> = Vec.new<(i32, i32)>()
+    match kit.json_obj_get(entry, "offsets") {
+        .Some(ov) => match kit.json_as_list(ov) {
+            .Some(list) => {
+                for item in list {
+                    let pt: Vec<std.json.Value> = match kit.json_as_list(item) { .Some(l) => move l, .None => fail kit.tool_err("fruit stamp $name: offset must be [x,y]") }
+                    if pt.len() != 2u64 {
+                        fail kit.tool_err("fruit stamp $name: offset requires [x,y]")
+                    }
+                    let ox: i32 = match kit.json_as_i64(pt[0].clone()) { .Some(n) => n.to_i32(), .None => fail kit.tool_err("fruit stamp $name: bad ox") }
+                    let oy: i32 = match kit.json_as_i64(pt[1].clone()) { .Some(n) => n.to_i32(), .None => fail kit.tool_err("fruit stamp $name: bad oy") }
+                    offsets.push((ox, oy))
+                }
+            },
+            .None => fail kit.tool_err("fruit stamp $name: offsets must be array")
+        },
+        .None => {
+            offsets.push((4i32, 3i32))
+            offsets.push((9i32, 6i32))
+            offsets.push((5i32, 11i32))
+        }
+    }
+    let fill_holes: Vec<(u64, u64)> = Vec.new<(u64, u64)>()
+    match kit.json_obj_get(entry, "fill_holes") {
+        .Some(fv) => match kit.json_as_list(fv) {
+            .Some(list) => {
+                for item in list {
+                    let pt: Vec<std.json.Value> = match kit.json_as_list(item) { .Some(l) => move l, .None => fail kit.tool_err("fruit stamp $name: fill_holes entry must be [x,y]") }
+                    if pt.len() != 2u64 {
+                        fail kit.tool_err("fruit stamp $name: fill_holes requires [x,y]")
+                    }
+                    let hx: u64 = match kit.json_as_u64(pt[0].clone()) { .Some(n) => n, .None => fail kit.tool_err("fruit stamp $name: bad hx") }
+                    let hy: u64 = match kit.json_as_u64(pt[1].clone()) { .Some(n) => n, .None => fail kit.tool_err("fruit stamp $name: bad hy") }
+                    fill_holes.push((hx, hy))
+                }
+            },
+            .None => fail kit.tool_err("fruit stamp $name: fill_holes must be array")
+        },
+        .None => {}
+    }
+    FruitStamp { mat: move mat, dx: dx, dy: dy, grid: move grid, accents: move accents, offsets: move offsets, fill_holes: move fill_holes }
+}
+
+priv fn art_parse_crop(entry: std.json.Value, name: str) -> CropSpec fails { kit.ToolError } {
+    let ctx: str = "crop art $name"
+    let greens: str = kit.json_req_str(entry, "greens", ctx)?
+    let crop: str = kit.json_req_str(entry, "crop", ctx)?
+    let bloom: str = kit.json_req_str(entry, "bloom", ctx)?
+    let shape: str = kit.json_req_str(entry, "shape", ctx)?
+    let has_bl: bool = false
+    let ba_m: str = ""
+    let ba_s: u64 = 0u64
+    let bb_m: str = ""
+    let bb_s: u64 = 0u64
+    let bc_m: str = ""
+    let bc_s: u64 = 0u64
+    match kit.json_obj_get(entry, "blossom") {
+        .Some(bv) => match kit.json_as_list(bv) {
+            .Some(xs) => {
+                if xs.len() != 6u64 {
+                    fail kit.tool_err("$ctx.blossom requires 6 elements")
+                }
+                has_bl = true
+                ba_m = match kit.json_as_str(xs[0].clone()) { .Some(s) => move s, .None => fail kit.tool_err("$ctx.blossom[0] bad") }
+                ba_s = match kit.json_as_u64(xs[1].clone()) { .Some(n) => n, .None => fail kit.tool_err("$ctx.blossom[1] bad") }
+                bb_m = match kit.json_as_str(xs[2].clone()) { .Some(s) => move s, .None => fail kit.tool_err("$ctx.blossom[2] bad") }
+                bb_s = match kit.json_as_u64(xs[3].clone()) { .Some(n) => n, .None => fail kit.tool_err("$ctx.blossom[3] bad") }
+                bc_m = match kit.json_as_str(xs[4].clone()) { .Some(s) => move s, .None => fail kit.tool_err("$ctx.blossom[4] bad") }
+                bc_s = match kit.json_as_u64(xs[5].clone()) { .Some(n) => n, .None => fail kit.tool_err("$ctx.blossom[5] bad") }
+                if ba_s >= 5u64 || bb_s >= 5u64 || bc_s >= 5u64 {
+                    fail kit.tool_err("$ctx.blossom stop out of range 0..4")
+                }
+            },
+            .None => fail kit.tool_err("$ctx.blossom must be array")
+        },
+        .None => {}
+    }
+    CropSpec {
+        greens: move greens, crop: move crop, bloom: move bloom, shape: move shape,
+        bough_green: kit.json_opt_str(entry, "bough_green"),
+        has_blossom: has_bl,
+        bl_a_mat: move ba_m, bl_a_stop: ba_s,
+        bl_b_mat: move bb_m, bl_b_stop: bb_s,
+        bl_c_mat: move bc_m, bl_c_stop: bc_s,
+        fruit_stamp: kit.json_opt_str(entry, "fruit_stamp"),
+        bed_stages: kit.json_opt_str(entry, "bed_stages"),
+        wet_habit: kit.json_opt_str(entry, "wet_habit"),
+        cross_crop: kit.json_opt_bool(entry, "cross_crop", false),
+        curtain_leaves: kit.json_opt_str(entry, "curtain_leaves"),
+        curtain_fruit_tex: kit.json_opt_str(entry, "curtain_fruit_tex"),
+    }
+}
+
+priv fn art_merge_crops(mut crops: Map<str, CropSpec>, doc: std.json.Value) fails { kit.ToolError } {
+    match doc {
+        .Object { keys, values } => {
+            let i: u64 = 0u64
+            while i < std.buf.len(keys) {
+                let k: str = std.buf.get(keys, i).clone()
+                crops.insert(k.clone(), art_parse_crop(std.buf.get(values, i).clone(), k)?)
+                i += 1u64
+            }
+        },
+        _ => fail kit.tool_err("farm_art crops must be a JSON object")
+    }
+}
+
+priv fn art_merge_blocks(mut blocks: Map<str, std.json.Value>, mut order: Vec<str>, doc: std.json.Value) fails { kit.ToolError } {
+    match doc {
+        .Object { keys, values } => {
+            let i: u64 = 0u64
+            while i < std.buf.len(keys) {
+                let k: str = std.buf.get(keys, i).clone()
+                if !blocks.contains(k.clone()) {
+                    order.push(k.clone())
+                }
+                blocks.insert(k, std.buf.get(values, i).clone())
+                i += 1u64
+            }
+        },
+        _ => fail kit.tool_err("farm_art blocks must be a JSON object")
+    }
+}
+
+priv fn art_load_stamps(path: str) -> (Map<str, str>, Map<str, FruitStamp>) needs { std.sys.Fs } fails { kit.ToolError } {
+    let st_doc: std.json.Value = kit.parse_json_file(path)?
+    let leaves: Map<str, str> = Map.new<str, str>()
+    match kit.json_obj_get(st_doc, "leaves") {
+        .Some(lv) => match lv {
+            .Object { keys, values } => {
+                let i: u64 = 0u64
+                while i < std.buf.len(keys) {
+                    let k: str = std.buf.get(keys, i).clone()
+                    let v: str = match kit.json_as_str(std.buf.get(values, i).clone()) { .Some(s) => move s, .None => fail kit.tool_err("leaf $k must be string") }
+                    leaves.insert(k, v)
+                    i += 1u64
+                }
+            },
+            _ => fail kit.tool_err("stamps.leaves must be object")
+        },
+        .None => fail kit.tool_err("stamps.json missing leaves")
+    }
+    let fruits: Map<str, FruitStamp> = Map.new<str, FruitStamp>()
+    match kit.json_obj_get(st_doc, "fruits") {
+        .Some(fv) => match fv {
+            .Object { keys, values } => {
+                let i: u64 = 0u64
+                while i < std.buf.len(keys) {
+                    let k: str = std.buf.get(keys, i).clone()
+                    fruits.insert(k.clone(), art_parse_fruit(std.buf.get(values, i).clone(), k)?)
+                    i += 1u64
+                }
+            },
+            _ => fail kit.tool_err("stamps.fruits must be object")
+        },
+        .None => fail kit.tool_err("stamps.json missing fruits")
+    }
+    (move leaves, move fruits)
+}
+
+priv fn art_load(out_dir: str) -> ArtLib needs { std.sys.Fs } fails { kit.ToolError } {
+    let root: str = art_find_root(out_dir)?
+    let mats: Map<str, Vec<kit.Rgba>> = Map.new<str, Vec<kit.Rgba>>()
+    art_merge_mats(mut mats, kit.parse_json_file(kit.path_join(root, "materials.json"))?)?
+    let (leaves, fruits): (Map<str, str>, Map<str, FruitStamp>) = art_load_stamps(kit.path_join(root, "stamps.json"))?
+    let crops: Map<str, CropSpec> = Map.new<str, CropSpec>()
+    art_merge_crops(mut crops, kit.parse_json_file(kit.path_join(root, "crops.json"))?)?
+    let blocks: Map<str, std.json.Value> = Map.new<str, std.json.Value>()
+    let order: Vec<str> = Vec.new<str>()
+    art_merge_blocks(mut blocks, mut order, kit.parse_json_file(kit.path_join(root, "blocks.json"))?)?
+    let pack_ov: str = ""
+    if out_dir.len() > 0u64 {
+        let pack_art: str = kit.path_join(out_dir, "techarium-art.json")
+        if kit.is_file(pack_art) {
+            let pdoc: std.json.Value = kit.parse_json_file(pack_art)?
+            match kit.json_obj_get(pdoc, "materials") { .Some(m) => art_merge_mats(mut mats, m)?, .None => {} }
+            match kit.json_obj_get(pdoc, "crops") { .Some(c) => art_merge_crops(mut crops, c)?, .None => {} }
+            match kit.json_obj_get(pdoc, "blocks") { .Some(b) => art_merge_blocks(mut blocks, mut order, b)?, .None => {} }
+        }
+        let ov: str = kit.path_join(out_dir, "techarium-block-overrides")
+        if kit.is_dir(ov) {
+            pack_ov = ov
+        }
+    }
+    ArtLib {
+        mats: move mats, leaves: move leaves, fruits: move fruits,
+        crops: move crops, blocks: move blocks, block_order: move order,
+        base_tex_dir: kit.path_join(root, "textures"),
+        pack_ov_dir: move pack_ov,
+    }
+}

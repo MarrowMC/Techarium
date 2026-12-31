@@ -1,0 +1,639 @@
+{
+  "almond_sapling": {
+    "mats": [
+      "peanut_tan",
+      "sage_soft"
+    ],
+    "preset": "sapling"
+  },
+  "apple_sapling": {
+    "mats": [
+      "tomato_red",
+      "fern_green"
+    ],
+    "preset": "sapling"
+  },
+  "avocado_sapling": {
+    "mats": [
+      "avocado_green",
+      "foliage_base"
+    ],
+    "preset": "sapling"
+  },
+  "azuki_seeds": {
+    "mats": [
+      "ruby_berry",
+      "copper_ware"
+    ],
+    "preset": "seed_packet"
+  },
+  "basil_seeds": {
+    "mats": [
+      "herb_leaf",
+      "ceramic_pine"
+    ],
+    "preset": "seed_packet"
+  },
+  "black_bean_seeds": {
+    "mats": [
+      "black_bean",
+      "saffron_amber"
+    ],
+    "preset": "seed_packet"
+  },
+  "blueberry_cutting": {
+    "mats": [
+      "indigo_berry",
+      "lime_bright"
+    ],
+    "preset": "cutting"
+  },
+  "bok_choy_seeds": {
+    "mats": [
+      "matcha_jade",
+      "ruby_berry"
+    ],
+    "preset": "seed_packet"
+  },
+  "buckwheat_seeds": {
+    "mats": [
+      "cocoa_rich",
+      "ceramic_teal"
+    ],
+    "preset": "seed_packet"
+  },
+  "cabbage_seeds": {
+    "mats": [
+      "sage_soft",
+      "ceramic_cobalt"
+    ],
+    "preset": "seed_packet"
+  },
+  "cardamom_seeds": {
+    "mats": [
+      "sage_soft",
+      "ruby_berry"
+    ],
+    "preset": "seed_packet"
+  },
+  "cassava_cutting": {
+    "mats": [
+      "burlap_sack",
+      "lime_bright"
+    ],
+    "preset": "cutting"
+  },
+  "cauliflower_seeds": {
+    "mats": [
+      "milk_white",
+      "herb_leaf"
+    ],
+    "preset": "seed_packet"
+  },
+  "celery_seeds": {
+    "mats": [
+      "lime_bright",
+      "ceramic_pine"
+    ],
+    "preset": "seed_packet"
+  },
+  "cherry_sapling": {
+    "mats": [
+      "ruby_berry",
+      "mint_fresh"
+    ],
+    "preset": "sapling"
+  },
+  "chickpea_seeds": {
+    "mats": [
+      "cream_warm",
+      "brioche_honey"
+    ],
+    "preset": "seed_packet"
+  },
+  "chili_seeds": {
+    "mats": [
+      "chili_crimson",
+      "copper_ware"
+    ],
+    "preset": "seed_packet"
+  },
+  "cilantro_seeds": {
+    "mats": [
+      "fern_green",
+      "herb_leaf"
+    ],
+    "preset": "seed_packet"
+  },
+  "cinnamon_sapling": {
+    "mats": [
+      "copper_ware",
+      "sage_soft"
+    ],
+    "preset": "sapling"
+  },
+  "clove_sapling": {
+    "mats": [
+      "chili_crimson",
+      "mint_fresh"
+    ],
+    "preset": "sapling"
+  },
+  "coconut_sapling": {
+    "mats": [
+      "cream_warm",
+      "fern_green"
+    ],
+    "preset": "sapling"
+  },
+  "coffee_cutting": {
+    "mats": [
+      "coffee_dark",
+      "mint_fresh"
+    ],
+    "preset": "cutting"
+  },
+  "copper_fern_spores": {
+    "mats": [
+      "copper_ware",
+      "burlap_sack"
+    ],
+    "preset": "spore_pouch"
+  },
+  "corn_seeds": {
+    "mats": [
+      "lemon_yellow",
+      "violet_ube"
+    ],
+    "preset": "seed_packet"
+  },
+  "cotton_seeds": {
+    "mats": [
+      "milk_white",
+      "ceramic_cobalt"
+    ],
+    "preset": "seed_packet"
+  },
+  "cranberry_cutting": {
+    "mats": [
+      "ruby_berry",
+      "foliage_base"
+    ],
+    "preset": "cutting"
+  },
+  "cucumber_seeds": {
+    "mats": [
+      "herb_leaf",
+      "ceramic_terracotta"
+    ],
+    "preset": "seed_packet"
+  },
+  "cumin_seeds": {
+    "mats": [
+      "miso_ochre",
+      "ceramic_terracotta"
+    ],
+    "preset": "seed_packet"
+  },
+  "curry_leaf_sapling": {
+    "mats": [
+      "spinach_deep",
+      "herb_leaf"
+    ],
+    "preset": "sapling"
+  },
+  "daikon_seeds": {
+    "mats": [
+      "rice_ivory",
+      "ceramic_pine"
+    ],
+    "preset": "seed_packet"
+  },
+  "date_sapling": {
+    "mats": [
+      "tamarind_brown",
+      "foliage_base"
+    ],
+    "preset": "sapling"
+  },
+  "eggplant_seeds": {
+    "mats": [
+      "eggplant_plum",
+      "copper_ware"
+    ],
+    "preset": "seed_packet"
+  },
+  "fenugreek_seeds": {
+    "mats": [
+      "lemon_yellow",
+      "ceramic_cobalt"
+    ],
+    "preset": "seed_packet"
+  },
+  "fig_sapling": {
+    "mats": [
+      "violet_ube",
+      "lime_bright"
+    ],
+    "preset": "sapling"
+  },
+  "flax_seeds": {
+    "mats": [
+      "ceramic_cobalt",
+      "saffron_amber"
+    ],
+    "preset": "seed_packet"
+  },
+  "garlic_clove": {
+    "mats": [
+      "milk_white",
+      "sage_soft"
+    ],
+    "preset": "corm"
+  },
+  "ginger_root": {
+    "mats": [
+      "dough_gold",
+      "spinach_deep"
+    ],
+    "preset": "corm"
+  },
+  "gourd_seeds": {
+    "mats": [
+      "mango_orange",
+      "ceramic_pine"
+    ],
+    "preset": "seed_packet"
+  },
+  "grape_cutting": {
+    "mats": [
+      "violet_ube",
+      "fern_green"
+    ],
+    "preset": "cutting"
+  },
+  "hemp_seeds": {
+    "mats": [
+      "fern_green",
+      "copper_ware"
+    ],
+    "preset": "seed_packet"
+  },
+  "herb_seeds": {
+    "mats": [
+      "brioche_honey",
+      "ceramic_teal"
+    ],
+    "preset": "seed_packet"
+  },
+  "kiwi_cutting": {
+    "mats": [
+      "lime_bright",
+      "herb_leaf"
+    ],
+    "preset": "cutting"
+  },
+  "lemon_sapling": {
+    "mats": [
+      "lemon_yellow",
+      "matcha_jade"
+    ],
+    "preset": "sapling"
+  },
+  "lemongrass_stalk": {
+    "mats": [
+      "lemon_yellow",
+      "sage_soft"
+    ],
+    "preset": "cutting"
+  },
+  "lentil_seeds": {
+    "mats": [
+      "curry_orange",
+      "herb_leaf"
+    ],
+    "preset": "seed_packet"
+  },
+  "lettuce_seeds": {
+    "mats": [
+      "lime_bright",
+      "violet_ube"
+    ],
+    "preset": "seed_packet"
+  },
+  "lime_sapling": {
+    "mats": [
+      "lime_bright",
+      "mint_fresh"
+    ],
+    "preset": "sapling"
+  },
+  "lotus_rhizome": {
+    "mats": [
+      "rose_petal",
+      "matcha_jade"
+    ],
+    "preset": "corm"
+  },
+  "mango_sapling": {
+    "mats": [
+      "mango_orange",
+      "herb_leaf"
+    ],
+    "preset": "sapling"
+  },
+  "mint_cutting": {
+    "mats": [
+      "mint_fresh",
+      "sage_soft"
+    ],
+    "preset": "cutting"
+  },
+  "mung_bean_seeds": {
+    "mats": [
+      "matcha_jade",
+      "ceramic_pine"
+    ],
+    "preset": "seed_packet"
+  },
+  "mustard_seeds": {
+    "mats": [
+      "turmeric_gold",
+      "ceramic_cobalt"
+    ],
+    "preset": "seed_packet"
+  },
+  "okra_seeds": {
+    "mats": [
+      "fern_green",
+      "ceramic_teal"
+    ],
+    "preset": "seed_packet"
+  },
+  "olive_sapling": {
+    "mats": [
+      "sage_soft",
+      "spinach_deep"
+    ],
+    "preset": "sapling"
+  },
+  "orange_sapling": {
+    "mats": [
+      "mango_orange",
+      "sage_soft"
+    ],
+    "preset": "sapling"
+  },
+  "oregano_seeds": {
+    "mats": [
+      "sage_soft",
+      "saffron_amber"
+    ],
+    "preset": "seed_packet"
+  },
+  "oyster_spores": {
+    "mats": [
+      "ceramic_ivory",
+      "burlap_sack"
+    ],
+    "preset": "spore_pouch"
+  },
+  "passion_fruit_cutting": {
+    "mats": [
+      "violet_ube",
+      "mint_fresh"
+    ],
+    "preset": "cutting"
+  },
+  "pea_seeds": {
+    "mats": [
+      "lime_bright",
+      "ruby_berry"
+    ],
+    "preset": "seed_packet"
+  },
+  "peach_sapling": {
+    "mats": [
+      "peach_blush",
+      "lime_bright"
+    ],
+    "preset": "sapling"
+  },
+  "pear_sapling": {
+    "mats": [
+      "lime_bright",
+      "foliage_base"
+    ],
+    "preset": "sapling"
+  },
+  "pepper_seeds": {
+    "mats": [
+      "tomato_red",
+      "ceramic_cobalt"
+    ],
+    "preset": "seed_packet"
+  },
+  "peppercorn_cutting": {
+    "mats": [
+      "lemon_yellow",
+      "mint_fresh"
+    ],
+    "preset": "cutting"
+  },
+  "pineapple_crown": {
+    "mats": [
+      "tomato_red",
+      "sage_soft"
+    ],
+    "preset": "cutting"
+  },
+  "pistachio_sapling": {
+    "mats": [
+      "matcha_jade",
+      "spinach_deep"
+    ],
+    "preset": "sapling"
+  },
+  "plantain_sapling": {
+    "mats": [
+      "lemon_yellow",
+      "lime_bright"
+    ],
+    "preset": "sapling"
+  },
+  "pomegranate_sapling": {
+    "mats": [
+      "ruby_berry",
+      "fern_green"
+    ],
+    "preset": "sapling"
+  },
+  "raspberry_cutting": {
+    "mats": [
+      "rose_petal",
+      "matcha_jade"
+    ],
+    "preset": "cutting"
+  },
+  "rice_seeds": {
+    "mats": [
+      "rice_ivory",
+      "brioche_honey"
+    ],
+    "preset": "seed_packet"
+  },
+  "rubber_sapling": {
+    "mats": [
+      "ceramic_slate",
+      "foliage_base"
+    ],
+    "preset": "sapling"
+  },
+  "saffron_corm": {
+    "mats": [
+      "saffron_amber",
+      "spinach_deep"
+    ],
+    "preset": "corm"
+  },
+  "scallion_seeds": {
+    "mats": [
+      "herb_leaf",
+      "herb_leaf"
+    ],
+    "preset": "seed_packet"
+  },
+  "sesame_seeds": {
+    "mats": [
+      "sesame_gray",
+      "ruby_berry"
+    ],
+    "preset": "seed_packet"
+  },
+  "shiitake_spores": {
+    "mats": [
+      "cocoa_rich",
+      "burlap_sack"
+    ],
+    "preset": "spore_pouch"
+  },
+  "sichuan_pepper_cutting": {
+    "mats": [
+      "chili_crimson",
+      "foliage_base"
+    ],
+    "preset": "cutting"
+  },
+  "spinach_seeds": {
+    "mats": [
+      "spinach_deep",
+      "brioche_honey"
+    ],
+    "preset": "seed_packet"
+  },
+  "star_anise_sapling": {
+    "mats": [
+      "saffron_amber",
+      "matcha_jade"
+    ],
+    "preset": "sapling"
+  },
+  "strawberry_runner": {
+    "mats": [
+      "produce_red",
+      "spinach_deep"
+    ],
+    "preset": "cutting"
+  },
+  "sunflower_seeds": {
+    "mats": [
+      "turmeric_gold",
+      "copper_ware"
+    ],
+    "preset": "seed_packet"
+  },
+  "sweet_potato_slip": {
+    "mats": [
+      "curry_orange",
+      "fern_green"
+    ],
+    "preset": "corm"
+  },
+  "tamarind_sapling": {
+    "mats": [
+      "tamarind_brown",
+      "spinach_deep"
+    ],
+    "preset": "sapling"
+  },
+  "taro_corm": {
+    "mats": [
+      "lavender_taro",
+      "foliage_base"
+    ],
+    "preset": "corm"
+  },
+  "tea_cutting": {
+    "mats": [
+      "matcha_jade",
+      "matcha_jade"
+    ],
+    "preset": "cutting"
+  },
+  "tomatillo_seeds": {
+    "mats": [
+      "avocado_green",
+      "brioche_honey"
+    ],
+    "preset": "seed_packet"
+  },
+  "tomato_seeds": {
+    "mats": [
+      "tomato_red",
+      "ruby_berry"
+    ],
+    "preset": "seed_packet"
+  },
+  "truffle_spores": {
+    "mats": [
+      "coffee_dark",
+      "burlap_sack"
+    ],
+    "preset": "spore_pouch"
+  },
+  "turmeric_root": {
+    "mats": [
+      "turmeric_gold",
+      "mint_fresh"
+    ],
+    "preset": "corm"
+  },
+  "urad_seeds": {
+    "mats": [
+      "ceramic_slate",
+      "violet_ube"
+    ],
+    "preset": "seed_packet"
+  },
+  "vanilla_cutting": {
+    "mats": [
+      "cream_warm",
+      "fern_green"
+    ],
+    "preset": "cutting"
+  },
+  "wasabi_rhizome": {
+    "mats": [
+      "lime_bright",
+      "mint_fresh"
+    ],
+    "preset": "corm"
+  },
+  "zucchini_seeds": {
+    "mats": [
+      "fern_green",
+      "ceramic_cobalt"
+    ],
+    "preset": "seed_packet"
+  }
+}

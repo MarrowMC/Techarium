@@ -1,0 +1,21 @@
+Workspace {
+    members: [
+        "mod/farm",
+        "examples/miniature-provider",
+        "tools/almanac",
+        "tools/kit",
+        "tools/catalog",
+        "tools/pack",
+        "tools/registry",
+        "tools/verify",
+        "tools/release",
+        "tools/farmer_art",
+        "tools/ui_art",
+        "tools/farm_art",
+        "tools/items",
+        "tools/proof",
+        "tools/showcase",
+        "tools/cli",
+    ]
+    toolchain: "0.0.28"
+}

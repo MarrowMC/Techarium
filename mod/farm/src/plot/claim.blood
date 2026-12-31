@@ -1,0 +1,185 @@
+namespace farm
+
+pub const MAX_PLOT_MEMBERS: u64 = 256
+
+/// The identity of a row survives length changes. A hand-only row continues
+/// growing even while a Farmer works the next lane.
+@derive(std.Json)
+pub struct Row {
+    pub id: u64
+    pub cells: Vec<Tile>
+    pub hand_only: bool = false
+}
+
+/// A height relative to the plot's walking level, not an absolute world Y.
+@derive(Copy, Eq, Hash, std.Json)
+pub struct Spot {
+    pub at: Tile
+    pub height: i32 = 0
+}
+
+@derive(std.Json)
+pub struct Site {
+    pub key: u64
+    pub row: u64
+    pub root: Tile
+    pub fruit: Spot
+    /// Retain frame ownership even if the crop's defining pack goes away.
+    pub orchard: bool = false
+    pub plant: Plant
+    pub watered: bool = false
+    pub composted: bool = false
+    pub brushed: bool = false
+    pub ready_since: u64 = 0
+    pub mulched: bool = false
+    pub weeds: u8 = 0
+    pub stress: u8 = 0
+    pub weed_clock: u32 = 0
+    pub stress_clock: u32 = 0
+}
+
+/// All state that advances on agricultural time. A custody transition moves
+/// responsibility for this one record, including workers in transit.
+@derive(std.Json)
+pub struct Garden {
+    pub tick: u64 = 0
+    pub next_key: u64 = 1
+    pub next_row: u64 = 1
+    pub rows: Vec<Row> = []
+    pub sites: Vec<Site> = []
+    pub taught: Vec<Tile> = []
+    pub fleet: Fleet = Fleet {}
+    pub pantry: Stock = Stock {}
+    pub output: Stock = Stock {}
+    pub recovery: Stock = Stock { capacity: 65536 }
+    pub kitchen: Kitchen = Kitchen {}
+    pub estate: Estate = Estate {}
+    pub charges: u32 = 0
+    pub last_receipt: str = ""
+    pub strains: Map<str, Strain> = Map.new<str, Strain>()
+    /// Soil fertility per bed, keyed by "x,z" tile key (Map<str,_> keeps the
+    /// save JSON-serializable; use bed_fertility/tile_key helpers, never raw keys).
+    pub fertility: Map<str, u8> = Map.new<str, u8>()
+    /// Previous crop per bed for rotation, keyed by "x,z" tile key.
+    pub last_crop: Map<str, str> = Map.new<str, str>()
+}
+
+@derive(std.Json)
+pub struct Plot {
+    pub id: str
+    pub name: str
+    pub owner: str
+    pub members: Vec<str> = []
+    pub dim: i32
+    pub y: i32
+    pub area: Bounds
+    pub gate: Tile
+    pub garden: Garden = Garden {}
+    pub custody: Custody
+    pub pending: Vec<Change> = []
+    pub hand: HandJournal = HandJournal {}
+}
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields: true)
+pub struct Ledger {
+    pub schema: u32 = 1
+    pub serial: u64 = 0
+    pub plots: Vec<Plot> = []
+    pub diets: Vec<PlayerDiet> = []
+}
+
+pub fn Plot.permits(plot: Plot, player: str) -> bool {
+    if player.is_empty() { return false }
+    if plot.owner == player { return true }
+    for id in plot.members { if id == player { return true } }
+    false
+}
+
+pub fn Ledger.locate(db: Ledger, dim: i32, p: Tile) -> Option<u64> {
+    for i in 0..db.plots.len() {
+        if !db.plots[i].custody.stored() && db.plots[i].dim == dim && db.plots[i].area.contains(p) { return .Some(i) }
+    }
+    .None
+}
+
+pub fn Ledger.claim(mut db: Ledger, owner: str, dim: i32, y: i32, area: Bounds, gate: Tile, land: Layout, rules: Rules) -> Result<u64, str> {
+    if owner.is_empty() || db.serial == 0xffff_ffff_ffff_ffffu64 { return .Err("No stable player or plot identity.") }
+    if area.count() == 0 || area != land.bounds() { return .Err("Select both corners at the same height.") }
+    if (area.max_x - area.min_x).to_u32() >= rules.max_span || (area.max_z - area.min_z).to_u32() >= rules.max_span {
+        return .Err("This pack allows sides up to ${rules.max_span} blocks.")
+    }
+    let count = 0u32
+    for other in db.plots {
+        if !other.custody.stored() && other.dim == dim && area.overlaps(other.area) { return .Err("The survey crosses ${other.name}.") }
+        if other.owner == owner { count += 1 }
+    }
+    if count >= rules.max_plots_per_owner { return .Err("Your plot limit is ${rules.max_plots_per_owner}.") }
+    if land.survey(gate) is .Some(issue) { return .Err(issue.hint()) }
+    let next = db.serial + 1
+    let id = "techarium:plot_$next"
+    let custody = Custody.new(id, owner)?
+    let garden = Garden { estate: Estate { rules: rules.estate } }
+    db.plots.push(Plot {
+        id: move id, name: "Plot $next", owner: owner.clone(), dim, y, area, gate,
+        garden: move garden, custody: move custody
+    })
+    db.serial = next
+    .Ok(db.plots.len() - 1)
+}
+
+pub fn Garden.row_at(g: Garden, tile: Tile) -> Option<u64> {
+    for i in 0..g.rows.len() {
+        for p in g.rows[i].cells { if p == tile { return .Some(i) } }
+    }
+    .None
+}
+
+pub fn Garden.hand_row(g: Garden, id: u64) -> bool {
+    for row in g.rows { if row.id == id { return row.hand_only } }
+    false
+}
+
+/// Drawing from an existing endpoint resizes that row. A crop can't move
+/// with its line or be silently dropped when its supporting bed is removed.
+pub fn Garden.mark(mut g: Garden, land: Layout, a: Tile, b: Tile) -> Result<u64, str> {
+    let cells = match land.row(a, b) {
+        .Err(issue) => return .Err(issue.hint()),
+        .Ok(v) => move v,
+    }
+    let old = g.row_at(a)
+    if old is .Some(i) {
+        let row = g.rows[i]
+        if a != row.cells[0] && a != row.cells[row.cells.len() - 1] { return .Err("Start a redraw at a row end.") }
+    }
+    for p in cells {
+        if g.row_at(p) is .Some(found) && old != .Some(found) { return .Err("An existing row crosses (${p.x}, ${p.z}).") }
+        let k = land.at(p).kind
+        if !(k is .Bed || k is .Trellis || k is .Crop || k is .Trunk || k is .Water) {
+            return .Err("Prepare a bed at (${p.x}, ${p.z}) before marking the row.")
+        }
+    }
+    if old is .Some(i) {
+        let id = g.rows[i].id
+        for site in g.sites {
+            if site.row == id && !cells.contains(site.root) { return .Err("Remove the plant at (${site.root.x}, ${site.root.z}) first.") }
+        }
+        g.rows[i].cells = move cells
+        return .Ok(id)
+    }
+    if g.next_row == 0xffff_ffff_ffff_ffffu64 { return .Err("No row identity available.") }
+    let id = g.next_row
+    g.next_row += 1
+    g.rows.push(Row { id, cells: move cells })
+    .Ok(id)
+}
+
+pub fn Garden.site_at(g: Garden, place: Spot) -> Option<u64> {
+    for i in 0..g.sites.len() { if g.sites[i].fruit == place { return .Some(i) } }
+    .None
+}
+
+pub fn Garden.at_root(g: Garden, p: Tile) -> Option<u64> {
+    for i in 0..g.sites.len() { if g.sites[i].root == p { return .Some(i) } }
+    .None
+}

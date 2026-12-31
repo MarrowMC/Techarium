@@ -1,0 +1,380 @@
+namespace release
+
+// Staged-tree validation, deterministic archive writing and native-image
+// verification for the Blood release distributor.
+priv fn dist_is_alnum(b: u8) -> bool {
+    (b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9')
+}
+
+// Mirrors the ARTIFACT stem check: [A-Za-z0-9][A-Za-z0-9._-]*
+priv fn dist_valid_stem(name: str) -> bool {
+    let raw: Vec<u8> = std.bytes.of_str(name)
+    if raw.len() == 0u64 {
+        return false
+    }
+    if !dist_is_alnum(raw[0]) {
+        return false
+    }
+    let i: u64 = 1u64
+    while i < raw.len() {
+        let b: u8 = raw[i]
+        if !dist_is_alnum(b) && b != '.' && b != '_' && b != '-' {
+            return false
+        }
+        i += 1u64
+    }
+    true
+}
+
+priv fn dist_env_or(name: str, fallback: str) -> str needs { std.sys.Env } {
+    match std.sys.Env.var(name) {
+        .Some(v) => v.clone(),
+        .None => fallback.clone()
+    }
+}
+
+priv fn dist_has_backslash(name: str) -> bool {
+    let raw: Vec<u8> = std.bytes.of_str(name)
+    let i: u64 = 0u64
+    while i < raw.len() {
+        if raw[i] == '\\' {
+            return true
+        }
+        i += 1u64
+    }
+    false
+}
+
+// Only the staged tree's own kinds may ship: LICENSE plus Blood, docs,
+// data, images and raw blobs. Mirrors the suffix gate in staged_files.
+priv fn dist_stage_ok_file(name: str) -> bool {
+    if name == "LICENSE" {
+        return true
+    }
+    let ext: str = kit.path_ext(name)
+    ext == ".blood" || ext == ".md" || ext == ".json" || ext == ".png" || ext == ".bin"
+}
+
+priv fn dist_dir_has_suffix(dir: str, suffix: str) -> bool needs { std.sys.Fs } {
+    let listed: Vec<std.sys.DirEntry> = match try std.sys.Fs.list(dir) {
+        .Ok { value } => move value,
+        .Err { .. } => return false
+    }
+    for e in listed {
+        if std.text.ends_with(e.name, suffix) {
+            return true
+        }
+    }
+    false
+}
+
+// Recursive staging walk. Rejects symlinks, dot entries and backslash names,
+// keeps only the allowed file kinds, and keys entries by path relative to
+// the build dir (the parent of mods), exactly like the canonical rglob pass.
+priv fn dist_walk(dir: str, base: str) -> Vec<DistItem> needs { std.sys.Fs } fails { kit.ToolError } {
+    let listed: Vec<std.sys.DirEntry> = try {
+        std.sys.Fs.list(dir)?
+    } catch {
+        e => fail kit.io_err("list", e)
+    }
+    let names: Vec<str> = Vec.new<str>()
+    for e in listed {
+        names.push(e.name.clone())
+    }
+    names.sort_by(|a: str, b: str| -> Ordering { std.text.cmp(a, b) })
+    let found: Vec<DistItem> = Vec.new<DistItem>()
+    for name in names {
+        let full: str = kit.path_join(dir, name)
+        let st: std.sys.Stat = try {
+            std.sys.Fs.lstat(full)?
+        } catch {
+            e => fail kit.io_err("lstat", e)
+        }
+        let link: bool = match st.kind {
+            .Symlink => true,
+            _ => false
+        }
+        if link || std.text.starts_with(name, ".") || dist_has_backslash(name) {
+            fail kit.tool_err("Unexpected staging entry $full")
+        }
+        match st.kind {
+            .Dir => {
+                let sub: Vec<DistItem> = dist_walk(full, base)?
+                for item in move sub {
+                    found.push(move item)
+                }
+            },
+            .File => {
+                if !dist_stage_ok_file(name) {
+                    fail kit.tool_err("Unexpected staging file $full")
+                }
+                let rel: str = match kit.path_rel(base, full) {
+                    .Some(r) => r,
+                    .None => fail kit.tool_err("Staging file $full escapes $base")
+                }
+                found.push(DistItem { arc: move rel, src: move full })
+            },
+            _ => fail kit.tool_err("Unexpected staging file $full")
+        }
+    }
+    found
+}
+
+// Mirrors staged_files: required paths first, then the generated-file glob
+// checks, then the full validating walk.
+priv fn dist_staged_files(mods: str) -> Vec<DistItem> needs { std.sys.Fs } fails { kit.ToolError } {
+    let top: Vec<std.sys.DirEntry> = try {
+        std.sys.Fs.list(mods)?
+    } catch {
+        e => fail kit.io_err("list stage", e)
+    }
+    let required: Vec<str> = Vec.new<str>()
+    required.push("techarium/farm/package.blood")
+    required.push("techarium/src/registration.blood")
+    required.push("echo/LICENSE")
+    required.push("techarium/assets/techarium/data/farmer.bin")
+    required.push("techarium/assets/techarium/data/LICENSE")
+    required.push("techarium/assets/techarium/guide/workbench.json")
+    required.push("techarium/assets/techarium/catalog/crops.json")
+    required.push("techarium/assets/techarium/catalog/market.json")
+    required.push("techarium/assets/techarium/lang/en_us.json")
+    for e in top {
+        required.push(kit.path_join(e.name, "marrow.blood"))
+        required.push(kit.path_join(e.name, "package.blood"))
+    }
+    let i: u64 = 0u64
+    while i < required.len() {
+        let full: str = kit.path_join(mods, required[i].clone())
+        if !kit.is_file(full) {
+            fail kit.tool_err("Incomplete stage, missing $full. Run bash tools/stage.sh first.")
+        }
+        i += 1u64
+    }
+    let tex_dir: str = kit.path_join(mods, "techarium/assets/techarium/textures/block")
+    if !dist_dir_has_suffix(tex_dir, ".png") {
+        fail kit.tool_err("Missing generated files in $tex_dir")
+    }
+    let rec_dir: str = kit.path_join(mods, "techarium/data/techarium/recipe")
+    if !dist_dir_has_suffix(rec_dir, ".json") {
+        fail kit.tool_err("Missing generated files in $rec_dir")
+    }
+    dist_walk(mods, kit.path_parent(mods))?
+}
+
+// Mirrors instructions: INSTALL.md plus the license set, with the vessel
+priv fn dist_write_archive(work: str, filename: str, primary: Vec<DistItem>, extra: Vec<DistItem>, out_dir: str) needs { std.sys.Fs, std.sys.Stdio } fails { kit.ToolError } {
+    let merged: Vec<DistItem> = Vec.new<DistItem>()
+    for item in primary {
+        merged.push(DistItem { arc: item.arc.clone(), src: item.src.clone() })
+    }
+    for item in extra {
+        merged.push(DistItem { arc: item.arc.clone(), src: item.src.clone() })
+    }
+    let view: [DistItem] = merged.view_of()
+    let order: Vec<u64> = Vec.new<u64>()
+    let k: u64 = 0u64
+    while k < merged.len() {
+        order.push(k)
+        k += 1u64
+    }
+    order.sort_by(|a: u64, b: u64| -> Ordering { std.text.cmp(view[a].arc, view[b].arc) })
+    let w: kit.ZipWriter = kit.ZipWriter.new()
+    let prev: str = ""
+    let first: bool = true
+    let n: u64 = 0u64
+    while n < order.len() {
+        let arc: str = view[order[n]].arc.clone()
+        let src: str = view[order[n]].src.clone()
+        if !first && arc == prev {
+            fail kit.tool_err("duplicate archive entry: $arc")
+        }
+        let data: Vec<u8> = kit.read_bytes(src)?
+        w.add_file(arc, data.view_of(), true)?
+        prev = arc
+        first = false
+        n += 1u64
+    }
+    let raw: Vec<u8> = w.finish()
+    let hex: str = kit.sha256_hex(raw.view_of())
+    let zip_path: str = kit.path_join(work, filename)
+    kit.write_bytes(zip_path, raw.view_of())?
+    let side_name: str = "$filename.sha256"
+    kit.write_text_file(kit.path_join(work, side_name), "$hex  $filename\n")?
+    let final_zip: str = kit.path_join(out_dir, filename)
+    let final_side: str = kit.path_join(out_dir, side_name)
+    let side_tmp: str = kit.path_join(work, side_name)
+    try {
+        std.sys.Fs.rename(side_tmp, final_side)?
+    } catch {
+        e => fail kit.io_err("rename", e)
+    }
+    match try std.sys.Fs.rename(zip_path, final_zip) {
+        .Ok { .. } => {},
+        .Err { error: zip_err } => {
+            let main_msg: str = kit.io_err("rename", zip_err).message
+            match try kit.remove_tree_if_exists(final_side) {
+                .Ok { .. } => {},
+                .Err { error: rb_err } => {
+                    fail kit.tool_err("could not publish $final_zip ($main_msg); rollback of $final_side also failed (${rb_err.message})")
+                }
+            }
+            fail kit.tool_err("could not publish $final_zip ($main_msg)")
+        }
+    }
+    kit.print_line(final_zip)
+}
+priv fn dist_report_bool(report: std.json.Value, key: str) -> bool {
+    match kit.json_obj_get(report, key) {
+        .Some(v) => match kit.json_as_bool(v) {
+            .Some(b) => b,
+            _ => false
+        },
+        _ => false
+    }
+}
+
+priv fn dist_report_str(report: std.json.Value, key: str) -> str {
+    match kit.json_obj_get(report, key) {
+        .Some(v) => match kit.json_as_str(v) {
+            .Some(s) => s.clone(),
+            _ => ""
+        },
+        _ => ""
+    }
+}
+
+priv fn dist_report_mod_ids(report: std.json.Value) -> Vec<str> fails { kit.ToolError } {
+    let ids: Vec<str> = Vec.new<str>()
+    match kit.json_obj_get(report, "mods") {
+        .Some(m) => match m {
+            .List { items } => {
+                let view: [std.json.Value] = std.buf.view_of(items)
+                let i: u64 = 0u64
+                while i < view.len() {
+                    let id: str = match kit.json_obj_get(view[i].clone(), "id") {
+                        .Some(v) => match kit.json_as_str(v) {
+                            .Some(s) => s.clone(),
+                            _ => fail kit.tool_err("fused report mod id is not a string")
+                        },
+                        _ => fail kit.tool_err("fused report mod omits id")
+                    }
+                    ids.push(move id)
+                    i += 1u64
+                }
+            },
+            _ => fail kit.tool_err("fused report mods is not a list")
+        },
+        _ => fail kit.tool_err("fused report omits mods")
+    }
+    ids
+}
+
+// Extract the canonical `id: "..."` from a staged mod's marrow.blood manifest
+// so folders like `perf_terrain/` match hyphenated Marrow IDs like `perf-terrain`.
+priv fn dist_stage_mod_id(mod_dir: str, fallback: str) -> str needs { std.sys.Fs } {
+    let manifest: str = kit.path_join(mod_dir, "marrow.blood")
+    if !kit.is_file(manifest) {
+        return fallback.clone()
+    }
+    let text: str = match try kit.read_text_file(manifest) {
+        .Ok { value } => move value,
+        .Err { .. } => return fallback.clone()
+    }
+    for raw in kit.str_lines(text) {
+        let line: str = std.text.trim(raw)
+        if std.text.starts_with(line, "id:") {
+            let parts: Vec<str> = kit.str_split_byte(line, '"')
+            if parts.len() >= 3u64 && parts[1].len() > 0u64 {
+                return parts[1].clone()
+            }
+        }
+    }
+    fallback.clone()
+}
+
+// Mirrors native_image: the fused report must agree with the stage on the
+// digest flag, the content registry, the mc pin, the fused mod set and the
+// checksum, and no staged source may be newer than the image.
+priv fn dist_check_native(name: str, staged: Vec<DistItem>, mods: str, artifacts: str) -> str needs { std.sys.Fs } fails { kit.ToolError } {
+    let image: str = kit.path_join(artifacts, "$name.clot")
+    let bad: str = "$image and the stage disagree. Run bash tools/build.sh again."
+    let report: std.json.Value = kit.parse_json_file(kit.path_join(artifacts, "$name.json"))?
+    if !dist_report_bool(report, "digest_ok") {
+        fail kit.tool_err(bad)
+    }
+    let mcnt_ok: bool = match kit.json_obj_get(report, "mcnt") {
+        .Some(v) => match kit.json_as_i64(v) {
+            .Some(n) => n > 0i64,
+            _ => match kit.json_as_bool(v) {
+                .Some(b) => b,
+                _ => false
+            }
+        },
+        _ => false
+    }
+    if !mcnt_ok {
+        fail kit.tool_err(bad)
+    }
+    if dist_report_str(report, "mc") != "26.4.1" {
+        fail kit.tool_err(bad)
+    }
+    let want: Vec<str> = dist_report_mod_ids(report)?
+    let top: Vec<std.sys.DirEntry> = try {
+        std.sys.Fs.list(mods)?
+    } catch {
+        e => fail kit.io_err("list stage", e)
+    }
+    let have: Vec<str> = Vec.new<str>()
+    for e in top {
+        have.push(dist_stage_mod_id(kit.path_join(mods, e.name), e.name))
+    }
+    have.sort_by(|a: str, b: str| -> Ordering { std.text.cmp(a, b) })
+    want.sort_by(|a: str, b: str| -> Ordering { std.text.cmp(a, b) })
+    if have.len() != want.len() {
+        fail kit.tool_err(bad)
+    }
+    let i: u64 = 0u64
+    while i < have.len() {
+        if have[i].clone() != want[i].clone() {
+            fail kit.tool_err(bad)
+        }
+        i += 1u64
+    }
+    let hex: str = kit.sha256_file(image)?
+    let text: str = kit.read_text_file(kit.path_join(artifacts, "$name.sha256"))?
+    let parts: Vec<str> = kit.str_split_byte(std.text.trim(text), ' ')
+    let sums: Vec<str> = Vec.new<str>()
+    for part in parts {
+        if part.len() > 0u64 {
+            sums.push(part.clone())
+        }
+    }
+    if sums.len() != 2u64 || sums[0].clone() != hex || sums[1].clone() != kit.path_name(image) {
+        fail kit.tool_err(bad)
+    }
+    let img_stat: std.sys.Stat = try {
+        std.sys.Fs.stat(image)?
+    } catch {
+        e => fail kit.io_err("stat", e)
+    }
+    let report_stat: std.sys.Stat = try {
+        std.sys.Fs.stat(kit.path_join(artifacts, "$name.json"))?
+    } catch {
+        e => fail kit.io_err("stat", e)
+    }
+    // Marrow v0.3.25 preserves .clot file identity (mtime) on identical fuse
+    // output while build.sh always refreshes $name.json after staging.
+    let fresh_ns: i64 = if report_stat.modified.ns > img_stat.modified.ns { report_stat.modified.ns } else { img_stat.modified.ns }
+    for item in staged {
+        let st: std.sys.Stat = try {
+            std.sys.Fs.stat(item.src)?
+        } catch {
+            e => fail kit.io_err("stat", e)
+        }
+        if st.modified.ns > fresh_ns {
+            fail kit.tool_err(bad)
+        }
+    }
+    image
+}
+

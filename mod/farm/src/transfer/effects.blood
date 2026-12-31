@@ -1,0 +1,194 @@
+namespace farm
+
+priv fn placing_farm(direction: TransferDirection, undo: bool) -> bool {
+    (direction == .Restore) != undo
+}
+
+// A durable prefix permits exactly one next edit. Undo traverses the known
+// prefix backwards with distinct ids, even across a restart.
+priv fn transfer_edit(plan: TransferPlan, index: u64, undo: bool) -> TransferEdit {
+    let install = placing_farm(plan.direction, undo)
+    let cell = plan.cells[index]
+    TransferEdit {
+        key: cell.key.clone(), at: cell.at.clone(),
+        expected: if install { cell.vacant.clone() } else { cell.installed.clone() },
+        replacement: if install { cell.installed.clone() } else { cell.vacant.clone() }
+    }
+}
+
+priv fn transfer_index(c: Custody) -> u64 {
+    if c.stage == .Undo { c.prefix - 1 } else { c.prefix }
+}
+
+priv fn pending_effect(c: Custody, probe: bool) -> Result<TransferEffect, str> {
+    if !custody_shape(c) { return .Err("Invalid transfer journal") }
+    let .Some(r) = c.record else { return .Err("No transfer pending") }
+    let index = transfer_index(c)
+    let edit: Option<TransferEdit> = match c.stage {
+        .Move | .Undo => if probe { .None } else { .Some(transfer_edit(r.plan, index, c.stage == .Undo)) }
+        .Preserve | .Activate | .Release => .None
+        _ => return .Err("Transfer already settled")
+    }
+    .Ok(TransferEffect {
+        id: TransferId { plot: c.plot.clone(), serial: r.plan.serial, stage: c.stage, index },
+        direction: r.plan.direction, edit: move edit, probe
+    })
+}
+
+priv fn recovery_writer(c: Custody, terms: TransferTerms) -> bool {
+    terms.ordered && terms.owner == c.owner
+}
+
+/// Re-dispatching the same durable intent returns the same operation key.
+/// Recovery of the original owner does not depend on a broken machine.
+pub fn Custody.request(c: Custody, terms: TransferTerms) -> Result<TransferEffect, str> {
+    if !recovery_writer(c, terms) { return .Err("Authorized ordered writer required") }
+    if c.stage != .Undo && c.stage != .Release && !current_host(c, terms) {
+        return .Err("Provider unavailable or incompatible. Reconcile the pending receipt")
+    }
+    pending_effect(c, c.quarantined())
+}
+
+/// For a lost provider or interrupted writer. Query the original key. Only
+/// a proven fenced refusal may start compensation. Absence alone cannot.
+pub fn Custody.reconcile(c: Custody, terms: TransferTerms) -> Result<TransferEffect, str> {
+    if !recovery_writer(c, terms) { return .Err("Authorized ordered writer required") }
+    pending_effect(c, true)
+}
+
+priv fn verify_destination(c: Custody, states: Vec<str>, terms: TransferTerms) -> Result<(), str> {
+    let .Some(r) = c.record else { return .Err("Missing farm handoff") }
+    if !recovery_writer(c, terms) { return .Err("Unauthorized handoff") }
+    if c.reversal.is_none() && !current_host(c, terms) { return .Err("Provider changed before handoff") }
+    if states.len() != r.plan.cells.len() { return .Err("Incomplete footprint readback") }
+    let physical = placing_farm(r.plan.direction, c.reversal.is_some())
+    for i in 0..states.len() {
+        let cell = r.plan.cells[i]
+        if physical {
+            if states[i] != cell.installed { return .Err("Unverified farm object at ${cell.key}") }
+        } else if c.reversal is .Some(back) && i >= back.touched {
+            // An obstacle on untouched land caused the fenced refusal. It
+            // belongs to somebody else. Never remove it to "finish" rollback.
+            if states[i].is_empty() { return .Err("Missing destination observation at ${cell.key}") }
+        } else if states[i] != cell.vacant {
+            return .Err("Unverified substrate at ${cell.key}")
+        }
+    }
+    .Ok(())
+}
+
+// Exact receipts for the known prefix or its fenced refusal are harmless.
+// A conflicting post-image or older operation never rewinds progress.
+priv fn duplicate_receipt(c: Custody, effect: TransferEffect, outcome: TransferOutcome) -> bool {
+    let .Some(r) = c.record else { return false }
+    if effect.id.plot != c.plot || effect.id.serial != r.plan.serial || effect.direction != r.plan.direction {
+        return false
+    }
+    match outcome {
+        .Applied(id, state) => {
+            if id != effect.id || id.index >= r.plan.cells.len() { return false }
+            let high = if c.reversal is .Some(back) { back.touched } else { c.prefix }
+            if id.index >= high || (id.stage != .Move && id.stage != .Undo) { return false }
+            if id.stage == .Undo && (c.reversal.is_none() || id.index < c.prefix) { return false }
+            let edit = transfer_edit(r.plan, id.index, id.stage == .Undo)
+            if state != edit.replacement { return false }
+            if effect.probe { effect.edit.is_none() } else { effect.edit is .Some(old) && old == edit }
+        }
+        .Verified(id, states, terms) => {
+            if id != effect.id || effect.edit.is_some() { return false }
+            let finished = (c.stage == .Committed && id.stage == .Activate && id.index == c.prefix)
+                || (c.stage == .Cancelled && id.stage == .Release && id.index == 0)
+            finished && verify_destination(c, states, terms).is_ok()
+        }
+        .Stored(raw) => {
+            if effect.id.stage != .Preserve || effect.id.index != 0 || c.stage == .Preserve
+                || effect.edit.is_some() { return false }
+            if c.reversal is .Some(back) && back.stage == .Preserve { return false }
+            let .Ok(saved) = try std.json.decode<Custody>(raw) else { return false }
+            saved.stage == .Preserve && custody_shape(saved) && saved.record == c.record
+        }
+        .Blocked(reason) => {
+            let .Some(back) = c.reversal else { return false }
+            if back.stage != effect.id.stage || back.touched != effect.id.index || reason != back.reason {
+                return false
+            }
+            if effect.probe || back.stage != .Move { return effect.edit.is_none() }
+            effect.edit is .Some(old) && old == transfer_edit(r.plan, back.touched, false)
+        }
+        _ => false
+    }
+}
+
+priv fn accept_edit(mut c: Custody, effect: TransferEffect, id: TransferId, state: str) -> Result<(), str> {
+    if c.stage != .Move && c.stage != .Undo { return .Err("No edit pending") }
+    let .Some(r) = c.record else { return .Err("Missing transfer plan") }
+    if id != effect.id { return .Err("Wrong cell operation") }
+    let cell = r.plan.cells[id.index]
+    let install = placing_farm(r.plan.direction, c.stage == .Undo)
+    if (install && state != cell.installed) || (!install && state != cell.vacant) {
+        return .Err("Wrong cell readback")
+    }
+    if c.stage == .Undo {
+        c.prefix -= 1
+        if c.prefix == 0 { c.stage = .Release }
+    } else {
+        c.prefix += 1
+        if c.prefix == r.plan.cells.len() { c.stage = .Activate }
+    }
+    .Ok(())
+}
+
+priv fn effect_reason(reason: str) -> Result<(), str> {
+    if reason.trim_view().is_empty() || reason.len() > 4096 { return .Err("Expected a bounded recovery report") }
+    .Ok(())
+}
+
+/// Record one receipt, then persist the journal before asking for another
+/// effect. Ok means the report was recorded, including Wait/Unknown/Blocked.
+/// Only the production gates confer authority. Errors never advance the cursor.
+pub fn Custody.ack(mut c: Custody, effect: TransferEffect, outcome: TransferOutcome) -> Result<(), str> {
+    if !custody_shape(c) { return .Err("Invalid transfer journal") }
+    if effect.id.stage != c.stage || effect.id.index != transfer_index(c) {
+        if duplicate_receipt(c, effect, outcome) { return .Ok(()) }
+    }
+    let pending = pending_effect(c, effect.probe)?
+    if pending != effect { return .Err("Stale or mismatched transfer effect") }
+    if c.issue is .Disputed(report) && !effect.probe {
+        if outcome is .Unknown(reason) && reason == report { return .Ok(()) }
+        return .Err("Quarantined operation requires a receipt lookup")
+    }
+    match outcome {
+        .Stored(raw) => {
+            if c.stage != .Preserve || raw != std.json.encode(c) {
+                return .Err("Frozen plot and durable readback differ")
+            }
+            c.stage = .Move
+        }
+        .Applied(id, state) => accept_edit(mut c, effect, id, state)?
+        .Verified(id, states, terms) => {
+            if (c.stage != .Activate && c.stage != .Release) || id != effect.id {
+                return .Err("No matching handoff pending")
+            }
+            verify_destination(c, states, terms)?
+            c.stage = if c.stage == .Release { .Cancelled } else { .Committed }
+        }
+        .Blocked(reason) => {
+            effect_reason(reason)?
+            if c.reversal.is_some() { return .Err("Compensation must wait or reconcile, never reverse again") }
+            c.reversal = .Some(TransferReversal { stage: c.stage, touched: c.prefix, reason: reason.clone() })
+            c.stage = if c.prefix == 0 { .Release } else { .Undo }
+        }
+        .Wait(reason) => {
+            effect_reason(reason)?
+            if !c.quarantined() { c.issue = .Waiting(reason.clone()) }
+            return .Ok(())
+        }
+        .Unknown(reason) => {
+            effect_reason(reason)?
+            c.issue = .Disputed(reason.clone())
+            return .Ok(())
+        }
+    }
+    c.issue = .Clear
+    .Ok(())
+}

@@ -1,0 +1,186 @@
+namespace techarium
+
+priv fn desk_tab(name: str) -> Result<u8, str> {
+    match name {
+        "map" => .Ok(DESK_MAP),
+        "rows" => .Ok(DESK_ROWS),
+        "workers" => .Ok(DESK_WORKERS),
+        "pantry" => .Ok(DESK_PANTRY),
+        "cook" => .Ok(DESK_COOK),
+        "orders" => .Ok(DESK_ORDERS),
+        "market" => .Ok(DESK_MARKET),
+        _ => .Err("Choose map, rows, workers, pantry, cook, orders or market."),
+    }
+}
+
+priv fn desk_sheet(plot: farm.Plot, field: farm.Field, book: farm.Almanac, at: farm.Tile,
+    tab: u8, page: u64, held: str, assign_row: u64 = 0) -> DeskPage {
+    let sheet = DeskPage {
+        dim: plot.dim, serial: 0, title: plot.name.clone(), tick: plot.garden.tick,
+        tab, page, assign_row, held: if tab == DESK_PANTRY || tab == DESK_MARKET { held.clone() } else { "" }
+    }
+    if tab == DESK_MAP { desk_map(mut sheet, plot, field, at, book) }
+    else if tab == DESK_MARKET { desk_market(mut sheet, field, book) }
+    else if tab == DESK_ROWS || tab == DESK_WORKERS { desk_fields(mut sheet, plot, field, book) }
+    else { desk_kitchen(mut sheet, plot.garden, field, book) }
+    if !field.issue.is_empty() { sheet.message = field.issue.clone() }
+    move sheet
+}
+
+priv fn publish_desk(mut desk: DeskOffer, plot: farm.Plot, move sheet: DeskPage) {
+    desk.serial = if desk.serial == std.u64.MAX { 1u64 } else { desk.serial + 1 }
+    desk.plot = plot.id.clone()
+    sheet.serial = desk.serial
+    desk.shown = .Some(move sheet)
+    desk.pending = true
+}
+
+fn open_desk_at(mut v: Visitor, plot: farm.Plot, field: farm.Field, book: farm.Almanac,
+    who: Player, tab: u8, page: u64, held: str = "") {
+    if !plot.area.contains(who.at) { return }
+    let sheet = desk_sheet(plot, field, book, who.at, tab, page, held)
+    publish_desk(mut v.desk, plot, move sheet)
+}
+
+priv fn locate_desk(mut v: Visitor, plot: farm.Plot, field: farm.Field, words: [str]) -> Result<str, str> {
+    if words.len() != 3 { return .Err("Choose a location.") }
+    v.traces.clear()
+    if words[1] == "worker" {
+        let index = command_index(words[2], "Farmer", plot.garden.fleet.workers.len())?
+        let w: view farm.Worker = plot.garden.fleet.workers[index]
+        v.traces.push(line(w.at, w.at, plot.y + field.land.at(w.at).elevation, "survey"))
+        let previous = w.at
+        for n in w.cursor..w.path.len() {
+            if v.traces.len() >= 63 { break }
+            let to = w.path[n]
+            v.traces.push(line(previous, to, plot.y + field.land.at(to).elevation, "lane"))
+            previous = to
+        }
+        v.traces.push(line(w.dock, w.dock, plot.y + 1, "ready"))
+        return .Ok("${w.name} at (${w.at.x}, ${w.at.z}). Follow the markers to its current stop.")
+    }
+    let id = command_number(words[2], "row")?
+    for row in plot.garden.rows {
+        if row.id != id || row.cells.is_empty() { continue }
+        let a = row.cells[0]
+        let b = row.cells[row.cells.len() - 1]
+        v.traces.push(line(a, b, plot.y + field.land.at(a).elevation, "row"))
+        for site in plot.garden.sites {
+            if v.traces.len() >= 64 { break }
+            if site.row == id && site.plant.ripe {
+                let p = site.fruit.at
+                v.traces.push(line(p, p, plot.y + site.fruit.height + 1, "ready"))
+            }
+        }
+        return .Ok("Row $id at (${a.x}, ${a.z}) to (${b.x}, ${b.z}). Close the desk to see the markers.")
+    }
+    .Err("This row has changed.")
+}
+
+// An old frame cannot resume a different Farmer at the same vector index,
+// flip an already changed row, or withdraw the item which slid into an empty slot.
+priv fn desk_action(prior: DeskPage, now: DeskPage, args: [str]) -> Result<str, str> {
+    if args.len() == 4 && args[3] == "put" {
+        if now.tab != DESK_PANTRY || now.held.is_empty() || now.held != prior.held {
+            return .Err("The selected item changed. Review the pantry first.")
+        }
+        return .Ok("put 1")
+    }
+    if args.len() != 6 || args[3] != "pick" { return .Err("Choose a button on this page.") }
+    let i = command_index(args[4], "entry", prior.entries.len())?
+    let j = command_index(args[5], "action", prior.entries[i].choices.len())?
+    let stale = "The field changed. Review the refreshed page."
+    if prior.page != now.page || i >= now.entries.len() || prior.entries[i].key != now.entries[i].key
+        || j >= now.entries[i].choices.len() { return .Err(stale) }
+    let old: view DeskChoice = prior.entries[i].choices[j]
+    let fresh: view DeskChoice = now.entries[i].choices[j]
+    if old.label != fresh.label || old.command != fresh.command { return .Err(stale) }
+    .Ok(fresh.command.clone())
+}
+
+priv enum DeskEffect { Report(str), ChooseFarmer(u64) }
+
+priv fn execute_desk(mut s: Server, who: Player, person: u64, i: u64, field: farm.Field,
+    prior: DeskPage, held: str, args: [str]) -> Result<DeskEffect, str> needs { marrow.WorldRead, marrow.WorldWrite } {
+    let current = desk_sheet(s.db.plots[i], field, s.book, who.at, prior.tab, prior.page, held, prior.assign_row)
+    let command = desk_action(prior, current, args)?
+    let words = command.split(" ")
+    if words.is_empty() { return .Err("Missing action.") }
+    if words[0] == "assign" && words.len() == 2 {
+        let row = command_number(words[1], "row")?
+        return .Ok(.ChooseFarmer(row))
+    }
+    if words[0] == "locate" {
+        let message = locate_desk(mut s.visitors[person], s.db.plots[i], field, words.view_of())?
+        s.visitors[person].last_sent = 0
+        s.visitors[person].expires = s.clock + 240
+        return .Ok(.Report(move message))
+    }
+    if words[0] != "recipe" && !s.db.plots[i].pending.is_empty() {
+        return .Err("Finishing the last edit. Check /techarium status.")
+    }
+    let message = field_command(mut s.db.plots[i], field, who, words.view_of(), s.items, s.book)?
+    if words[0] != "recipe" { s.dirty = true }
+    .Ok(.Report(move message))
+}
+
+fn desk_command(mut s: Server, who: Player, person: u64, i: u64, field: farm.Field, args: [str])
+    -> Result<str, str> needs { marrow.WorldRead, marrow.WorldWrite } {
+    let held = held_item(who.pid, s.items)?
+    let tab = DESK_MAP
+    let page = 0u64
+    let assign_row = 0u64
+    let message = ""
+    let initial = args.len() < 2 || args[1] != "ui"
+    if initial {
+        if args.len() > 3 { return .Err("Use /techarium desk [tab] [page].") }
+        if args.len() >= 2 { tab = desk_tab(args[1])? }
+        if args.len() == 3 { page = command_number(args[2], "page")? - 1 }
+    } else {
+        if args.len() < 4 { return .Err("Open the Field Desk first.") }
+        let serial = command_number(args[2], "page revision")?
+        let desk: view DeskOffer = s.visitors[person].desk
+        if desk.plot != s.db.plots[i].id || desk.serial != serial || desk.pending {
+            return .Err("Open the Field Desk again to see this plot.")
+        }
+        let .Some(prior) = desk.shown else { return .Err("Open the Field Desk first.") }
+        tab = prior.tab
+        page = prior.page
+        if args[3] == "go" {
+            if args.len() != 6 { return .Err("Choose a tab and page.") }
+            tab = command_index(args[4], "tab", DESK_TABS.to_u64())?.to_u8()
+            page = command_number(args[5], "page")? - 1
+            if tab == DESK_WORKERS { assign_row = prior.assign_row }
+        } else {
+            // Every submitted choice, including a stale choice, consumes its
+            // offer. There is no retry of a payment or a harvest.
+            let old = prior.clone()
+            s.visitors[person].desk.shown = .None
+            match execute_desk(mut s, who, person, i, field, old, held, args) {
+                .Ok(.ChooseFarmer(row)) => {
+                    tab = DESK_WORKERS
+                    page = 0
+                    assign_row = row
+                }
+                .Ok(.Report(text)) => { message = move text }
+                .Err(reason) => { message = move reason }
+            }
+        }
+    }
+    if (tab == DESK_PANTRY || tab == DESK_MARKET) && !initial {
+        // A final deposit can empty the slot the Desk just displayed. Resolve
+        // the queued hand from its journal while waiting for live settlement.
+        let slot = marrow.WorldRead.player_selected_slot(who.pid.to_u64())
+        for edit in s.db.plots[i].hand.writes {
+            if edit.slot == slot.to_u16() {
+                held = if edit.after == 0 { "" } else { edit.item.clone() }
+                break
+            }
+        }
+    }
+    let next = desk_sheet(s.db.plots[i], field, s.book, who.at, tab, page, held, assign_row)
+    next.opening = initial
+    if !message.is_empty() { next.message = move message }
+    publish_desk(mut s.visitors[person].desk, s.db.plots[i], move next)
+    .Ok("")
+}

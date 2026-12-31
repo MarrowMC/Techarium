@@ -1,0 +1,129 @@
+namespace farm
+
+/// An ordered, inclusive run from the first marker to the second. A one-cell
+/// row is useful for a tree. Check suitability per planting, so an occupied
+/// or hand-tended row can still be selected without uprooting it.
+pub fn Layout.row(land: Layout, a: Tile, b: Tile) -> Result<Vec<Tile>, LayoutIssue> {
+    if !land.area.contains(a) { return .Err(land_fault(a, .Outside)) }
+    if !land.area.contains(b) { return .Err(land_fault(b, .Outside)) }
+    if a.x != b.x && a.z != b.z { return .Err(land_fault(b, .Diagonal)) }
+    let row = Vec.new<Tile>()
+    let p = a
+    loop {
+        if !land.area.inside(p) { return .Err(land_fault(p, .Perimeter)) }
+        if land.unavailable(p) is .Some(issue) { return .Err(issue) }
+        row.push(p)
+        if p == b { break }
+        if p.x < b.x { p.x += 1 } else if p.x > b.x { p.x -= 1 }
+        if p.z < b.z { p.z += 1 } else if p.z > b.z { p.z -= 1 }
+    }
+    .Ok(move row)
+}
+
+/// Space required at maturity. Crown is the radius of the square above a trunk.
+@derive(Copy, Eq)
+pub struct PlantSpace {
+    pub height: u8 = 1
+    pub depth: u8 = 1
+    pub spacing: u8 = 1
+    pub crown: u8 = 0
+    pub trellis: bool = false
+    pub wet: bool = false
+}
+
+// The catalog validates these limits. Invalid external dimensions must not
+// silently wrap to a smaller, potentially plantable, footprint.
+priv fn plant_dimension(value: u32) -> u8 {
+    if value > 64 { 0 } else { value.to_u8() }
+}
+
+/// Map a catalog entry onto a structural check shared by physical and saved plots.
+pub fn plant_space(habit: str, spacing: u32, headroom: u32, root_depth: u32) -> PlantSpace {
+    PlantSpace {
+        height: plant_dimension(headroom), depth: plant_dimension(root_depth),
+        spacing: plant_dimension(spacing), crown: if habit == "tree" { 2u8 } else { 0u8 },
+        trellis: habit == "canopy" || habit == "vine", wet: habit == "wet"
+    }
+}
+
+fn LandCell.plant_spacing(c: LandCell) -> u8 {
+    match c.kind {
+        .Trunk => std.num.max(c.spacing, 5u8),
+        .Crop => std.num.max(c.spacing, 1u8),
+        _ => 1,
+    }
+}
+
+fn LandCell.supported(c: LandCell) -> bool { c.trellis || c.kind is .Trellis }
+
+fn LandCell.under_water(c: LandCell) -> bool { c.flooded || c.kind is .Water }
+
+// An ordinary bed may start immediately beyond a tree's crown. Only another
+// trunk needs to reserve space for a second crown on the far side.
+priv fn PlantSpace.separation(need: PlantSpace, other: LandCell) -> i32 {
+    if other.kind is .Trunk && need.crown == 0 { return std.num.max(need.spacing.to_i32(), 3) }
+    if other.kind is .Crop && need.crown > 0 {
+        return std.num.max(need.crown.to_i32() + 1, other.plant_spacing().to_i32())
+    }
+    std.num.max(need.spacing, other.plant_spacing()).to_i32()
+}
+
+priv fn Layout.clearance(land: Layout, p: Tile, need: PlantSpace) -> Option<LayoutIssue> {
+    let radius = need.crown.to_i32()
+    let extent = std.num.max(radius, std.num.max(land.widest, need.spacing).to_i32() - 1)
+    if extent == 0 { return .None }
+    let west = p.x - land.area.min_x
+    let east = land.area.max_x - p.x
+    let north = p.z - land.area.min_z
+    let south = land.area.max_z - p.z
+    if west <= radius || east <= radius || north <= radius || south <= radius {
+        return .Some(land_fault(p, .Spacing))
+    }
+    let ground = land.at(p).elevation
+    // Clip offsets before adding world coordinates, including near i32 limits.
+    let start_x = -std.num.min(extent, west - 1)
+    let start_z = -std.num.min(extent, north - 1)
+    for dz in start_z..=std.num.min(extent, south - 1) {
+        for dx in start_x..=std.num.min(extent, east - 1) {
+            if dx == 0 && dz == 0 { continue }
+            let q = Tile { x: p.x + dx, z: p.z + dz }
+            let other = land.at(q)
+            let distance = std.num.max(std.num.max(dx, -dx), std.num.max(dz, -dz))
+            if distance < need.spacing.to_i32() || distance <= radius {
+                if other.kind is .Unknown { return .Some(land_fault(q, .Unavailable)) }
+                if other.kind is .Protected { return .Some(land_fault(q, .Protected)) }
+            }
+            if other.kind is .Trunk || other.kind is .Crop {
+                if distance < need.separation(other) { return .Some(land_fault(q, .Spacing)) }
+            }
+            if distance > radius { continue }
+            if other.headroom < need.height || other.elevation != ground {
+                return .Some(land_fault(q, .Clearance))
+            }
+            if other.supported() || !(other.kind is .Lane || other.kind is .Bed
+                || other.kind is .Water || other.kind is .Channel || other.kind is .Flowers) {
+                return .Some(land_fault(q, .Spacing))
+            }
+        }
+    }
+    .None
+}
+
+/// A bed can be usable by hand even when a robot cannot approach it.
+pub fn Layout.planting(land: Layout, p: Tile, need: PlantSpace) -> Option<LayoutIssue> {
+    if land.unavailable(p) is .Some(issue) { return .Some(issue) }
+    if !land.area.inside(p) { return .Some(land_fault(p, .Perimeter)) }
+    let c = land.at(p)
+    if c.occupied || c.kind is .Crop || c.kind is .Trunk || (c.supported() && !need.trellis) {
+        return .Some(land_fault(p, .Occupied))
+    }
+    if need.trellis && !c.supported() { return .Some(land_fault(p, .Support)) }
+    if need.wet != c.under_water() { return .Some(land_fault(p, .Flood)) }
+    if !(c.kind is .Bed || (c.kind is .Trellis && need.trellis) || (c.kind is .Water && need.wet)) {
+        return .Some(land_fault(p, .Soil))
+    }
+    if need.depth == 0 || c.depth < need.depth { return .Some(land_fault(p, .Depth)) }
+    if need.height == 0 || c.headroom < need.height { return .Some(land_fault(p, .Clearance)) }
+    if need.spacing == 0 { return .Some(land_fault(p, .Spacing)) }
+    land.clearance(p, need)
+}

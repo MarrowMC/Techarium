@@ -1,0 +1,150 @@
+namespace techarium
+
+priv const DESK_SCREEN: u16 = 0x5448u16
+
+struct DeskDelivery {
+    world: marrow.WorldIdentity
+    page: DeskPage
+}
+
+struct DeskState {
+    page: Option<DeskPage> = .None
+    layer: u8 = 0
+    row: u64 = 0
+    choice: u64 = 0
+    waiting: u32 = 0
+    age: u32 = 0
+    note: str = ""
+    first: bool = true
+    closing: bool = false
+}
+
+enum DeskAction {
+    Idle
+    Close
+    Go { tab: u8, page: u64 }
+    Select { row: u64, choice: u64 }
+    Pick { row: u64, choice: u64 }
+    Put
+    Layer { index: u8 }
+}
+
+priv fn desk_owned() -> bool needs { marrow.Ui } {
+    marrow.Ui.gui_screen_open() && marrow.Ui.gui_screen_id() == DESK_SCREEN.to_u32()
+        && marrow.Ui.menu_info().is_none() && !marrow.Ui.is_screen_suspended()
+}
+
+fn desk_close(mut state: DeskState) needs { marrow.Ui } {
+    if state.page.is_some() && (marrow.Ui.is_screen_suspended() || (desk_owned() && !marrow.Ui.close_local_screen())) {
+        state.closing = true
+        return
+    }
+    state = DeskState {}
+}
+
+priv fn desk_accept(mut state: DeskState, move page: DeskPage) needs { marrow.Ui, marrow.Core } {
+    if state.page is .Some(old) {
+        if !desk_owned() || state.closing || page.serial <= old.serial { return }
+        if old.page != page.page || old.tab != page.tab || old.assign_row != page.assign_row
+            || state.row >= page.entries.len() {
+            state.row = 0
+            state.choice = 0
+        } else if state.choice >= page.entries[state.row].choices.len() { state.choice = 0 }
+    } else {
+        if !page.opening || guide_hidden() || marrow.Ui.gui_screen_open() || marrow.Ui.menu_info().is_some() { return }
+        if !marrow.Ui.open_local_screen_ex(DESK_SCREEN, marrow.SCREEN_FLAG_NO_OVERLAYS) { return }
+    }
+    state.page = .Some(move page)
+    state.note = ""
+    state.waiting = 0
+    state.age = 0
+    state.first = true
+}
+
+priv fn desk_keys(state: DeskState, sheet: DeskPage) -> DeskAction needs { marrow.Input } {
+    for i in 0..DESK_TABS.to_u64() {
+        if marrow.Input.key_just_pressed(marrow.KEY_1 + i.to_u32()) { return .Go { tab: i.to_u8(), page: 0 } }
+    }
+    if marrow.Input.key_just_pressed(marrow.KEY_R) { return .Go { tab: sheet.tab, page: sheet.page } }
+    if sheet.page > 0 && marrow.Input.key_just_pressed(marrow.KEY_PAGE_UP) { return .Go { tab: sheet.tab, page: sheet.page - 1 } }
+    if sheet.page + 1 < sheet.pages && marrow.Input.key_just_pressed(marrow.KEY_PAGE_DOWN) {
+        return .Go { tab: sheet.tab, page: sheet.page + 1 }
+    }
+    let next = marrow.Input.key_just_pressed(marrow.KEY_RIGHT) || marrow.Input.key_just_pressed(marrow.KEY_TAB)
+    let back = marrow.Input.key_just_pressed(marrow.KEY_LEFT)
+    if sheet.tab == DESK_MAP {
+        if next { return .Layer((state.layer + 1) % 4) }
+        if back { return .Layer((state.layer + 3) % 4) }
+        return .Idle
+    }
+    if sheet.tab == DESK_PANTRY && !sheet.held.is_empty() && marrow.Input.key_just_pressed(marrow.KEY_P) {
+        return .Put
+    }
+    if state.row >= sheet.entries.len() { return .Idle }
+    if state.row > 0 && marrow.Input.key_just_pressed(marrow.KEY_UP) { return .Select { row: state.row - 1, choice: 0 } }
+    if state.row + 1 < sheet.entries.len() && marrow.Input.key_just_pressed(marrow.KEY_DOWN) {
+        return .Select { row: state.row + 1, choice: 0 }
+    }
+    let n = sheet.entries[state.row].choices.len()
+    if n == 0 { return .Idle }
+    if next { return .Select { row: state.row, choice: (state.choice + 1) % n } }
+    if back { return .Select { row: state.row, choice: (state.choice + n - 1) % n } }
+    if marrow.Input.key_just_pressed(marrow.KEY_ENTER) && state.choice < n { return .Pick { row: state.row, choice: state.choice } }
+    .Idle
+}
+
+priv fn desk_apply(mut state: DeskState, move action: DeskAction) needs { marrow.Ui } {
+    if action is .Close { desk_close(mut state); return }
+    if state.first || state.waiting != 0 || state.closing { return }
+    let .Some(sheet) = state.page else { return }
+    let request = match move action {
+        .Select { row, choice } => { state.row = row; state.choice = choice; return },
+        .Layer { index } => { state.layer = index; return },
+        .Go { tab, page } => "go ${tab + 1} ${page + 1}",
+        .Pick { row, choice } => "pick ${row + 1} ${choice + 1}",
+        .Put => "put",
+        _ => return,
+    }
+    if marrow.Ui.send_chat("/techarium desk ui ${sheet.serial} $request") {
+        state.waiting = 80
+        state.note = "Waiting for the field…"
+    } else { state.note = "The command queue is full. Refresh the page." }
+}
+
+fn desk_tick(mut state: DeskState, move mail: Option<DeskDelivery>, world: marrow.WorldIdentity)
+    needs { marrow.Core, marrow.Ui, marrow.Input } {
+    if mail is .Some(incoming) && same_level(incoming.world, world) {
+        desk_accept(mut state, incoming.page.clone())
+        // A fresh page replaces keys and focus; never also act on a stale key press this tick.
+        return
+    }
+    let .Some(sheet) = state.page else {
+        if !marrow.Ui.gui_screen_open() && marrow.Ui.menu_info().is_none() && !guide_hidden()
+            && marrow.Input.keybind_just_pressed(content.id_hash("techarium", "open_desk")) {
+            let _ = marrow.Ui.send_chat("/techarium desk")
+        }
+        return
+    }
+    if marrow.Ui.is_screen_suspended() { return }
+    if state.closing || !desk_owned() || guide_hidden() || marrow.Input.key_just_pressed(marrow.KEY_ESCAPE) {
+        desk_close(mut state)
+        return
+    }
+    if state.age < 72000 { state.age += 1 }
+    if state.waiting > 0 {
+        state.waiting -= 1
+        if state.waiting == 0 { state.note = "No reply. Reopen the desk to check this order." }
+        return
+    }
+    let action = desk_keys(state, sheet)
+    desk_apply(mut state, move action)
+}
+
+fn desk_draw(mut state: DeskState) needs { marrow.Ui } {
+    if state.closing || !desk_owned() { return }
+    let .Some(sheet) = state.page else { return }
+    marrow.Ui.capture_mouse()
+    let action = desk_frame(state, sheet)
+    desk_apply(mut state, move action)
+    state.first = false
+}

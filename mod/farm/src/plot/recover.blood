@@ -1,0 +1,122 @@
+namespace farm
+
+/// Identities and shape remain checkable even when an add-on is absent.
+/// Unknown item and crop names stay in the file for a later repair.
+pub fn validate_garden(g: Garden, area: Bounds) -> Result<(), str> {
+    if g.tick % 4 != 0 || g.next_key == 0 || g.next_row == 0 || area.count() == 0 {
+        return .Err("Invalid plot clock, dimensions or allocation counters.")
+    }
+    validate_stock(g.pantry)?
+    validate_stock(g.output)?
+    validate_stock(g.recovery)?
+    validate_fleet(g.fleet)?
+    validate_kitchen(g.kitchen, g.tick)?
+    validate_estate(g.estate, g.tick)?
+    let rows = Set.new<u64>()
+    let cells = Map.new<Tile, u64>()
+    for row in g.rows {
+        if row.id == 0 || row.id >= g.next_row || !rows.insert(row.id) || row.cells.is_empty() {
+            return .Err("Invalid row identity.")
+        }
+        let a = row.cells[0]
+        let b = row.cells[row.cells.len() - 1]
+        if a.x != b.x && a.z != b.z { return .Err("A saved row is diagonal.") }
+        let prior = a
+        for p in row.cells {
+            if !area.inside(p) || cells.lookup(p).is_some() { return .Err("Overlapping or displaced bed.") }
+            if p != a {
+                let dx = p.x - prior.x
+                let dz = p.z - prior.z
+                if dx * dx + dz * dz != 1 { return .Err("A saved row has a gap.") }
+            }
+            cells.insert(p, row.id)
+            prior = p
+        }
+    }
+    let keys = Set.new<u64>()
+    let fruit = Set.new<Spot>()
+    for s in g.sites {
+        if s.key == 0 || s.key >= g.next_key || !keys.insert(s.key) || !area.inside(s.root)
+            || s.fruit.height < 0 || s.fruit.height > 63 || !area.inside(s.fruit.at)
+            || !fruit.insert(s.fruit) || s.ready_since > g.tick {
+            return .Err("Invalid saved crop site ${s.key}.")
+        }
+        // Orchard frame offsets subtract 2 from fruit.height; lower values queue height -2 edits that break reload.
+        if s.orchard && s.fruit.height < 2 { return .Err("Invalid orchard fruit height.") }
+        if s.row != 0 && cells.lookup(s.root) != .Some(s.row) { return .Err("A plant lost its row.") }
+        if s.weeds > 3 || s.stress > 5 { return .Err("Invalid weeds or stress on site ${s.key}.") }
+        if s.weed_clock > 10_000_000u32 || s.stress_clock > 200_000u32 {
+            return .Err("Invalid weed or stress clock on site ${s.key}.")
+        }
+        validate_plant(s.plant)?
+    }
+    if g.taught.len() > area.count() { return .Err("Too many taught lane tiles.") }
+    let taught = Set.new<Tile>()
+    for p in g.taught {
+        if !area.inside(p) || !taught.insert(p) { return .Err("Invalid or duplicate taught lane tile.") }
+    }
+    for key in g.strains.keys_view() {
+        if !crop_key(key) { return .Err("Invalid strain crop id.") }
+        let .Some(strain) = g.strains.lookup_str(key) else { return .Err("Missing strain entry.") }
+        if strain.grade > 3 { return .Err("Invalid strain grade.") }
+    }
+    for key in g.fertility.keys_view() {
+        let .Some(tile) = tile_from_key(key) else { return .Err("Invalid fertility tile key.") }
+        if !area.inside(tile) { return .Err("Fertility outside the claim.") }
+        let .Some(val) = g.fertility.lookup_str(key) else { return .Err("Missing fertility entry.") }
+        if val > 100 { return .Err("Fertility outside 0 to 100.") }
+    }
+    for key in g.last_crop.keys_view() {
+        let .Some(tile) = tile_from_key(key) else { return .Err("Invalid last crop tile key.") }
+        if !area.inside(tile) { return .Err("Last crop outside the claim.") }
+        let .Some(id) = g.last_crop.lookup_str(key) else { return .Err("Missing last crop entry.") }
+        if !crop_key(id) { return .Err("Invalid last crop id.") }
+    }
+    for w in g.fleet.workers {
+        if !area.inside(w.dock) || !area.inside(w.crate_at) || !area.contains(w.at) || !area.contains(w.next) {
+            return .Err("Farmer outside the claim.")
+        }
+        for p in w.path { if !area.contains(p) { return .Err("A saved route crosses the boundary.") } }
+    }
+    .Ok(())
+}
+
+pub fn validate_ledger(db: Ledger) -> Result<(), str> {
+    if db.schema != 1 || db.serial < db.plots.len() { return .Err("Unsupported or incomplete Techarium save.") }
+    let ids = Set.new<str>()
+    for i in 0..db.plots.len() {
+        let p = db.plots[i]
+        if p.owner.is_empty() || p.id.is_empty() || !ids.insert(p.id.clone())
+            || p.members.len() > MAX_PLOT_MEMBERS || !world_bounds(p.area, p.y)
+            || !p.area.contains(p.gate) || p.area.inside(p.gate) {
+            return .Err("Invalid plot identity or boundary.")
+        }
+        p.custody.validate(p.id, p.owner)?
+        validate_hand(p.hand)?
+        if p.hand.pending() && (!p.permits(p.hand.actor) || !p.custody.physical()) {
+            return .Err("An unsettled hand transfer lost its owner or its physical plot.")
+        }
+        if !p.custody.physical() && !p.pending.is_empty() {
+            return .Err("A non-physical plot cannot have pending block edits.")
+        }
+        validate_garden(p.garden, p.area)?
+        for edit in p.pending {
+            if !p.area.contains(edit.spot.at) || edit.spot.height < -1 || edit.spot.height > 63
+                || edit.before.is_empty() || edit.after.is_empty() {
+                return .Err("Pending block outside ${p.name}.")
+            }
+        }
+        if p.custody.stored() { continue }
+        for j in 0..i {
+            let q = db.plots[j]
+            if !q.custody.stored() && q.dim == p.dim && q.area.overlaps(p.area) { return .Err("Saved plots overlap.") }
+        }
+    }
+    if db.diets.len() > MAX_DIET_PLAYERS { return .Err("Too many diet records.") }
+    let diners = Set.new<str>()
+    for d in db.diets {
+        if !diners.insert(d.player.clone()) { return .Err("Repeated diet record.") }
+        validate_diet(d)?
+    }
+    .Ok(())
+}

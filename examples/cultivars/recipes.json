@@ -1,0 +1,28 @@
+{
+  "recipes": [
+    {
+      "id": "cultivar:early_tomato_seeds",
+      "name": "Save Early Tomato Seeds",
+      "station": "counter",
+      "output": "techarium:early_tomato_seeds",
+      "count": 2,
+      "ticks": 200,
+      "inputs": [
+        {"item": "techarium:tomato", "count": 1},
+        {"item": "minecraft:wheat_seeds", "count": 1}
+      ]
+    },
+    {
+      "id": "cultivar:late_tomato_seeds",
+      "name": "Save Late Tomato Seeds",
+      "station": "counter",
+      "output": "techarium:late_tomato_seeds",
+      "count": 2,
+      "ticks": 300,
+      "inputs": [
+        {"item": "techarium:tomato", "count": 1},
+        {"item": "minecraft:bone_meal", "count": 1}
+      ]
+    }
+  ]
+}

@@ -1,0 +1,685 @@
+{
+  "agedashi_tofu": {
+    "mats": [
+      "bamboo_wood",
+      "ceramic_cobalt",
+      "cream_warm",
+      "fern_green"
+    ],
+    "preset": "soup_bowl"
+  },
+  "avocado_maki": {
+    "mats": [
+      "nori_dark",
+      "lime_bright",
+      "milk_white"
+    ],
+    "preset": "maki"
+  },
+  "azuki_taiyaki": {
+    "mats": [
+      "curry_orange",
+      "copper_ware",
+      "ruby_berry",
+      "cream_warm"
+    ],
+    "preset": "sweet_plate"
+  },
+  "beef_bulgogi": {
+    "mats": [
+      "cocoa_rich",
+      "ceramic_cream",
+      "brioche_honey",
+      "lemon_yellow"
+    ],
+    "preset": "roast_plate"
+  },
+  "bibim_guksu": {
+    "mats": [
+      "tomato_red",
+      "ceramic_ivory",
+      "lemon_yellow",
+      "fern_green"
+    ],
+    "preset": "pasta_plate"
+  },
+  "bingsu_red_bean": {
+    "mats": [
+      "milk_white",
+      "ceramic_teal",
+      "ruby_berry",
+      "peach_blush"
+    ],
+    "preset": "ice_cream"
+  },
+  "bossam_wraps": {
+    "mats": [
+      "sage_soft",
+      "cream_warm",
+      "tomato_red"
+    ],
+    "preset": "wrap_roll"
+  },
+  "budae_jjigae": {
+    "mats": [
+      "tomato_red",
+      "cast_iron",
+      "lemon_yellow",
+      "lime_bright"
+    ],
+    "preset": "soup_bowl"
+  },
+  "chawanmushi": {
+    "mats": [
+      "lemon_yellow",
+      "ceramic_teal",
+      "brioche_honey",
+      "curry_orange"
+    ],
+    "preset": "custard_cup"
+  },
+  "cheese_tteokbokki": {
+    "mats": [
+      "peach_blush",
+      "ceramic_ivory",
+      "lemon_yellow",
+      "fern_green"
+    ],
+    "preset": "wok_plate"
+  },
+  "chicken_karaage": {
+    "mats": [
+      "curry_orange",
+      "ceramic_cream",
+      "lemon_yellow"
+    ],
+    "preset": "fried_dish"
+  },
+  "chirashi_bowl": {
+    "mats": [
+      "cream_warm",
+      "ceramic_cobalt",
+      "salmon_pink",
+      "fern_green"
+    ],
+    "preset": "rice_bowl"
+  },
+  "cod_nigiri": {
+    "mats": [
+      "cream_warm",
+      "milk_white",
+      "nori_dark"
+    ],
+    "preset": "nigiri"
+  },
+  "cucumber_kappa_maki": {
+    "mats": [
+      "nori_dark",
+      "fern_green",
+      "milk_white"
+    ],
+    "preset": "maki"
+  },
+  "curry_udon": {
+    "mats": [
+      "brioche_honey",
+      "copper_ware",
+      "lemon_yellow",
+      "sage_soft"
+    ],
+    "preset": "ramen_bowl"
+  },
+  "daifuku_mochi": {
+    "mats": [
+      "milk_white",
+      "ceramic_cream",
+      "ruby_berry",
+      "rose_petal"
+    ],
+    "preset": "mochi_pair"
+  },
+  "dakgalbi": {
+    "mats": [
+      "ruby_berry",
+      "cast_iron",
+      "curry_orange",
+      "fern_green"
+    ],
+    "preset": "wok_plate"
+  },
+  "doenjang_jjigae": {
+    "mats": [
+      "burlap_sack",
+      "ceramic_pine",
+      "cream_warm",
+      "fern_green"
+    ],
+    "preset": "soup_bowl"
+  },
+  "dolsot_bibimbap": {
+    "mats": [
+      "milk_white",
+      "cast_iron",
+      "tomato_red",
+      "fern_green"
+    ],
+    "preset": "skillet_dish"
+  },
+  "dorayaki": {
+    "mats": [
+      "brioche_honey",
+      "cocoa_rich",
+      "cream_warm"
+    ],
+    "preset": "pancake_stack"
+  },
+  "edamame_soybeans": {
+    "mats": [
+      "soy_mahogany",
+      "fern_green",
+      "herb_leaf"
+    ],
+    "preset": "steamer_dish"
+  },
+  "fish_tempura": {
+    "mats": [
+      "bamboo_wood",
+      "ceramic_pine",
+      "lemon_yellow"
+    ],
+    "preset": "fried_dish"
+  },
+  "galbitang_beef_soup": {
+    "mats": [
+      "cream_warm",
+      "ceramic_teal",
+      "cocoa_rich",
+      "fern_green"
+    ],
+    "preset": "soup_bowl"
+  },
+  "gamjajeon_potato_pancake": {
+    "mats": [
+      "bamboo_wood",
+      "lemon_yellow",
+      "sage_soft"
+    ],
+    "preset": "flatbread"
+  },
+  "gyeranjjim_steamed_egg": {
+    "mats": [
+      "lemon_yellow",
+      "copper_ware",
+      "brioche_honey",
+      "fern_green"
+    ],
+    "preset": "custard_cup"
+  },
+  "gyudon": {
+    "mats": [
+      "cream_warm",
+      "copper_ware",
+      "cocoa_rich",
+      "fern_green"
+    ],
+    "preset": "rice_bowl"
+  },
+  "honey_garlic_kfc": {
+    "mats": [
+      "brioche_honey",
+      "copper_ware",
+      "cream_warm"
+    ],
+    "preset": "fried_dish"
+  },
+  "hotteok": {
+    "mats": [
+      "brioche_honey",
+      "cocoa_rich",
+      "cream_warm"
+    ],
+    "preset": "pancake_stack",
+    "tint_shift": 6
+  },
+  "jajangmyeon": {
+    "mats": [
+      "coffee_dark",
+      "ceramic_ivory",
+      "burlap_sack",
+      "fern_green"
+    ],
+    "preset": "ramen_bowl"
+  },
+  "japanese_cheesecake": {
+    "mats": [
+      "lemon_yellow",
+      "ceramic_ivory",
+      "cream_warm",
+      "brioche_honey"
+    ],
+    "preset": "cake_slice"
+  },
+  "japanese_curry_rice": {
+    "mats": [
+      "cream_warm",
+      "ceramic_pine",
+      "brioche_honey",
+      "curry_orange"
+    ],
+    "preset": "rice_bowl"
+  },
+  "japchae": {
+    "mats": [
+      "cocoa_rich",
+      "ceramic_cream",
+      "burlap_sack",
+      "fern_green"
+    ],
+    "preset": "pasta_plate"
+  },
+  "kake_soba": {
+    "mats": [
+      "bamboo_wood",
+      "ceramic_teal",
+      "sage_soft",
+      "fern_green"
+    ],
+    "preset": "ramen_bowl"
+  },
+  "katsudon": {
+    "mats": [
+      "milk_white",
+      "ceramic_slate",
+      "brioche_honey",
+      "lemon_yellow"
+    ],
+    "preset": "rice_bowl"
+  },
+  "kimbap_roll": {
+    "mats": [
+      "nori_dark",
+      "curry_orange",
+      "milk_white"
+    ],
+    "preset": "maki"
+  },
+  "kimchi_fried_rice": {
+    "mats": [
+      "chili_crimson",
+      "ceramic_slate",
+      "tomato_red",
+      "fern_green"
+    ],
+    "preset": "rice_bowl"
+  },
+  "kimchi_jjigae": {
+    "layers": [
+      {
+        "ao": true,
+        "mat": "milk_white",
+        "part": "top_tofu_cubes"
+      }
+    ],
+    "mats": [
+      "chili_crimson",
+      "ceramic_slate",
+      "curry_orange",
+      "herb_leaf"
+    ],
+    "preset": "soup_bowl"
+  },
+  "kimchijeon": {
+    "mats": [
+      "chili_crimson",
+      "tomato_red",
+      "fern_green"
+    ],
+    "preset": "flatbread"
+  },
+  "kitsune_udon": {
+    "mats": [
+      "bamboo_wood",
+      "ceramic_teal",
+      "brioche_honey",
+      "fern_green"
+    ],
+    "preset": "ramen_bowl"
+  },
+  "korean_fried_chicken": {
+    "mats": [
+      "ruby_berry",
+      "ceramic_cream",
+      "brioche_honey"
+    ],
+    "preset": "fried_dish"
+  },
+  "korean_mandu": {
+    "mats": [
+      "cream_warm",
+      "ceramic_cream",
+      "tomato_red"
+    ],
+    "preset": "dumpling_plate"
+  },
+  "korean_ramyeon": {
+    "mats": [
+      "ruby_berry",
+      "copper_ware",
+      "lemon_yellow",
+      "lime_bright"
+    ],
+    "preset": "ramen_bowl"
+  },
+  "matcha_ice_cream": {
+    "mats": [
+      "matcha_jade",
+      "crust_toasted",
+      "herb_leaf",
+      "milk_white"
+    ],
+    "preset": "ice_cream"
+  },
+  "matcha_latte": {
+    "mats": [
+      "matcha_jade",
+      "milk_white",
+      "lime_bright"
+    ],
+    "preset": "drink_cup"
+  },
+  "miso_ramen": {
+    "mats": [
+      "miso_ochre",
+      "copper_ware",
+      "lemon_yellow",
+      "herb_leaf"
+    ],
+    "preset": "ramen_bowl"
+  },
+  "miso_soup": {
+    "mats": [
+      "miso_ochre",
+      "ceramic_teal",
+      "cream_warm",
+      "fern_green"
+    ],
+    "preset": "soup_bowl"
+  },
+  "miyeokguk_seaweed_soup": {
+    "mats": [
+      "sage_soft",
+      "ceramic_slate",
+      "cocoa_rich",
+      "herb_leaf"
+    ],
+    "preset": "soup_bowl"
+  },
+  "mul_naengmyeon": {
+    "mats": [
+      "glass_clear",
+      "ceramic_teal",
+      "cream_warm",
+      "rose_petal"
+    ],
+    "preset": "ramen_bowl"
+  },
+  "ochazuke": {
+    "mats": [
+      "cream_warm",
+      "ceramic_teal",
+      "salmon_pink",
+      "ceramic_pine"
+    ],
+    "preset": "rice_bowl"
+  },
+  "okonomiyaki": {
+    "mats": [
+      "dough_gold",
+      "cocoa_rich",
+      "cream_warm"
+    ],
+    "preset": "flatbread"
+  },
+  "omurice": {
+    "mats": [
+      "lemon_yellow",
+      "ceramic_ivory",
+      "tomato_red",
+      "cream_warm"
+    ],
+    "preset": "rice_bowl"
+  },
+  "oyakodon": {
+    "mats": [
+      "lemon_yellow",
+      "ceramic_teal",
+      "curry_orange",
+      "fern_green"
+    ],
+    "preset": "rice_bowl",
+    "tint_shift": -12
+  },
+  "pan_fried_gyoza": {
+    "mats": [
+      "cream_warm",
+      "ceramic_cream",
+      "cocoa_rich"
+    ],
+    "preset": "dumpling_plate"
+  },
+  "pork_tonkatsu": {
+    "mats": [
+      "brioche_honey",
+      "ceramic_ivory",
+      "tomato_red"
+    ],
+    "preset": "fried_dish"
+  },
+  "salmon_avocado_roll": {
+    "mats": [
+      "nori_dark",
+      "salmon_pink",
+      "milk_white"
+    ],
+    "preset": "maki"
+  },
+  "samgyeopsal_ssam": {
+    "mats": [
+      "fern_green",
+      "peach_blush",
+      "tomato_red"
+    ],
+    "preset": "wrap_roll"
+  },
+  "samgyetang_ginseng_chicken": {
+    "mats": [
+      "cream_warm",
+      "copper_ware",
+      "curry_orange",
+      "sage_soft"
+    ],
+    "preset": "soup_bowl"
+  },
+  "scallion_pajeon": {
+    "mats": [
+      "lemon_yellow",
+      "fern_green",
+      "lime_bright"
+    ],
+    "preset": "flatbread"
+  },
+  "spicy_pork_bulgogi": {
+    "mats": [
+      "tomato_red",
+      "ceramic_cream",
+      "brioche_honey",
+      "fern_green"
+    ],
+    "preset": "roast_plate"
+  },
+  "strawberry_daifuku": {
+    "mats": [
+      "rose_petal",
+      "ceramic_cream",
+      "tomato_red",
+      "herb_leaf"
+    ],
+    "preset": "mochi_pair"
+  },
+  "sundubu_jjigae": {
+    "mats": [
+      "peach_blush",
+      "ceramic_slate",
+      "cream_warm",
+      "tomato_red"
+    ],
+    "preset": "soup_bowl"
+  },
+  "takoyaki_balls": {
+    "mats": [
+      "curry_orange",
+      "ceramic_cream",
+      "cocoa_rich",
+      "fern_green"
+    ],
+    "preset": "mochi_pair"
+  },
+  "tamago_nigiri": {
+    "mats": [
+      "lemon_yellow",
+      "milk_white",
+      "nori_dark"
+    ],
+    "preset": "nigiri"
+  },
+  "tamagoyaki": {
+    "mats": [
+      "lemon_yellow",
+      "ceramic_ivory",
+      "brioche_honey",
+      "sage_soft"
+    ],
+    "preset": "wok_plate"
+  },
+  "tantan_ramen": {
+    "mats": [
+      "tomato_red",
+      "copper_ware",
+      "cream_warm",
+      "herb_leaf"
+    ],
+    "preset": "ramen_bowl"
+  },
+  "teriyaki_chicken_don": {
+    "mats": [
+      "cream_warm",
+      "ceramic_slate",
+      "cocoa_rich",
+      "lemon_yellow"
+    ],
+    "preset": "rice_bowl"
+  },
+  "teriyaki_salmon": {
+    "mats": [
+      "salmon_pink",
+      "ceramic_cream",
+      "cocoa_rich",
+      "lemon_yellow"
+    ],
+    "preset": "roast_plate"
+  },
+  "tonjiru": {
+    "mats": [
+      "burlap_sack",
+      "copper_ware",
+      "peach_blush",
+      "herb_leaf"
+    ],
+    "preset": "soup_bowl"
+  },
+  "tonkotsu_ramen": {
+    "mats": [
+      "cream_warm",
+      "ceramic_pine",
+      "peach_blush",
+      "fern_green"
+    ],
+    "preset": "ramen_bowl"
+  },
+  "tteokbokki": {
+    "mats": [
+      "tomato_red",
+      "ceramic_ivory",
+      "cream_warm",
+      "fern_green"
+    ],
+    "preset": "wok_plate"
+  },
+  "tteokguk": {
+    "mats": [
+      "milk_white",
+      "ceramic_ivory",
+      "lemon_yellow",
+      "ceramic_pine"
+    ],
+    "preset": "soup_bowl"
+  },
+  "tuna_spicy_roll": {
+    "mats": [
+      "nori_dark",
+      "ruby_berry",
+      "milk_white"
+    ],
+    "preset": "maki"
+  },
+  "umeboshi_soy_onigiri": {
+    "mats": [
+      "rice_ivory",
+      "ruby_berry",
+      "nori_dark"
+    ],
+    "preset": "onigiri"
+  },
+  "vegetable_tempura": {
+    "mats": [
+      "lemon_yellow",
+      "ceramic_teal",
+      "sage_soft"
+    ],
+    "preset": "fried_dish"
+  },
+  "yakisoba": {
+    "mats": [
+      "brioche_honey",
+      "ceramic_cream",
+      "tomato_red",
+      "fern_green"
+    ],
+    "preset": "pasta_plate"
+  },
+  "yakitori_skewers": {
+    "mats": [
+      "brioche_honey",
+      "bamboo_wood",
+      "curry_orange"
+    ],
+    "preset": "skewer"
+  },
+  "yuzu_citrus_tea": {
+    "mats": [
+      "lemon_yellow",
+      "ceramic_cream",
+      "curry_orange"
+    ],
+    "preset": "drink_cup"
+  },
+  "zaru_soba": {
+    "mats": [
+      "burlap_sack",
+      "ceramic_pine",
+      "sage_soft",
+      "herb_leaf"
+    ],
+    "preset": "ramen_bowl"
+  }
+}

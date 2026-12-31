@@ -1,0 +1,292 @@
+namespace verify
+
+// Canonical Blood documentation checker.
+priv fn docs_check_doc(root: str, rel: str, mut errors: Vec<str>, mut warnings: Vec<str>) -> (u64, u64, u64) needs { std.sys.Fs } fails { kit.ToolError } {
+    let doc_path: str = kit.path_join(root, rel)
+    if !kit.is_file(doc_path) {
+        errors.push("missing doc: $rel")
+        return (0u64, 0u64, 0u64)
+    }
+    let text: str = kit.read_text_file(doc_path)?
+    let lines: Vec<str> = kit.str_lines(text)
+    let doc_dir: str = kit.path_parent(doc_path)
+    let links: u64 = 0u64
+    let paths: u64 = 0u64
+    let tables: u64 = 0u64
+    let in_code: bool = false
+    let in_table: bool = false
+    let table_rows: u64 = 0u64
+    let idx: u64 = 0u64
+    while idx < lines.len() {
+        let no: u64 = idx + 1u64
+        if docs_is_fence(lines[idx]) {
+            in_code = !in_code
+            idx += 1u64
+            continue
+        }
+        if in_code {
+            idx += 1u64
+            continue
+        }
+        let line: str = lines[idx].clone()
+        let t: str = line.trim()
+        docs_table_step(t, lines, idx, rel, no, mut in_table, mut table_rows, mut tables, mut errors)
+        let no_code: str = docs_strip_spans(line)
+        let got: (u64, u64) = docs_prose_checks(line, t, no_code, rel, no, doc_path, doc_dir, root, mut errors, mut warnings)?
+        links += got.0
+        paths += got.1
+        idx += 1u64
+    }
+    (links, paths, tables)
+}
+priv fn docs_check_captures(proof: str, mut errors: Vec<str>) needs { std.sys.Fs } fails { kit.ToolError } {
+    let path: str = kit.path_join(proof, "captures.json")
+    if !kit.is_file(path) {
+        return
+    }
+    let raw: Vec<u8> = kit.read_bytes(path)?
+    if !assets_well_formed(raw.view_of()) {
+        errors.push("proof/captures.json: invalid JSON")
+        return
+    }
+    let root: std.json.Cursor = std.json.Cursor.new(raw.view_of())
+    let .Some(images) = assets_get_field(root, "images") else {
+        errors.push("proof/captures.json: missing images")
+        return
+    }
+    loop {
+        let .Some(entry) = docs_next_elem(mut images) else { break }
+        let .Some(name) = assets_opt_str(entry, "file") else {
+            errors.push("proof/captures.json: image without file")
+            continue
+        }
+        let bytes_opt: Option<std.json.Cursor> = assets_get_field(entry, "bytes")
+        let .Some(bnode) = bytes_opt else {
+            errors.push("proof/captures.json: image without bytes")
+            continue
+        }
+        let want: u64 = match try bnode.as_u64() {
+            .Ok { value } => value,
+            .Err { .. } => {
+                errors.push("proof/captures.json: malformed image bytes")
+                continue
+            }
+        }
+        let full: str = kit.path_join(proof, name)
+        if !kit.is_file(full) {
+            errors.push("proof/$name: missing capture")
+            continue
+        }
+        let data: Vec<u8> = kit.read_bytes(full)?
+        if data.len() != want {
+            let got: u64 = data.len()
+            errors.push("proof/$name: byte count $got != $want")
+        }
+    }
+}
+
+priv fn docs_check_selection(proof: str, mut errors: Vec<str>) needs { std.sys.Fs } fails { kit.ToolError } {
+    let path: str = kit.path_join(proof, "selection.json")
+    if !kit.is_file(path) {
+        return
+    }
+    let raw: Vec<u8> = kit.read_bytes(path)?
+    if !assets_well_formed(raw.view_of()) {
+        errors.push("proof/selection.json: invalid JSON")
+        return
+    }
+    let root: std.json.Cursor = std.json.Cursor.new(raw.view_of())
+    loop {
+        let next: Option<std.json.Field> = match try root.next_field() {
+            .Ok { value } => value,
+            .Err { .. } => {
+                errors.push("proof/selection.json: malformed selection")
+                return
+            }
+        }
+        let .Some(f) = next else { break }
+        let group: std.json.Cursor = f.value
+        loop {
+            let inner: Option<std.json.Cursor> = match try group.next_elem() {
+                .Ok { value } => value,
+                .Err { .. } => {
+                    errors.push("proof/selection.json: malformed group")
+                    break
+                }
+            }
+            let .Some(entry) = inner else { break }
+            let elem_res: Result<std.json.Cursor, std.json.Bad> = try entry.index(0u64)
+            let .Ok(elem) = elem_res else {
+                errors.push("proof/selection.json: entry without slug")
+                continue
+            }
+            let slug: str = match try elem.as_str() {
+                .Ok { value } => value,
+                .Err { .. } => {
+                    errors.push("proof/selection.json: malformed slug")
+                    continue
+                }
+            }
+            if !kit.is_file(kit.path_join(proof, "$slug.png")) {
+                errors.push("proof/$slug.png: missing selected capture")
+            }
+        }
+    }
+}
+
+priv fn docs_check_proof(root: str, mut errors: Vec<str>) needs { std.sys.Fs } fails { kit.ToolError } {
+    let proof: str = kit.path_join(root, "proof")
+    let required: Vec<str> = ["captures.json", "selection.json", "index.html", "results.json"]
+    let ri: u64 = 0u64
+    while ri < required.len() {
+        let want: str = required[ri].clone()
+        if !kit.is_file(kit.path_join(proof, want)) {
+            errors.push("proof/$want: missing proof file")
+        }
+        ri += 1u64
+    }
+    docs_check_captures(proof, mut errors)?
+    docs_check_selection(proof, mut errors)?
+    let results: str = kit.path_join(proof, "results.json")
+    if kit.is_file(results) {
+        docs_parse_opt(results, "proof/results.json", mut errors)?
+    }
+    let index: str = kit.path_join(proof, "index.html")
+    if kit.is_file(index) {
+        let data: Vec<u8> = kit.read_bytes(index)?
+        if data.len() == 0u64 {
+            errors.push("proof/index.html: empty album page")
+        }
+    }
+}
+
+priv fn docs_check_workspace(root: str, mut errors: Vec<str>) needs { std.sys.Fs } fails { kit.ToolError } {
+    let bundle: Vec<str> = ["AGENTS.md", "README.md", "ARCHITECTURE.md", "Techarium-Design-Plan.pdf", "workspace.blood", ".gitignore", "work/dgx-spark-run-log.md"]
+    let bi: u64 = 0u64
+    while bi < bundle.len() {
+        let want: str = bundle[bi].clone()
+        if !kit.is_file(kit.path_join(root, want)) {
+            errors.push("missing bundle file $want")
+        }
+        bi += 1u64
+    }
+    let wpath: str = kit.path_join(root, "workspace.blood")
+    if !kit.is_file(wpath) {
+        return
+    }
+    let text: str = kit.read_text_file(wpath)?
+    let raw: [u8] = std.bytes.of_str(text)
+    let mi: u64 = docs_find_bytes(raw, std.bytes.of_str("members"))
+    if mi >= raw.len() {
+        return
+    }
+    let b: u64 = mi
+    while b < raw.len() && raw[b] != '[' {
+        b += 1u64
+    }
+    if b >= raw.len() {
+        return
+    }
+    let i: u64 = b + 1u64
+    while i < raw.len() && raw[i] != ']' {
+        if raw[i] == '"' {
+            let j: u64 = i + 1u64
+            while j < raw.len() && raw[j] != '"' {
+                j += 1u64
+            }
+            if j >= raw.len() {
+                break
+            }
+            let tok: str = kit.slice_str(text, i + 1u64, j)
+            if tok.len() > 0u64 && !kit.path_exists(kit.path_join(root, tok)) {
+                errors.push("workspace member $tok missing on disk")
+            }
+            i = j + 1u64
+        } else {
+            i += 1u64
+        }
+    }
+}
+
+priv fn docs_check_no_py(root: str, mut errors: Vec<str>) needs { std.sys.Fs } fails { kit.ToolError } {
+    let files: Vec<str> = kit.walk_files_sorted(root)?
+    let i: u64 = 0u64
+    while i < files.len() {
+        match kit.path_rel(root, files[i]) {
+            .Some(rel) => {
+                if !rel.starts_with(".toolchain/") && rel.ends_with(".py") {
+                    errors.push("python source outside .toolchain/: $rel")
+                }
+            },
+            .None => {}
+        }
+        i += 1u64
+    }
+}
+
+pub fn check_docs(root_dir: str, require_no_py: bool) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { kit.ToolError } {
+    let errors: Vec<str> = []
+    let warnings: Vec<str> = []
+    docs_check_workspace(root_dir, mut errors)?
+    let docs: Vec<str> = ["README.md", "AGENTS.md", "ARCHITECTURE.md", "docs/install.md", "docs/gameplay.md", "docs/design-base.md", "docs/modpack-api.md", "docs/roadmap.md", "docs/miniaturization.md", "docs/commands.md", "docs/perf-ledger.md", "examples/cultivars/README.md", "examples/miniature-provider/README.md", "work/dgx-spark-run-log.md"]
+    let ex_dir: str = kit.path_join(root_dir, "examples")
+    if kit.is_dir(ex_dir) {
+        let entries: Vec<std.sys.DirEntry> = try {
+            std.sys.Fs.list(ex_dir)?
+        } catch {
+            e => fail kit.io_err("list", e)
+        }
+        let extras: Vec<str> = []
+        let ei: u64 = 0u64
+        while ei < entries.len() {
+            if entries[ei].kind is .Dir {
+                let en: str = entries[ei].name.clone()
+                let cand: str = "examples/$en/README.md"
+                if !docs.contains(cand.clone()) && kit.is_file(kit.path_join(root_dir, cand)) {
+                    extras.push(cand)
+                }
+            }
+            ei += 1u64
+        }
+        extras.sort()
+        let xi: u64 = 0u64
+        while xi < extras.len() {
+            docs.push(extras[xi].clone())
+            xi += 1u64
+        }
+    }
+    let links: u64 = 0u64
+    let paths: u64 = 0u64
+    let tables: u64 = 0u64
+    let di: u64 = 0u64
+    while di < docs.len() {
+        let counts: (u64, u64, u64) = docs_check_doc(root_dir, docs[di], mut errors, mut warnings)?
+        let (l, p, t) = counts
+        links += l
+        paths += p
+        tables += t
+        di += 1u64
+    }
+    docs_check_proof(root_dir, mut errors)?
+    if require_no_py {
+        docs_check_no_py(root_dir, mut errors)?
+    }
+    kit.print_line("docs: checked ${docs.len()} files, $links links, $paths paths, $tables tables (${errors.len()} errors, ${warnings.len()} warnings)")
+    let ei: u64 = 0u64
+    while ei < errors.len() {
+        let msg: str = errors[ei].clone()
+        kit.eprint_line("  ERR: $msg")
+        ei += 1u64
+    }
+    let wi: u64 = 0u64
+    while wi < warnings.len() {
+        let warn: str = warnings[wi].clone()
+        kit.print_line("  WARN: $warn")
+        wi += 1u64
+    }
+    if errors.len() > 0u64 {
+        1u8
+    } else {
+        0u8
+    }
+}

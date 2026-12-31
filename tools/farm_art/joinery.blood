@@ -1,0 +1,46 @@
+namespace farm_art
+
+// Repeated physical joints. Each signature describes the outside envelope.
+
+// Four butt-jointed rails with an open centre.
+priv fn rim(mut m: Model, mat: str, x: N, y: N, z: N, tx: N, ty: N, tz: N, thickness: N) {
+    let d: N = thickness
+    model_box(mut m, mat, x, y, z, tx, ty, nadd(z, d), false, no_rot())
+    model_box(mut m, mat, x, y, nsub(tz, d), tx, ty, tz, false, no_rot())
+    model_box(mut m, mat, x, y, nadd(z, d), nadd(x, d), ty, nsub(tz, d), false, no_rot())
+    let _ = model_box(mut m, mat, nsub(tx, d), y, nadd(z, d), tx, ty, nsub(tz, d), false, no_rot())
+}
+
+priv fn feet(mut m: Model, mat: str, x: N, y: N, z: N, tx: N, ty: N, tz: N, width: N) {
+    let cap: str = if mat == "post" { "endgrain" } else { mat }
+    let xs: Vec<N> = [x, nsub(tx, width)]
+    let zs: Vec<N> = [z, nsub(tz, width)]
+    let i: u64 = 0u64
+    while i < 2u64 {
+        let j: u64 = 0u64
+        while j < 2u64 {
+            model_box6(mut m, fm_mat(mat), xs[i], y, zs[j], nadd(xs[i], width), ty, nadd(zs[j], width), false, no_rot(), face_inherit(), face_inherit(), face_inherit(), face_mat(cap), face_inherit(), face_inherit())
+            j += 1u64
+        }
+        i += 1u64
+    }
+}
+
+// Fit the block's signature artwork to the face toward the lane (-Z).
+priv fn faceplate(mut m: Model, mat: str, x: N, y: N, z: N, tx: N, ty: N, tz: N, both: bool) {
+    let art: Swatch = sw_full(m.name)
+    let _ = if both {
+        model_box6(mut m, fm_mat(mat), x, y, z, tx, ty, tz, false, no_rot(), face_inherit(), face_inherit(), face_inherit(), face_inherit(), face_swatch(art), face_swatch(art))
+    } else {
+        model_box6(mut m, fm_mat(mat), x, y, z, tx, ty, tz, false, no_rot(), face_inherit(), face_inherit(), face_inherit(), face_inherit(), face_swatch(art), face_inherit())
+    }
+}
+
+// Wall fitting, stopcock, outlet and wing handle, extending three units north.
+priv fn spout(mut m: Model, x: N, y: N, z: N) {
+    model_box(mut m, "brass", nsub(x, num_f(1.5)), nsub(y, num_i(1)), nsub(z, num_f(0.5)), nadd(x, num_f(1.5)), nadd(y, num_i(1)), z, false, no_rot())
+    model_box(mut m, "copper", nsub(x, num_f(0.625)), nsub(y, num_f(0.5)), nsub(z, num_i(3)), nadd(x, num_f(0.625)), nadd(y, num_f(0.5)), nsub(z, num_f(0.5)), false, no_rot())
+    model_box6(mut m, fm_mat("brass"), nsub(x, num_f(0.75)), nsub(y, num_f(1.25)), nsub(z, num_i(3)), nadd(x, num_f(0.75)), nsub(y, num_f(0.5)), nsub(z, num_f(1.5)), false, no_rot(), face_inherit(), face_inherit(), face_mat("shade"), face_inherit(), face_inherit(), face_inherit())
+    model_box(mut m, "iron", nsub(x, num_f(0.375)), nadd(y, num_f(0.5)), nsub(z, num_i(2)), nadd(x, num_f(0.375)), nadd(y, num_f(1.5)), nsub(z, num_f(1.25)), false, no_rot())
+    let _ = model_box(mut m, "green", nsub(x, num_f(1.5)), nadd(y, num_f(1.5)), nsub(z, num_i(2)), nadd(x, num_f(1.5)), nadd(y, num_i(2)), nsub(z, num_f(1.25)), false, no_rot())
+}

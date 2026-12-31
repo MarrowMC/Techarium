@@ -1,0 +1,346 @@
+namespace proof
+
+// Read the committed Techarium world bucket after the proof JVM exits.
+// Uses std.hash.blake3, std.hash.xxh64 and std.compress.deflate for the two
+// hashes and raw DEFLATE stream in Marrow 0.3.25. No game code is loaded.
+
+priv fn sav_need(len: u64, at: u64, size: u64) fails { kit.ToolError } {
+    if at > len || size > len - at {
+        fail kit.tool_err("Truncated Techarium save")
+    }
+}
+
+priv fn sav_u16(data: [u8], at: u64) -> u64 fails { kit.ToolError } {
+    sav_need(data.len(), at, 2u64)?
+    std.bytes.load_u16_le(data, at).to_u64()
+}
+
+priv fn sav_u32(data: [u8], at: u64) -> u64 fails { kit.ToolError } {
+    sav_need(data.len(), at, 4u64)?
+    std.bytes.load_u32_le(data, at).to_u64()
+}
+
+priv fn sav_u64(data: [u8], at: u64) -> u64 fails { kit.ToolError } {
+    sav_need(data.len(), at, 8u64)?
+    std.bytes.load_u64_le(data, at)
+}
+
+priv fn sav_blob_size() -> u64 { 72u64 }
+priv fn sav_world_size() -> u64 { 32u64 }
+priv fn sav_region_size() -> u64 { 32u64 }
+priv fn sav_max_world() -> u64 { 64u64 * 1024u64 * 1024u64 }
+priv fn sav_page() -> u64 { 1024u64 * 1024u64 }
+priv fn sav_pages_per_bank() -> u64 { 30u64 }
+// Domain-separation seed for the MSAV1 schema line: the header is only valid
+// when xxh64("techarium", seed) matches, so a foreign Marrow MSAV1 stream
+// can never decode as a Techarium save (see saved_unframe).
+priv fn sav_schema_seed() -> u64 { 0x4D57_5356_3100_0001u64 }
+
+priv fn sav_digest_eq(sum: [u8; 32], digest: [u8]) -> bool {
+    if digest.len() != 32u64 {
+        return false
+    }
+    let i: u64 = 0u64
+    while i < 32u64 {
+        if sum[i] != digest[i] {
+            return false
+        }
+        i += 1u64
+    }
+    true
+}
+
+priv fn sav_pointer() -> str { "techarium:garden/v1" }
+
+priv fn saved_primary(game_dir: str) -> Vec<u8> needs { std.sys.Fs } fails { kit.ToolError } {
+    let saves: str = kit.path_join(game_dir, "saves")
+    let found: Vec<str> = Vec.new<str>()
+    match try std.sys.Fs.list(saves) {
+        .Ok { value } => {
+            let i: u64 = 0u64
+            while i < value.len() {
+                let candidate: str = kit.path_join(kit.path_join(saves, value[i].name.clone()), "data/marrow/techarium.msav")
+                if kit.is_file(candidate) {
+                    found.push(candidate)
+                }
+                i += 1u64
+            }
+        },
+        .Err { .. } => fail kit.tool_err("Expected one committed Techarium save, found none"),
+    }
+    if found.len() != 1u64 {
+        fail kit.tool_err("Expected one committed Techarium save")
+    }
+    let size: u64 = match try std.sys.Fs.stat(found[0]) {
+        .Ok { value } => value.len,
+        .Err { error } => fail kit.io_err("stat save", error),
+    }
+    if sav_blob_size() > size || size > sav_max_world() {
+        fail kit.tool_err("Invalid Techarium save size")
+    }
+    let frame: Vec<u8> = kit.read_bytes(found[0])?
+    if frame.len() != size {
+        fail kit.tool_err("Techarium save changed size during inspection")
+    }
+    frame
+}
+
+priv fn saved_unframe(frame: Vec<u8>) -> Vec<u8> fails { kit.ToolError } {
+    let data: [u8] = frame.view_of()
+    sav_need(data.len(), 0u64, sav_blob_size())?
+    let magic: [u8] = data[0u64..8u64]
+    if !std.bytes.eq(magic, b"MSAV1\x00\x00\x00") {
+        fail kit.tool_err("Invalid Techarium MSAV1 header")
+    }
+    let version: u64 = sav_u32(data, 8u64)?
+    let flags: u64 = sav_u32(data, 12u64)?
+    let schema: u64 = sav_u64(data, 16u64)?
+    let size: u64 = sav_u32(data, 24u64)?
+    let stored: u64 = sav_u32(data, 28u64)?
+    let reserved: u64 = sav_u32(data, 32u64)?
+    let crc: u64 = sav_u32(data, 36u64)?
+    if version != 1u64 || reserved != 0u64 || (flags != 0u64 && flags != 1u64) {
+        fail kit.tool_err("Invalid Techarium MSAV1 header")
+    }
+    if schema != std.hash.xxh64(std.bytes.of_str("techarium"), sav_schema_seed()) {
+        fail kit.tool_err("Invalid Techarium MSAV1 header")
+    }
+    if size > sav_max_world() || stored != data.len() - sav_blob_size() {
+        fail kit.tool_err("Invalid Techarium MSAV1 header")
+    }
+    if std.hash.crc32(data[0u64..36u64]) != crc.to_u32() {
+        fail kit.tool_err("Invalid Techarium MSAV1 header")
+    }
+    let digest: [u8] = data[40u64..72u64]
+    let payload: [u8] = data[sav_blob_size()..data.len()]
+    let h: std.hash.Blake3 = std.hash.Blake3.new()
+    h.update(data[0u64..40u64])
+    h.update(payload)
+    if !sav_digest_eq(h.finish(), digest) {
+        fail kit.tool_err("Techarium MSAV1 digest mismatch")
+    }
+    let envelope: Vec<u8> = if flags == 1u64 {
+        let opts: std.compress.deflate.Options = std.compress.deflate.Options { max_out: size, max_blocks: 1_000_000u64, size_hint: size }
+        let inflated: std.compress.deflate.Inflated = match try std.compress.deflate.inflate_consumed(payload, opts, std.compress.deflate.WINDOW) {
+            .Ok { value } => move value,
+            .Err { .. } => fail kit.tool_err("Damaged Techarium DEFLATE stream"),
+        }
+        if inflated.consumed != payload.len() {
+            fail kit.tool_err("Truncated, oversize or trailing Techarium DEFLATE data")
+        }
+        if inflated.bytes.len() != size {
+            fail kit.tool_err("Wrong Techarium world envelope size")
+        }
+        inflated.bytes
+    } else {
+        let copy: Vec<u8> = Vec.new<u8>()
+        copy.push_bytes(payload)
+        move copy
+    }
+    let env: [u8] = envelope.view_of()
+    if env.len() < sav_world_size() {
+        fail kit.tool_err("Wrong Techarium world envelope size")
+    }
+    if !std.bytes.eq(env[0u64..8u64], b"MWSV1\x00\x00\x00") {
+        fail kit.tool_err("Invalid Techarium MWSV1 envelope")
+    }
+    let revision: u64 = sav_u16(env, 8u64)?
+    let wflags: u64 = sav_u16(env, 10u64)?
+    let length: u64 = sav_u16(env, 12u64)?
+    let wreserved: u64 = sav_u16(env, 14u64)?
+    let inner_version: u64 = sav_u32(env, 24u64)?
+    let region_len: u64 = sav_u32(env, 28u64)?
+    let start: u64 = sav_world_size() + length
+    sav_need(env.len(), sav_world_size(), length)?
+    if revision != 1u64 || wflags != 0u64 || wreserved != 0u64 || inner_version != version {
+        fail kit.tool_err("Invalid Techarium MWSV1 envelope")
+    }
+    if !std.bytes.eq(env[sav_world_size()..start], std.bytes.of_str("techarium")) {
+        fail kit.tool_err("Invalid Techarium MWSV1 envelope")
+    }
+    if region_len != env.len() - start {
+        fail kit.tool_err("Invalid Techarium MWSV1 envelope")
+    }
+    let region_bytes: Vec<u8> = Vec.new<u8>()
+    region_bytes.push_bytes(env[start..env.len()])
+    region_bytes
+}
+
+priv fn saved_bucket(region_data: Vec<u8>) -> Map<u64, Vec<u8>> fails { kit.ToolError } {
+    let data: [u8] = region_data.view_of()
+    sav_need(data.len(), 0u64, sav_region_size())?
+    if !std.bytes.eq(data[0u64..4u64], b"MSRG") {
+        fail kit.tool_err("Invalid Techarium MSRG header or index")
+    }
+    let version: u64 = sav_u16(data, 4u64)?
+    let flags: u64 = sav_u16(data, 6u64)?
+    let count: u64 = sav_u32(data, 8u64)?
+    let index_crc: u64 = sav_u32(data, 12u64)?
+    let total: u64 = sav_u64(data, 16u64)?
+    let reserved: u64 = sav_u32(data, 24u64)?
+    let crc: u64 = sav_u32(data, 28u64)?
+    let base: u64 = sav_region_size() + count * 24u64
+    if version != 1u64 || flags != 0u64 || reserved != 0u64 || total != data.len() {
+        fail kit.tool_err("Invalid Techarium MSRG header or index")
+    }
+    if count < 1u64 || count > 1u64 + 2u64 * sav_pages_per_bank() || base > total {
+        fail kit.tool_err("Invalid Techarium MSRG header or index")
+    }
+    if std.hash.crc32(data[0u64..28u64]) != crc.to_u32() {
+        fail kit.tool_err("Invalid Techarium MSRG header or index")
+    }
+    sav_need(data.len(), sav_region_size(), count * 24u64)?
+    if std.hash.crc32(data[sav_region_size()..base]) != index_crc.to_u32() {
+        fail kit.tool_err("Invalid Techarium MSRG header or index")
+    }
+    let index: [u8] = data[sav_region_size()..base]
+    let arena: [u8] = data[base..data.len()]
+    let blobs: Map<u64, Vec<u8>> = Map.new<u64, Vec<u8>>()
+    let previous: u64 = 0u64
+    let first: bool = true
+    let cursor: u64 = 0u64
+    let i: u64 = 0u64
+    while i < count {
+        let key: u64 = sav_u64(index, i * 8u64)?
+        let offset: u64 = sav_u64(index, count * 8u64 + i * 8u64)?
+        let length: u64 = sav_u32(index, count * 16u64 + i * 4u64)?
+        let checksum: u64 = sav_u32(index, count * 20u64 + i * 4u64)?
+        if !first && key <= previous {
+            fail kit.tool_err("Ambiguous or out-of-bounds Techarium region entry")
+        }
+        if offset != cursor || offset > arena.len() || length > arena.len() - offset {
+            fail kit.tool_err("Ambiguous or out-of-bounds Techarium region entry")
+        }
+        let blob: [u8] = arena[offset..offset + length]
+        if std.hash.crc32(blob) != checksum.to_u32() {
+            fail kit.tool_err("Techarium region entry CRC mismatch")
+        }
+        let owned: Vec<u8> = Vec.new<u8>()
+        owned.push_bytes(blob)
+        blobs.insert(key, move owned)
+        previous = key
+        first = false
+        cursor = offset + length
+        i += 1u64
+    }
+    if cursor != arena.len() {
+        fail kit.tool_err("Unreferenced bytes in Techarium region")
+    }
+    blobs
+}
+
+priv fn sav_check_no_dupes(v: std.json.Value) fails { kit.ToolError } {
+    match kit.json_find_dupe_key(v) {
+        .Some(_) => fail kit.tool_err("Ambiguous Techarium JSON"),
+        .None => {}
+    }
+}
+
+priv fn saved_json(data: Vec<u8>) -> std.json.Value fails { kit.ToolError } {
+    let raw: [u8] = data.view_of()
+    let decoded: std.json.Value = match try std.json.decode_value_bytes(raw, 128u64) {
+        .Ok { value } => move value,
+        .Err { .. } => fail kit.tool_err("Invalid or ambiguous Techarium save JSON"),
+    }
+    sav_check_no_dupes(decoded.clone())?
+    match decoded {
+        .Object { .. } => move decoded,
+        _ => fail kit.tool_err("Expected a Techarium save object"),
+    }
+}
+
+priv fn sav_obj_keys(v: std.json.Value) -> Vec<str> fails { kit.ToolError } {
+    match v {
+        .Object { keys, .. } => {
+            let out: Vec<str> = Vec.new<str>()
+            let n: u64 = std.buf.len<str>(keys)
+            let i: u64 = 0u64
+            while i < n {
+                out.push(std.buf.get<str>(keys, i).clone())
+                i += 1u64
+            }
+            out
+        },
+        _ => fail kit.tool_err("Expected a Techarium save object"),
+    }
+}
+
+priv fn sav_exact_keys(v: std.json.Value, want: Vec<str>) -> bool fails { kit.ToolError } {
+    let got: Vec<str> = sav_obj_keys(v)?
+    if got.len() != want.len() {
+        return false
+    }
+    let i: u64 = 0u64
+    while i < want.len() {
+        if !got.contains(want[i]) {
+            return false
+        }
+        i += 1u64
+    }
+    true
+}
+
+priv fn sav_i64(v: std.json.Value, key: str) -> i64 fails { kit.ToolError } {
+    match kit.json_as_i64(jfield(v, key)?) {
+        .Some(n) => n,
+        .None => fail kit.tool_err("Invalid Techarium save number for $key"),
+    }
+}
+
+priv fn sav_json_u64(v: std.json.Value, key: str) -> u64 fails { kit.ToolError } {
+    match kit.json_as_u64(jfield(v, key)?) {
+        .Some(n) => n,
+        .None => fail kit.tool_err("Invalid Techarium save number for $key"),
+    }
+}
+
+priv fn saved_ledger(blobs: Map<u64, Vec<u8>>) -> std.json.Value fails { kit.ToolError } {
+    let pointer: u64 = std.hash.xxh64(std.bytes.of_str(sav_pointer()), 0u64)
+    let head_bytes: Vec<u8> = match blobs.lookup(pointer) {
+        .Some(v) => v,
+        .None => fail kit.tool_err("Missing or oversized garden directory"),
+    }
+    if head_bytes.len() == 0u64 || head_bytes.len() > 512u64 {
+        fail kit.tool_err("Missing or oversized garden directory")
+    }
+    let head: std.json.Value = saved_json(head_bytes)?
+    let dir_keys: Vec<str> = Vec.new<str>()
+    dir_keys.push("bank")
+    dir_keys.push("size")
+    dir_keys.push("checksum")
+    if !sav_exact_keys(head, dir_keys)? {
+        fail kit.tool_err("Invalid garden directory")
+    }
+    let bank: bool = match kit.json_as_bool(jfield(head, "bank")?) {
+        .Some(b) => b,
+        .None => fail kit.tool_err("Invalid garden directory"),
+    }
+    let size: i64 = sav_i64(head, "size")?
+    let checksum: u64 = sav_json_u64(head, "checksum")?
+    if size <= 0i64 || size > (sav_page() * sav_pages_per_bank()).to_i64() {
+        fail kit.tool_err("Invalid garden directory")
+    }
+    let active: str = if bank { "true" } else { "false" }
+    let data: Vec<u8> = Vec.new<u8>()
+    let page: u64 = 0u64
+    let start: u64 = 0u64
+    while start < size.to_u64() {
+        let want: u64 = if sav_page() < size.to_u64() - start { sav_page() } else { size.to_u64() - start }
+        let key_text: str = "${sav_pointer()}/$active/$page"
+        let key: u64 = std.hash.xxh64(std.bytes.of_str(key_text), 0u64)
+        let part: Vec<u8> = match blobs.lookup(key) {
+            .Some(v) => v,
+            .None => fail kit.tool_err("Missing or incomplete active garden page $page"),
+        }
+        if part.len() != want {
+            fail kit.tool_err("Missing or incomplete active garden page $page")
+        }
+        data.push_bytes(part.view_of())
+        start += want
+        page += 1u64
+    }
+    if std.hash.xxh64(data.view_of(), 0u64) != checksum {
+        fail kit.tool_err("Active garden ledger checksum mismatch")
+    }
+    saved_json(data)?
+}

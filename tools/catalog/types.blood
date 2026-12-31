@@ -1,0 +1,380 @@
+namespace catalog
+
+// Canonical Techarium domain types. Every generator and check decodes the
+// same staged documents into these types so survival crafting and
+// reachability rules live in exactly one place.
+
+@derive(std.Json)
+pub struct CropDef {
+    pub id: str = "",
+    pub name: str = "",
+    pub habit: str = "",
+    pub planting_item: str = "",
+    pub produce: str = "",
+    pub enabled: bool = true
+}
+
+@derive(std.Json)
+pub struct IngredientSlot {
+    pub item: str = "",
+    pub count: u64 = 0u64,
+    pub substitutes: Vec<str> = [],
+    pub returns: Option<str> = .None
+}
+
+@derive(std.Json)
+pub struct Byproduct {
+    pub item: str = "",
+    pub count: u64 = 0u64
+}
+
+@derive(std.Json)
+pub struct KitchenDef {
+    pub id: str = "",
+    pub name: str = "",
+    pub station: str = "",
+    pub output: str = "",
+    pub count: u64 = 0u64,
+    pub ticks: u64 = 0u64,
+    pub inputs: Vec<IngredientSlot> = [],
+    pub nutrition: i64 = 0i64,
+    pub container: str = "",
+    pub byproducts: Vec<Byproduct> = [],
+    pub cuisine: str = "",
+    pub course: str = "",
+    pub nutrients: Vec<str> = [],
+    pub saturation: u64 = 0u64,
+    pub consume_ticks: u64 = 0u64,
+    pub effects: Vec<str> = []
+}
+
+pub struct CraftRec {
+    pub path: str
+    pub name: str
+    pub kind: str
+    pub pattern: Vec<str>
+    pub key: Map<str, str>
+    pub order: Vec<str>
+    pub loose: Vec<str>
+    pub count: u64
+    pub category: str
+}
+
+pub struct VesselGain {
+    pub vessel: str
+    pub count: u64
+}
+
+pub fn rules_child(rules: std.json.Value, key: str) -> std.json.Value {
+    match kit.json_obj_get(rules, key) {
+        .Some(v) => if v.is_object() { v } else { std.json.object().finish() },
+        .None => std.json.object().finish()
+    }
+}
+
+pub fn rules_flag(rules: std.json.Value, key: str, fallback: bool) -> bool {
+    match kit.json_obj_get(rules, key) {
+        .Some(v) => kit.json_as_bool(v) ?? fallback,
+        .None => fallback
+    }
+}
+
+pub fn rules_count(rules: std.json.Value, key: str, fallback: u64) -> u64 {
+    match kit.json_obj_get(rules, key) {
+        .Some(v) => match kit.json_as_i64(v) {
+            .Some(n) => if n <= 0i64 { 0u64 } else { n.to_u64() },
+            .None => fallback
+        },
+        .None => fallback
+    }
+}
+
+priv fn estate_ticks(rules: std.json.Value, key: str) -> bool {
+    rules_count(rules_child(rules, "estate"), key, 1u64) != 0u64
+}
+
+pub fn craft_join(items: Vec<str>, sep: str) -> str {
+    let out: str = ""
+    let i: u64 = 0u64
+    while i < items.len() {
+        if i > 0u64 {
+            out.push(sep)
+        }
+        out.push(items[i].clone())
+        i += 1u64
+    }
+    out
+}
+
+pub fn craft_sorted(items: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = items.clone()
+    out.sort()
+    out
+}
+
+pub fn crop_from_json(row: std.json.Value) -> CropDef {
+    CropDef {
+        id: kit.json_opt_str(row, "id"),
+        name: kit.json_opt_str(row, "name"),
+        habit: kit.json_opt_str(row, "habit"),
+        planting_item: kit.json_opt_str(row, "planting_item"),
+        produce: kit.json_opt_str(row, "produce"),
+        enabled: kit.json_opt_bool(row, "enabled", true)
+    }
+}
+
+priv fn slot_from_json(row: std.json.Value) -> IngredientSlot {
+    let subs: Vec<str> = []
+    match kit.json_obj_get(row, "substitutes") {
+        .Some(sv) => match sv {
+            .List { items } => {
+                for item in std.buf.view_of(items) {
+                    match kit.json_as_str(item) {
+                        .Some(s) => subs.push(s),
+                        .None => {}
+                    }
+                }
+            },
+            _ => {}
+        },
+        .None => {}
+    }
+    let back: Option<str> = match kit.json_obj_get(row, "returns") {
+        .Some(rv) => kit.json_as_str(rv),
+        .None => .None
+    }
+    IngredientSlot {
+        item: kit.json_opt_str(row, "item"),
+        count: kit.json_opt_u64(row, "count", 0u64),
+        substitutes: subs,
+        returns: back
+    }
+}
+
+priv fn byproduct_from_json(row: std.json.Value) -> Byproduct {
+    Byproduct {
+        item: kit.json_opt_str(row, "item"),
+        count: kit.json_opt_u64(row, "count", 0u64)
+    }
+}
+
+priv fn json_str_list_field(row: std.json.Value, key: str) -> Vec<str> {
+    let out: Vec<str> = []
+    match kit.json_obj_get(row, key) {
+        .Some(lv) => match lv {
+            .List { items } => {
+                for item in std.buf.view_of(items) {
+                    match kit.json_as_str(item) {
+                        .Some(s) => out.push(s),
+                        .None => {}
+                    }
+                }
+            },
+            _ => {}
+        },
+        .None => {}
+    }
+    out
+}
+
+pub fn kitchen_from_json(row: std.json.Value) -> KitchenDef {
+    let inputs: Vec<IngredientSlot> = []
+    match kit.json_obj_get(row, "inputs") {
+        .Some(lv) => match lv {
+            .List { items } => {
+                for item in std.buf.view_of(items) {
+                    inputs.push(slot_from_json(item))
+                }
+            },
+            _ => {}
+        },
+        .None => {}
+    }
+    let extras: Vec<Byproduct> = []
+    match kit.json_obj_get(row, "byproducts") {
+        .Some(bv) => match bv {
+            .List { items } => {
+                for item in std.buf.view_of(items) {
+                    extras.push(byproduct_from_json(item))
+                }
+            },
+            _ => {}
+        },
+        .None => {}
+    }
+    KitchenDef {
+        id: kit.json_opt_str(row, "id"),
+        name: kit.json_opt_str(row, "name"),
+        station: kit.json_opt_str(row, "station"),
+        output: kit.json_opt_str(row, "output"),
+        count: kit.json_opt_u64(row, "count", 0u64),
+        ticks: kit.json_opt_u64(row, "ticks", 0u64),
+        inputs: inputs,
+        nutrition: kit.json_opt_i64(row, "nutrition", 0i64),
+        container: kit.json_opt_str(row, "container"),
+        byproducts: extras,
+        cuisine: kit.json_opt_str(row, "cuisine"),
+        course: kit.json_opt_str(row, "course"),
+        nutrients: json_str_list_field(row, "nutrients"),
+        saturation: kit.json_opt_u64(row, "saturation", 0u64),
+        consume_ticks: kit.json_opt_u64(row, "consume_ticks", 0u64),
+        effects: json_str_list_field(row, "effects")
+    }
+}
+
+pub fn crops_from_json(rows: Vec<std.json.Value>) -> Vec<CropDef> {
+    let out: Vec<CropDef> = []
+    for row in rows {
+        out.push(crop_from_json(row))
+    }
+    out
+}
+
+pub fn kitchen_from_list(rows: Vec<std.json.Value>) -> Vec<KitchenDef> {
+    let out: Vec<KitchenDef> = []
+    for row in rows {
+        out.push(kitchen_from_json(row))
+    }
+    out
+}
+
+@derive(std.Json)
+priv struct CropPatch {
+    pub id: str = "",
+    pub name: Option<str> = .None,
+    pub habit: Option<str> = .None,
+    pub planting_item: Option<str> = .None,
+    pub produce: Option<str> = .None,
+    pub enabled: Option<bool> = .None
+}
+
+@derive(std.Json)
+priv struct CropDoc {
+    pub id: str = "",
+    pub crops: Vec<CropDef> = [],
+    pub overrides: Vec<CropPatch> = []
+}
+
+@derive(std.Json)
+priv struct RecipeDoc {
+    pub recipes: Vec<KitchenDef> = []
+}
+
+// Title case: after any non-cased character the next cased character
+// uppercases and every other cased character lowercases.
+priv fn title_word(s: str) -> str {
+    let raw: [u8] = std.bytes.of_str(s)
+    let out: std.bytes.Bytes = std.bytes.Bytes.with_capacity(raw.len())
+    let prev_cased: bool = false
+    let i: u64 = 0u64
+    while i < raw.len() {
+        let b: u8 = raw[i]
+        let cased: bool = (b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z')
+        if cased && !prev_cased {
+            if b >= 'a' && b <= 'z' {
+                out.push_byte(b - 32u8)
+            } else {
+                out.push_byte(b)
+            }
+        } else if cased {
+            if b >= 'A' && b <= 'Z' {
+                out.push_byte(b + 32u8)
+            } else {
+                out.push_byte(b)
+            }
+        } else {
+            out.push_byte(b)
+        }
+        prev_cased = cased
+        i += 1u64
+    }
+    match try out.to_str() {
+        .Ok { value } => move value,
+        .Err { .. } => ""
+    }
+}
+
+priv fn words(item: str) -> str {
+    let parts: Vec<str> = item.split(":")
+    let local: str = parts[parts.len() - 1u64].clone()
+    title_word(local.replace("/", " ").replace("_", " "))
+}
+
+priv fn name_crops(mut out: Vec<CropDef>) {
+    let i: u64 = 0u64
+    while i < out.len() {
+        if out[i].name == "" {
+            out[i].name = words(out[i].id.clone())
+        }
+        i += 1u64
+    }
+}
+
+pub fn decode_crops(text: str) -> Vec<CropDef> fails { kit.ToolError } {
+    let probe: std.json.Value = kit.parse_json_str(text)?
+    if kit.json_obj_get(probe, "crops").is_none() {
+        let one: CropDef = match try std.json.decode<CropDef>(text) {
+            .Ok { value } => move value,
+            .Err { .. } => fail kit.tool_err("Invalid crops.json")
+        }
+        let out: Vec<CropDef> = [one]
+        name_crops(mut out)
+        out
+    } else {
+        let doc: CropDoc = match try std.json.decode<CropDoc>(text) {
+            .Ok { value } => move value,
+            .Err { .. } => fail kit.tool_err("Invalid crops.json")
+        }
+        let seen: Set<str> = Set.new<str>()
+        for c in doc.crops {
+            if seen.contains(c.id.clone()) {
+                fail kit.tool_err("Duplicate crop ${c.id}")
+            }
+            seen.insert(c.id.clone())
+        }
+        let by_id: Map<str, u64> = Map.new<str, u64>()
+        let out: Vec<CropDef> = move doc.crops
+        let i: u64 = 0u64
+        while i < out.len() {
+            by_id.insert(out[i].id.clone(), i)
+            i += 1u64
+        }
+        for p in move doc.overrides {
+            match by_id.lookup(p.id) {
+                .Some(idx) => {
+                    match p.name {
+                        .Some(n) => out[idx].name = n,
+                        .None => {}
+                    }
+                    match p.habit {
+                        .Some(h) => out[idx].habit = h,
+                        .None => {}
+                    }
+                    match p.planting_item {
+                        .Some(s) => out[idx].planting_item = s,
+                        .None => {}
+                    }
+                    match p.produce {
+                        .Some(s) => out[idx].produce = s,
+                        .None => {}
+                    }
+                    match p.enabled {
+                        .Some(e) => out[idx].enabled = e,
+                        .None => {}
+                    }
+                },
+                .None => fail kit.tool_err("Unknown crop override ${p.id}")
+            }
+        }
+        name_crops(mut out)
+        out
+    }
+}
+
+pub fn decode_kitchen(text: str) -> Vec<KitchenDef> fails { kit.ToolError } {
+    let doc: RecipeDoc = match try std.json.decode<RecipeDoc>(text) {
+        .Ok { value } => move value,
+        .Err { .. } => fail kit.tool_err("Invalid recipes.json")
+    }
+    move doc.recipes
+}

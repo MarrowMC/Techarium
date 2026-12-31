@@ -1,0 +1,179 @@
+namespace farm
+
+/// Physical observations. The provider of a stored farm keeps this compact
+/// description of the surveyed land, never a chunk or a block-state handle.
+@derive(std.Json)
+pub struct Column {
+    pub ground: LandCell
+    pub soil: str = ""
+    pub shade: bool = false
+    pub controller: bool = false
+    pub light: Option<u32> = .None
+    pub station: str = ""
+    pub market: bool = false
+}
+
+@derive(std.Json)
+pub struct Terrain {
+    pub area: Bounds
+    pub columns: Vec<Column>
+    pub inputs: EstateInputs = EstateInputs {}
+    pub climate: Reading = Reading {}
+}
+
+/// Derived routing, microclimate and processing data. A growth stage change
+/// does not change a lane or break a greenhouse.
+pub struct Field {
+    pub land: Layout
+    pub coverage: Coverage
+    pub terrain: Terrain
+    pub crates: Vec<Tile> = []
+    pub markets: Vec<Tile> = []
+    pub stations: Vec<str> = []
+    pub blocked: Set<u64> = Set.new<u64>()
+    /// Tile indices within Manhattan distance 2 of a living nitrogen fixer, excluding fixer tiles.
+    pub enriched: Set<u64> = Set.new<u64>()
+    pub issue: str = ""
+    pub agronomy: AgronomyRules = AgronomyRules {}
+}
+
+pub fn survey_field(terrain: Terrain, g: Garden, catalog: CropCatalog, gate: Tile, agronomy: AgronomyRules = AgronomyRules {}) -> Result<Field, str> {
+    let area = terrain.area
+    if area.count() == 0 || area.count() != terrain.columns.len() { return .Err("The field survey is incomplete.") }
+    let land = Layout.new(area)
+    let crates = Vec.new<Tile>()
+    let markets = Vec.new<Tile>()
+    let stations = Vec.new<str>()
+    for i in 0..terrain.columns.len() {
+        let p = area.tile_at(i)
+        let column = terrain.columns[i]
+        land.put(p, column.ground)
+        if column.ground.kind is .Crate { crates.push(p) }
+        if column.market && area.inside(p) { markets.push(p) }
+        if !column.station.is_empty() && !stations.contains(column.station) { stations.push(column.station.clone()) }
+    }
+    for p in g.taught {
+        let c = land.at(p)
+        c.taught = true
+        land.put(p, c)
+    }
+    let blocked = Set.new<u64>()
+    let fixers = Vec.new<Tile>()
+    let fixer_tiles = Set.new<u64>()
+    for site in g.sites {
+        let p = site.root
+        let cell = land.at(p)
+        let .Some(i) = crop_index(catalog, site.plant.crop_id) else {
+            cell.occupied = true
+            land.put(p, cell)
+            blocked.insert(site.key)
+            continue
+        }
+        let c = catalog.crops[i]
+        let bed = cell.kind is .Bed || cell.kind is .Water || cell.kind is .Trellis || cell.kind is .Trunk || cell.kind is .Crop
+        if !bed || cell.depth < c.root_depth.to_u8() || cell.headroom < c.headroom.to_u8() {
+            blocked.insert(site.key)
+            continue
+        }
+        if !site.plant.spent {
+            cell.occupied = true
+            cell.spacing = c.spacing.to_u8()
+            if cell.kind is .Water { cell.flooded = true }
+            if cell.kind is .Trellis { cell.trellis = true }
+            cell.kind = if c.habit == "tree" { .Trunk } else { .Crop }
+            land.put(p, cell)
+            if c.nitrogen_fixer && area.index_at(p) is .Some(tile_idx) && fixer_tiles.insert(tile_idx) {
+                fixers.push(p)
+            }
+        }
+    }
+    let enriched = Set.new<u64>()
+    if agronomy.legume_nitrogen {
+        for origin in fixers {
+            for dx in -2i32..=2 {
+                for dz in -2i32..=2 {
+                    let dist = (if dx < 0 { -dx } else { dx }) + (if dz < 0 { -dz } else { dz })
+                    if dist == 0 || dist > 2 { continue }
+                    let nx = origin.x.to_i64() + dx.to_i64()
+                    let nz = origin.z.to_i64() + dz.to_i64()
+                    if nx < area.min_x.to_i64() || nx > area.max_x.to_i64()
+                        || nz < area.min_z.to_i64() || nz > area.max_z.to_i64() { continue }
+                    let neighbor = Tile { x: nx.to_i32(), z: nz.to_i32() }
+                    if !area.inside(neighbor) { continue }
+                    if area.index_at(neighbor) is .Some(idx) && !fixer_tiles.contains(idx) {
+                        enriched.insert(idx)
+                    }
+                }
+            }
+        }
+    }
+    let issue = match land.survey(gate) { .Some(problem) => problem.hint(), .None => "" }
+    let coverage = land.conditions()
+    .Ok(Field {
+        land: move land, coverage: move coverage, terrain: terrain.clone(),
+        crates: move crates, markets: move markets, stations: move stations,
+        blocked: move blocked, enriched: move enriched, issue: move issue,
+        agronomy
+    })
+}
+
+pub fn Field.bed(field: Field, site: Site) -> Bed {
+    let p = site.root
+    let .Some(i) = field.terrain.area.index_at(p) else { return Bed {} }
+    let col = field.terrain.columns[i]
+    let b = field.coverage.at(p)
+    let controlled = col.controller && b.sheltered
+    let composted = site.composted || field.enriched.contains(i)
+    Bed {
+        soil: col.soil.clone(), watered: site.watered || b.irrigated, flooded: b.flooded,
+        sheltered: b.sheltered, supported: b.support, shaded: col.shade,
+        composted, pollinated: site.brushed || b.pollinated,
+        light: col.light, nutrients: .Some(if composted { 100u32 } else { 40u32 }),
+        ventilated: controlled, temperature: if controlled { .Some(22) } else { .None },
+        humidity: if controlled { .Some(70) } else { .None },
+        season: field.terrain.climate.season.clone(), weather: field.terrain.climate.weather.clone(),
+        weeds: site.weeds, stress: site.stress, mulched: site.mulched,
+        botanical_pollination: field.agronomy.botanical_pollination,
+        overripe_rot_ticks: field.agronomy.overripe_rot_ticks
+    }
+}
+
+pub fn Field.bed_in(field: Field, site: Site, g: Garden) -> Bed {
+    let base = field.bed(site)
+    let strain = g.strain_of(site.plant.crop_id)
+    // Without depletion every bed reads full fertility. Stale map entries
+    // from an older pack never slow growth or block a harvest.
+    let fertility = if field.agronomy.soil_depletion { g.bed_fertility(site.root) } else { 100u8 }
+    if !field.agronomy.soil_depletion {
+        base.strain = strain
+        base.fertility = fertility
+        return base
+    }
+    let capped = if base.composted { 100u32 } else { 40u32 }
+    let nutrients = std.num.min(capped, fertility.to_u32())
+    base.strain = strain
+    base.fertility = fertility
+    base.nutrients = .Some(nutrients)
+    base
+}
+
+pub fn Field.condition(field: Field, site: Site, c: Crop) -> str {
+    if field.blocked.contains(site.key) { return "Restore the bed, its soil depth and the space above it." }
+    growth_issue(c, field.bed(site))
+}
+
+pub fn Field.condition_in(field: Field, site: Site, c: Crop, g: Garden) -> str {
+    if field.blocked.contains(site.key) { return "Restore the bed, its soil depth and the space above it." }
+    growth_issue(c, field.bed_in(site, g))
+}
+
+pub fn Field.prepare(field: Field, mut g: Garden, rules: Rules) {
+    // An absent crate seals the shared store. If a pack shrinks capacity,
+    // allow withdrawals down to the new limit without losing surplus items.
+    let space = field.crates.len().to_u32() * rules.storage_per_crate
+    g.pantry.capacity = std.num.max(space, stock_total(g.pantry))
+    g.pantry.locked = field.crates.is_empty()
+    g.output.capacity = std.num.max(space, stock_total(g.output))
+    g.output.locked = field.crates.is_empty()
+    g.estate.rules = rules.estate
+}

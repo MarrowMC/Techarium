@@ -1,0 +1,79 @@
+namespace farm
+
+/// Limit the work performed inside one provider transaction. A provider may
+/// set a smaller budget. An ordinary 20-tick request advances five turns.
+priv const MINIATURE_MAX_TICKS: u32 = 200
+
+priv fn live_label(value: Option<str>, selected: str) -> Option<str> {
+    if selected.is_empty() { return .None }
+    let .Some(label) = value else { return .None }
+    if label.len() > 128 || label.trim().is_empty() || has_control_char(label) { return .None }
+    .Some(label.clone())
+}
+
+// A simulation is allowed to replace a harvested annual in its existing
+// slot. It cannot create new world positions or emit physical block edits.
+priv fn projection(g: Garden, book: Almanac) -> Result<Map<Spot, str>, str> {
+    let models = Map.new<Spot, str>()
+    for site in g.sites {
+        let index = simulated_crop(book, site.plant.crop_id)?
+        models.insert(site.fruit, site.model(book.crops.crops[index]))
+    }
+    .Ok(move models)
+}
+
+priv fn Plot.paid_turns(mut draft: Plot, book: Almanac, ticks: u32, reading: Reading) -> Result<(), str> {
+    let image = draft.miniature_image()?
+    image.terrain.climate = Reading {
+        season: live_label(reading.season, book.rules.season_provider),
+        weather: live_label(reading.weather, book.rules.weather_provider)
+    }
+    let models = projection(draft.garden, book)?
+    let field = draft.miniature_field(image.terrain, book)?
+    let turns = ticks / 4
+    for turn in 0..turns {
+        field.prepare(mut draft.garden, book.rules)
+        let changes = advance(mut draft.garden, field, book)
+        let structural = false
+        for change in changes {
+            let .Some(before) = models.lookup(change.spot) else { return .Err("Change outside the stored footprint") }
+            if before != change.before { return .Err("Stored plant projection changed out of order") }
+            models.insert(change.spot, change.after.clone())
+            if change.before == "minecraft:air" || change.after == "minecraft:air" { structural = true }
+        }
+        if structural && turn + 1 < turns { field = draft.miniature_field(image.terrain, book)? }
+    }
+    for site in draft.garden.sites {
+        let i = simulated_crop(book, site.plant.crop_id)?
+        let .Some(state) = models.lookup(site.fruit) else { return .Err("Unreserved planting position") }
+        if state != site.model(book.crops.crops[i]) { return .Err("Unaccounted crop transition") }
+    }
+    draft.settled_contents()
+}
+
+/// Stage one complete paid slice. The writer must compare the previous
+/// sequence and account revision and atomically commit the plot and REMAINING
+/// units. Only an acknowledged transaction can change either live value.
+pub fn Plot.run_miniature(
+    mut p: Plot, mut units: u64, book: Almanac, terms: TransferTerms,
+    sequence: u64, ticks: u32, reading: Reading,
+    commit: (Plot, u64) -> Result<(), str>
+) -> Result<u64, str> from { commit } {
+    p.miniature_terms(book, terms)?
+    if !p.custody.miniature(terms) { return .Err("Miniature suspended or in transfer") }
+    if ticks == 0 || ticks % 4 != 0 || ticks > MINIATURE_MAX_TICKS {
+        return .Err("Use whole four-tick turns within the miniature slice limit")
+    }
+    let .Ok(end) = try p.garden.tick.checked_add(ticks.to_u64()) else { return .Err("Garden clock exhausted") }
+    p.settled_contents()?
+    let draft = p.clone()
+    let cost = draft.custody.authorize(terms, sequence, ticks)?
+    if units < cost { return .Err("Insufficient host resources") }
+    let remaining = units - cost
+    draft.paid_turns(book, ticks, reading)?
+    if draft.garden.tick != end { return .Err("The garden did not advance by the complete paid slice") }
+    commit(draft, remaining)?
+    p = move draft
+    units = remaining
+    .Ok(cost)
+}

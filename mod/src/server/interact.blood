@@ -1,0 +1,226 @@
+namespace techarium
+
+struct Touch {
+    at: farm.Tile
+    y: i32
+    block: str
+    item: str
+    sneak: bool = false
+}
+
+fn can_touch(who: Player, target: farm.Tile, y: i32, sight: bool) -> bool needs { marrow.WorldRead } {
+    let eye = marrow.WorldRead.player_pos(who.pid)
+    eye.y += (marrow.WorldRead.player_eye_height(who.pid) ?? 1.62f32).to_f64()
+    let d = marrow.Vec3d {
+        x: target.x.to_f64() + 0.5 - eye.x, y: y.to_f64() + 0.5 - eye.y, z: target.z.to_f64() + 0.5 - eye.z
+    }
+    let distance = std.f64.sqrt(d.x * d.x + d.y * d.y + d.z * d.z)
+    let reach = if who.creative { 5.9 } else { 5.4 }
+    if distance > reach || !may_build(who.pid, who.dim, y, target) { return false }
+    if sight && marrow.WorldRead.raycast(who.dim, eye, d, distance.to_f32()) is .Some(hit) {
+        return hit.x == target.x && hit.z == target.z && hit.y == y
+    }
+    true
+}
+
+/// Leave ordinary gardens, off-topic tools and building clicks to Minecraft.
+fn handles(s: Server, dim: i32, t: Touch) -> bool {
+    if t.item == "techarium:field_guide" { return true }
+    if t.sneak && t.item != "techarium:pruning_shears" { return false }
+    if t.block == "techarium:survey_stake" && (t.item.is_empty() || t.item == "techarium:surveyor") { return true }
+    if gate_block(t.block) && t.item == "techarium:surveyor" { return true }
+    if t.block == "techarium:seed_market" { return true }
+    let .Some(i) = s.db.locate(dim, t.at) else { return false }
+    let y = s.db.plots[i].y
+    if t.y < y - 1 || t.y > y + 6 { return false }
+    if t.block == "techarium:crate" { return true }
+    if gate_block(t.block) { return t.item.is_empty() && t.block == "techarium:gate" }
+    if t.block == "techarium:dock" {
+        return t.item.is_empty() || t.item == "techarium:farmer" || t.item == "techarium:surveyor" || t.item == "techarium:wrench"
+    }
+    if !station_name(t.block).is_empty() { return t.item.is_empty() || t.item == "techarium:wrench" || t.item == "techarium:surveyor" }
+    if plant_piece(t.block) { return true }
+    if soil(t.block) {
+        return t.item == "techarium:row_marker" || t.item == "techarium:surveyor" || t.item == "techarium:pruning_shears"
+            || t.item == "techarium:wrench" || farm.crop_for_seed(s.book.crops, t.item).is_some()
+            || (t.item.is_empty() && s.db.plots[i].garden.at_root(t.at).is_some())
+            || ((t.item.ends_with("_hoe") || t.item == "minecraft:wheat" || t.item == "minecraft:hay_block")
+                && s.db.plots[i].garden.at_root(t.at).is_some())
+    }
+    t.item == "techarium:surveyor" && t.block.starts_with("techarium:")
+}
+
+priv fn touch_plot(mut plot: farm.Plot, mut person: Visitor, field: farm.Field, book: farm.Almanac, v: Volume, who: Player,
+    t: Touch) -> Result<str, str> needs { marrow.WorldRead, marrow.WorldWrite } {
+    let h = t.y - plot.y
+    let spot = farm.Spot { at: t.at, height: h }
+    if base_name(v.block(spot)) != t.block { return .Err("This block has changed. Try again.") }
+    if gate_block(t.block) {
+        if t.item == "techarium:surveyor" { return rebind_gate(mut plot, field, t.at, who.uid) }
+        if farm.stock_total(plot.garden.recovery) > 0 { return collect_from(mut plot.garden.recovery, who.pid, mut plot.hand) }
+        trace_field(plot, mut person.traces)
+        if t.at == plot.gate { open_desk_at(mut person, plot, field, book, who, DESK_MAP, 0) }
+        return .Ok(overview(plot, field.issue))
+    }
+    if t.block == "techarium:seed_market" {
+        if !plot.area.contains(who.at) { return .Err("Step into the plot to trade.") }
+        if !field.markets.contains(t.at) || h != field.land.at(t.at).elevation {
+            return .Err("Place the Seed Market at ground level inside the plot.")
+        }
+        open_desk_at(mut person, plot, field, book, who, DESK_MARKET, 0, t.item)
+        return .Ok("")
+    }
+    if t.block == "techarium:crate" {
+        if h != 0 || !field.crates.contains(t.at) { return .Err("Put the crate on the walking level.") }
+        if t.item == "techarium:surveyor" {
+            open_desk_at(mut person, plot, field, book, who, DESK_PANTRY, 0)
+            return .Ok("Pantry ${farm.stock_total(plot.garden.pantry)}/${plot.garden.pantry.capacity} · ${field.crates.len()} crates.")
+        }
+        return use_crate(mut plot.garden, who.pid, t.item, mut plot.hand)
+    }
+    if t.block == "techarium:dock" {
+        if h != 0 || !(field.land.at(t.at).kind is .Dock) { return .Err("Put the dock on the walking level.") }
+        if t.item == "techarium:surveyor" {
+            let page = 0u64
+            for i in 0..plot.garden.fleet.workers.len() {
+                if plot.garden.fleet.workers[i].dock == t.at { page = i / DESK_LINES; break }
+            }
+            open_desk_at(mut person, plot, field, book, who, DESK_WORKERS, page)
+        }
+        return use_dock(mut plot.garden, field, book.rules, who, t.at, t.item, mut plot.hand)
+    }
+    let station = station_name(t.block)
+    if !station.is_empty() {
+        if h != 0 || !field.stations.contains(station) { return .Err("Install this station at ground level.") }
+        if t.item == "techarium:surveyor" && book.rules.allow_kitchen {
+            open_desk_at(mut person, plot, field, book, who, DESK_COOK, 0)
+        }
+        return use_station(mut plot.garden, mut person, book, station, t.item, mut plot.hand)
+    }
+    if t.item == "techarium:row_marker" { return mark_bed(mut person, mut plot, field, t.at) }
+    let root = plot.garden.at_root(t.at)
+    let exact = plot.garden.site_at(spot)
+    if t.sneak && t.item == "techarium:pruning_shears" {
+        if exact is .Some(i) { return uproot(mut plot, v, who, i) }
+        if root is .Some(i) { return uproot(mut plot, v, who, i) }
+        return .Err("Choose a planted bed, trunk or cluster to uproot.")
+    }
+    if soil(t.block) {
+        if t.item == "techarium:wrench" && plot.garden.estate.nursery is .Some(graft) {
+            let .Some(c) = farm.crop_index(book.crops, graft.root) else { return .Err("Restore the missing rootstock.") }
+            return plant_by_hand(mut plot, field, book, v, who, t.at, c, true)
+        }
+        if farm.crop_for_seed(book.crops, t.item) is .Some(c) {
+            return plant_by_hand(mut plot, field, book, v, who, t.at, c, false)
+        }
+        if root is .Some(i) && !plot.garden.sites[i].plant.spent {
+            // A soil click addresses the whole bed, never one overhead cluster.
+            // Tend every site on this root instead of harvesting site 0.
+            if t.item.ends_with("_hoe") || t.item == "techarium:pruning_shears" {
+                let .Some(j) = farm.crop_index(book.crops, plot.garden.sites[i].plant.crop_id) else {
+                    return .Err("Restore ${plot.garden.sites[i].plant.crop_id} first.")
+                }
+                let shared = plot.garden.sites[i].root
+                let cleared = 0u64
+                for k in 0..plot.garden.sites.len() {
+                    if plot.garden.sites[k].root != shared || plot.garden.sites[k].plant.spent { continue }
+                    if plot.garden.sites[k].weeds == 0 { continue }
+                    farm.weed_site(mut plot.garden.sites[k])?
+                    cleared += 1
+                }
+                if cleared > 0 {
+                    return .Ok("Weeded $cleared ${book.crops.crops[j].name} beds.")
+                }
+                if plot.garden.sites[i].fruit.height >= 2 { return .Ok("Look up and pick an individual cluster.") }
+                return .Ok(inspect_site(plot, field, book, i))
+            }
+            if t.item == "minecraft:wheat" || t.item == "minecraft:hay_block" {
+                if !book.rules.agronomy.weeds && !book.rules.agronomy.plant_hazards {
+                    return .Err("Weeds and plant hazards are disabled in this pack.")
+                }
+                let .Some(j) = farm.crop_index(book.crops, plot.garden.sites[i].plant.crop_id) else {
+                    return .Err("Restore ${plot.garden.sites[i].plant.crop_id} first.")
+                }
+                let shared = plot.garden.sites[i].root
+                let need = 0u64
+                for k in 0..plot.garden.sites.len() {
+                    if plot.garden.sites[k].root != shared || plot.garden.sites[k].plant.spent { continue }
+                    if plot.garden.sites[k].mulched { continue }
+                    need += 1
+                }
+                if need == 0 {
+                    if plot.garden.sites[i].fruit.height >= 2 { return .Ok("Look up and pick an individual cluster.") }
+                    return .Ok(inspect_site(plot, field, book, i))
+                }
+                if !who.creative { debit_held(who.pid, t.item, 1, mut plot.hand)? }
+                for k in 0..plot.garden.sites.len() {
+                    if plot.garden.sites[k].root != shared || plot.garden.sites[k].plant.spent { continue }
+                    if plot.garden.sites[k].mulched { continue }
+                    farm.mulch_site(mut plot.garden.sites[k])?
+                }
+                return .Ok("Mulched $need ${book.crops.crops[j].name} beds.")
+            }
+        }
+    }
+    if exact is .Some(i) { return tend_plant(mut plot, field, book, who, i, t.item) }
+    if root is .Some(i) {
+        // Only the actual fruit is pickable overhead. A trunk never pays out.
+        if t.item.is_empty() && plot.garden.sites[i].fruit.height >= 2 { return .Ok("Look up and pick an individual cluster.") }
+        if t.item.is_empty() || t.item == "techarium:surveyor" { return .Ok(inspect_site(plot, field, book, i)) }
+        if t.item == "techarium:compost" || t.item == "techarium:pollen_brush" {
+            return tend_plant(mut plot, field, book, who, i, t.item)
+        }
+    }
+    if t.item == "techarium:surveyor" {
+        trace_field(plot, mut person.traces)
+        let care = field.coverage.at(t.at)
+        let sheltered = if care.sheltered { "sheltered" } else { "outdoors" }
+        let water = if care.irrigated || care.flooded { "irrigated" } else { "dry" }
+        if !care.sheltered && field.coverage.opening(t.at) is .Some(gap) {
+            person.traces.push(line(gap, gap, plot.y, "issue"))
+            return .Ok("$sheltered · $water · opening at (${gap.x}, ${gap.z})")
+        }
+        return .Ok("$sheltered · $water · trellis ${care.support} · pollen ${care.pollinated}")
+    }
+    .Err("Use a row marker on a bed or a surveyor to inspect the plot.")
+}
+
+fn tap(mut s: Server, who: Player, player: u64, touch: Touch) -> Result<str, str>
+    needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite } {
+    if touch.item == "techarium:field_guide" {
+        return request_guide(mut s.visitors[player])
+    }
+    if !can_touch(who, touch.at, touch.y, false) { return .Err("Move closer or check your building permissions.") }
+    if touch.block == "techarium:survey_stake" { return select_stake(mut s.visitors[player], touch.at, touch.y) }
+    let .Some(i) = s.db.locate(who.dim, touch.at) else {
+        if gate_block(touch.block) && touch.item == "techarium:surveyor" {
+            return claim_field(mut s, who, player, touch.at, touch.y)
+        }
+        if touch.block == "techarium:seed_market" { return .Err("Place the Seed Market inside a surveyed plot.") }
+        return .Err("Use the surveyor to confirm this plot at its gate.")
+    }
+    if !s.db.plots[i].permits(who.uid) { return .Err("The grower must share this field with you.") }
+    if !s.db.plots[i].custody.physical() { return .Err("The plot is in transfer.") }
+    available_hand(s, i, who.uid)?
+    let v = observe(s.db.plots[i].area, s.db.plots[i].y, who.dim)?
+    if !s.db.plots[i].pending.is_empty() {
+        if settle_pending(mut s.db.plots[i], v) { s.dirty = true }
+        if !s.db.plots[i].pending.is_empty() {
+            let problem = s.regions[i].problem
+            if problem.starts_with("Conflict ") || problem.starts_with("Waiting for permission ")
+                || problem.starts_with("Restore ") {
+                return .Err(problem.clone())
+            }
+            return .Err("Wait for the last field change to finish.")
+        }
+    }
+    let field = plot_field(v, s.db.plots[i], s.book)?
+    field.prepare(mut s.db.plots[i].garden, s.book.rules)
+    let result = touch_plot(mut s.db.plots[i], mut s.visitors[player], field, s.book, v, who, touch)
+    if result.is_ok() {
+        emit_pending(s.db.plots[i], who.pid)
+        s.regions[i].refresh = 0
+        s.dirty = true
+    }
+    move result
+}

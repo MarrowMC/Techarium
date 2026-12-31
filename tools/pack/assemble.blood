@@ -1,0 +1,426 @@
+namespace pack
+
+// Pack resolution and publication: merged layers validate against the
+// schema, resolve names, run the catalog survival check and publish the
+// staged catalog plus the pack manifest.
+
+pub struct AssembleSummary {
+    pub enabled_crops: u64
+    pub total_crops: u64
+    pub active_recipes: u64
+    pub total_recipes: u64
+    pub stations: Vec<str>
+    pub habits: Vec<str>
+}
+
+priv fn asm_str_list(items: Vec<str>) -> std.json.Value {
+    let vals: Vec<std.json.Value> = Vec.new<std.json.Value>()
+    for item in items {
+        vals.push(pack_str_of(item))
+    }
+    pack_list_of(move vals)
+}
+
+priv fn asm_sorted_items(s: Set<str>) -> Vec<str> {
+    pack_sorted(s.items())
+}
+
+priv fn asm_sources_obj(m: Map<str, str>) -> std.json.Value {
+    let keys: Vec<str> = m.keys()
+    let vals: Vec<std.json.Value> = Vec.new<std.json.Value>()
+    for key in keys {
+        let v: str = match m.lookup(key.clone()) {
+            .Some(s) => move s,
+            .None => ""
+        }
+        vals.push(pack_str_of(v))
+    }
+    pack_obj_of(keys, move vals)
+}
+
+priv fn asm_join_origins(cat: AsmCatalog, key: str) -> str {
+    let vals: Vec<str> = match cat.sources.lookup(key.clone()) {
+        .Some(m) => m.values(),
+        .None => Vec.new<str>()
+    }
+    let uniq: Vec<str> = Vec.new<str>()
+    for val in vals {
+        if !uniq.contains(val.clone()) {
+            uniq.push(val.clone())
+        }
+    }
+    std.text.join(uniq, ", ")
+}
+
+priv fn asm_resolve_crops(mut cat: AsmCatalog, policy: std.json.Value) -> Vec<std.json.Value> fails { kit.ToolError } {
+    let live: Vec<str> = Vec.new<str>()
+    for id in cat.order {
+        if cat.entries.lookup(id.clone()).is_some() {
+            live.push(id.clone())
+        }
+    }
+    if live.len() == 0u64 || live.len() > 4096u64 {
+        let kind: str = cat.kind.clone()
+        fail kit.tool_err("$kind requires an array of 1 to 4096 entries")
+    }
+    let paths: Map<str, str> = Map.new<str, str>()
+    let out: Vec<std.json.Value> = Vec.new<std.json.Value>()
+    let li: u64 = 0u64
+    while li < live.len() {
+        let id: str = live[li].clone()
+        let row: std.json.Value = match cat.entries.lookup(id.clone()) {
+            .Some(v) => move v,
+            .None => fail kit.tool_err("missing $id")
+        }
+        let origin: str = asm_join_origins(cat, id)
+        let where: str = origin.clone()
+        where.push(" (")
+        where.push(id)
+        where.push(")")
+        let path: str = pack_id_path(id)
+        match paths.lookup(path.clone()) {
+            .Some(prior) => fail kit.tool_err("$where shares the crop texture path $path with $prior"),
+            .None => paths.insert(path.clone(), id.clone())
+        }
+        if !kit.json_obj_has(row, "name") {
+            let grown: std.json.Value = pack_obj_set(row, "name", pack_str_of(pack_capitalize_path(path)))
+            cat.entries.insert(id.clone(), grown.clone())
+            let srcm: Map<str, str> = match cat.sources.lookup(id.clone()) {
+                .Some(m) => move m,
+                .None => Map.new<str, str>()
+            }
+            srcm.insert("name", "crop path")
+            cat.sources.insert(id.clone(), move srcm)
+            pack_crop(grown, where, policy)?
+            out.push(grown)
+        } else {
+            pack_crop(row, where, policy)?
+            out.push(row)
+        }
+        li += 1u64
+    }
+    out
+}
+
+priv fn asm_resolve_recipes(cat: AsmCatalog) -> Vec<std.json.Value> fails { kit.ToolError } {
+    let live: Vec<str> = Vec.new<str>()
+    for id in cat.order {
+        if cat.entries.lookup(id.clone()).is_some() {
+            live.push(id.clone())
+        }
+    }
+    if live.len() == 0u64 || live.len() > 4096u64 {
+        let kind: str = cat.kind.clone()
+        fail kit.tool_err("$kind requires an array of 1 to 4096 entries")
+    }
+    let out: Vec<std.json.Value> = Vec.new<std.json.Value>()
+    for id in live {
+        let row: std.json.Value = match cat.entries.lookup(id.clone()) {
+            .Some(v) => move v,
+            .None => fail kit.tool_err("missing $id")
+        }
+        let origin: str = asm_join_origins(cat, id)
+        let where: str = origin.clone()
+        where.push(" (")
+        where.push(id)
+        where.push(")")
+        pack_recipe(row, where)?
+        out.push(row)
+    }
+    out
+}
+
+priv fn asm_report(rules: std.json.Value, rule_sources: Map<str, str>, crops: AsmCatalog, recipes: AsmCatalog, layers: Vec<str>, external: Set<str>, items: Set<str>, providers: Set<str>, reachable: Set<str>) -> std.json.Value {
+    let rule_fields: Vec<str> = Vec.new<str>()
+    for key in kit.json_obj_keys(rules) {
+        if key != "estate" && key != "agronomy" && key != "diet" {
+            rule_fields.push(key.clone())
+        }
+    }
+    for nested in ["estate", "agronomy", "diet"] {
+        match kit.json_obj_get(rules, nested) {
+            .Some(sub) => {
+                for key in kit.json_obj_keys(sub) {
+                    let f: str = nested.clone()
+                    f.push(".")
+                    f.push(key)
+                    rule_fields.push(f)
+                }
+            },
+            .None => {}
+        }
+    }
+    let rs_keys: Vec<str> = Vec.new<str>()
+    let rs_vals: Vec<std.json.Value> = Vec.new<std.json.Value>()
+    for field in rule_fields {
+        rs_keys.push(field.clone())
+        let src: str = match rule_sources.lookup(field.clone()) {
+            .Some(s) => move s,
+            .None => "base/rules.json"
+        }
+        rs_vals.push(pack_str_of(src))
+    }
+    let crop_keys: Vec<str> = Vec.new<str>()
+    let crop_vals: Vec<std.json.Value> = Vec.new<std.json.Value>()
+    for id in crops.order {
+        match crops.entries.lookup(id.clone()) {
+            .Some(row) => {
+                crop_keys.push(id.clone())
+                let src: std.json.Value = match crops.sources.lookup(id.clone()) {
+                    .Some(m) => asm_sources_obj(m),
+                    .None => pack_obj_of(Vec.new<str>(), Vec.new<std.json.Value>())
+                }
+                crop_vals.push(pack_obj_of(["values", "sources"], [row, src]))
+            },
+            .None => {}
+        }
+    }
+    let recipe_keys: Vec<str> = Vec.new<str>()
+    let recipe_vals: Vec<std.json.Value> = Vec.new<std.json.Value>()
+    for id in recipes.order {
+        match recipes.entries.lookup(id.clone()) {
+            .Some(row) => {
+                recipe_keys.push(id.clone())
+                let src: std.json.Value = match recipes.sources.lookup(id.clone()) {
+                    .Some(m) => asm_sources_obj(m),
+                    .None => pack_obj_of(Vec.new<str>(), Vec.new<std.json.Value>())
+                }
+                recipe_vals.push(pack_obj_of(["values", "sources"], [row, src]))
+            },
+            .None => {}
+        }
+    }
+    pack_obj_of(
+        ["layers", "external_inputs", "items", "providers", "rules", "crops", "recipes", "removed_recipes", "reachable"],
+        [
+            asm_str_list(layers),
+            asm_str_list(asm_sorted_items(external)),
+            asm_str_list(asm_sorted_items(items)),
+            asm_str_list(asm_sorted_items(providers)),
+            pack_obj_of(["values", "sources"], [rules.clone(), pack_obj_of(rs_keys, move rs_vals)]),
+            pack_obj_of(crop_keys, move crop_vals),
+            pack_obj_of(recipe_keys, move recipe_vals),
+            asm_sources_obj(recipes.removed),
+            asm_str_list(asm_sorted_items(reachable)),
+        ]
+    )
+}
+
+priv fn asm_art_publish(art: AsmArt, out_dir: str) needs { std.sys.Fs } fails { kit.ToolError } {
+    let art_json_path: str = kit.path_join(out_dir, "techarium-art.json")
+    let odir: str = kit.path_join(out_dir, "techarium-art-overrides")
+    let bdir: str = kit.path_join(out_dir, "techarium-block-overrides")
+    kit.remove_file_if_exists(art_json_path)?
+    kit.remove_tree_if_exists(odir)?
+    kit.remove_tree_if_exists(bdir)?
+    if art.mats.len() > 0u64 || art.items.len() > 0u64 || art.crops.len() > 0u64 || art.blocks.len() > 0u64 {
+        let keys: Vec<str> = Vec.new<str>()
+        let vals: Vec<std.json.Value> = Vec.new<std.json.Value>()
+        if art.mats.len() > 0u64 || art.items.len() > 0u64 {
+            let mkeys: Vec<str> = pack_sorted(art.mats.keys())
+            let mvals: Vec<std.json.Value> = Vec.new<std.json.Value>()
+            for key in mkeys {
+                let row: std.json.Value = match art.mats.lookup(key.clone()) {
+                    .Some(v) => move v,
+                    .None => fail kit.tool_err("missing art material $key")
+                }
+                mvals.push(row)
+            }
+            keys.push("materials")
+            vals.push(pack_obj_of(mkeys, move mvals))
+            let ikeys: Vec<str> = pack_sorted(art.items.keys())
+            let ivals: Vec<std.json.Value> = Vec.new<std.json.Value>()
+            for key in ikeys {
+                let row: std.json.Value = match art.items.lookup(key.clone()) {
+                    .Some(v) => move v,
+                    .None => fail kit.tool_err("missing art item $key")
+                }
+                ivals.push(row)
+            }
+            keys.push("items")
+            vals.push(pack_obj_of(ikeys, move ivals))
+        }
+        if art.crops.len() > 0u64 {
+            let ckeys: Vec<str> = pack_sorted(art.crops.keys())
+            let cvals: Vec<std.json.Value> = Vec.new<std.json.Value>()
+            for key in ckeys {
+                let row: std.json.Value = match art.crops.lookup(key.clone()) {
+                    .Some(v) => move v,
+                    .None => fail kit.tool_err("missing art crop $key")
+                }
+                cvals.push(row)
+            }
+            keys.push("crops")
+            vals.push(pack_obj_of(ckeys, move cvals))
+        }
+        if art.blocks.len() > 0u64 {
+            let bkeys: Vec<str> = pack_sorted(art.blocks.keys())
+            let bvals: Vec<std.json.Value> = Vec.new<std.json.Value>()
+            for key in bkeys {
+                let row: std.json.Value = match art.blocks.lookup(key.clone()) {
+                    .Some(v) => move v,
+                    .None => fail kit.tool_err("missing art block $key")
+                }
+                bvals.push(row)
+            }
+            keys.push("blocks")
+            vals.push(pack_obj_of(bkeys, move bvals))
+        }
+        asm_compact(art_json_path, "techarium-art.json", pack_obj_of(keys, move vals))?
+    }
+    if art.overrides.len() > 0u64 {
+        kit.ensure_dir(odir)?
+        for name in pack_sorted(art.overrides.keys()) {
+            let bytes: Vec<u8> = match art.overrides.lookup(name.clone()) {
+                .Some(raw) => move raw,
+                .None => fail kit.tool_err("missing art override $name")
+            }
+            let dest: str = odir.clone()
+            dest.push("/")
+            dest.push(name)
+            dest.push(".png")
+            kit.write_bytes(dest, bytes.view_of())?
+        }
+    }
+    if art.block_overrides.len() > 0u64 {
+        kit.ensure_dir(bdir)?
+        for name in pack_sorted(art.block_overrides.keys()) {
+            let bytes: Vec<u8> = match art.block_overrides.lookup(name.clone()) {
+                .Some(raw) => move raw,
+                .None => fail kit.tool_err("missing art block override $name")
+            }
+            let dest: str = bdir.clone()
+            dest.push("/")
+            dest.push(name)
+            dest.push(".png")
+            kit.write_bytes(dest, bytes.view_of())?
+        }
+    }
+}
+
+priv fn asm_compact(path: str, name: str, doc: std.json.Value) needs { std.sys.Fs } fails { kit.ToolError } {
+    let text: str = std.json.Value.encode(doc)
+    text.push("\n")
+    if text.len() > PACK_LIMIT {
+        fail kit.tool_err("resolved $name exceeds 4 MiB")
+    }
+    kit.write_bytes(path, std.bytes.of_str(text))?
+}
+
+pub fn assemble(pack_dir: str, out_dir: str, prism_dir: Option<str>, quiet: bool) -> AssembleSummary needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } fails { kit.ToolError } {
+    let packs: Vec<str> = Vec.new<str>()
+    if pack_dir != "" {
+        packs.push(pack_dir.clone())
+    }
+    assemble_layers(packs, out_dir, prism_dir, quiet)?
+}
+
+pub fn assemble_layers(pack_dirs: Vec<str>, out_dir: str, prism_dir: Option<str>, quiet: bool) -> AssembleSummary needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } fails { kit.ToolError } {
+    let _ = std.sys.Process.pid()
+    let catalog_dir: str = kit.path_join(out_dir, "assets/techarium/catalog")
+    let resolved_out: str = kit.resolve_path(out_dir)?
+    let resolved_cat: str = kit.resolve_path(catalog_dir)?
+    match kit.path_rel(resolved_out, resolved_cat) {
+        .Some(_) => {},
+        .None => fail kit.tool_err("--out must contain a staged copy of the mod")
+    }
+    if kit.path_name(resolved_out) == "mod" {
+        fail kit.tool_err("--out must contain a staged copy of the mod")
+    }
+    let crops: AsmCatalog = asm_catalog_new("crops")
+    let recipes: AsmCatalog = asm_catalog_new("recipes")
+    let base_crops_doc: std.json.Value = pack_read_doc(kit.path_join(catalog_dir, "crops.json"))?
+    asm_apply(mut crops, base_crops_doc, "base/crops.json")?
+    let base_recipes_doc: std.json.Value = pack_read_doc(kit.path_join(catalog_dir, "recipes.json"))?
+    asm_apply(mut recipes, base_recipes_doc, "base/recipes.json")?
+    asm_apply_recipe_dir(mut recipes, kit.path_join(catalog_dir, "recipes"), "base/recipes")?
+    let policy: std.json.Value = pack_read_doc(kit.path_join(catalog_dir, "rules.json"))?
+    let base_crops: Vec<std.json.Value> = crops.entries.values()
+    let base_recipes: Vec<std.json.Value> = recipes.entries.values()
+    let rule_sources: Map<str, str> = Map.new<str, str>()
+    let external: Set<str> = Set.new<str>()
+    let items: Set<str> = Set.new<str>()
+    let providers: Set<str> = Set.new<str>()
+    let layers: Vec<str> = Vec.new<str>()
+    let art: AsmArt = asm_art_new()
+    let pi: u64 = 0u64
+    while pi < pack_dirs.len() {
+        let pdir: str = pack_dirs[pi].clone()
+        if pdir != "" {
+            let layer_name: str = ""
+            layer_name.push_u64(pi + 1u64)
+            layer_name.push("-")
+            layer_name.push(kit.path_name(pdir))
+            layers.push(layer_name.clone())
+            asm_layer(pdir, layer_name, mut crops, mut recipes, mut policy, mut rule_sources, mut external, mut items, mut providers, mut art)?
+        }
+        pi += 1u64
+    }
+    pack_rules(policy, providers)?
+    let seeds: Vec<std.json.Value> = asm_resolve_crops(mut crops, policy)?
+    let book: Vec<std.json.Value> = asm_resolve_recipes(recipes)?
+    let prism: str = match prism_dir {
+        .Some(p) => p.clone(),
+        .None => match std.sys.Env.var("MARROW_PRISM_DIR") {
+            .Some(v) => move v,
+            .None => ""
+        }
+    }
+    let reachable: Set<str> = unlock_check(seeds, book, policy, external, items, base_crops, base_recipes, prism)?
+    let summary: AssembleSummary = asm_summarize(crops, recipes, book, policy)
+    let report: std.json.Value = asm_report(policy, rule_sources, crops, recipes, layers, external, items, providers, reachable)
+    quest_export(book, policy, out_dir)?
+    kit.ensure_dir(catalog_dir)?
+    asm_compact(kit.path_join(catalog_dir, "crops.json"), "crops.json", pack_obj_of(["crops"], [pack_list_of(move seeds)]))?
+    asm_compact(kit.path_join(catalog_dir, "recipes.json"), "recipes.json", pack_obj_of(["recipes"], [pack_list_of(move book)]))?
+    asm_compact(kit.path_join(catalog_dir, "rules.json"), "rules.json", policy)?
+    asm_art_publish(art, out_dir)?
+    let manifest: str = kit.json_encode_pretty(report)
+    kit.write_text_file(kit.path_join(out_dir, "techarium-pack.json"), manifest)?
+    if !quiet {
+        kit.print_line(summary_line(summary))
+    }
+    summary
+}
+
+priv fn asm_summarize(crops: AsmCatalog, recipes: AsmCatalog, book: Vec<std.json.Value>, policy: std.json.Value) -> AssembleSummary {
+    let typed_crops: Vec<catalog.CropDef> = catalog.crops_from_json(crops.entries.values())
+    let enabled: u64 = 0u64
+    let habits: Vec<str> = Vec.new<str>()
+    for c in typed_crops {
+        if c.enabled {
+            enabled += 1u64
+            if !habits.contains(c.habit.clone()) {
+                habits.push(c.habit.clone())
+            }
+        }
+    }
+    let active: Vec<catalog.KitchenDef> = catalog.active_recipes(catalog.kitchen_from_list(book), policy)
+    let stations: Vec<str> = Vec.new<str>()
+    for r in active {
+        if !stations.contains(r.station.clone()) {
+            stations.push(r.station.clone())
+        }
+    }
+    AssembleSummary {
+        enabled_crops: enabled,
+        total_crops: crops.entries.values().len(),
+        active_recipes: active.len(),
+        total_recipes: recipes.entries.values().len(),
+        stations: pack_sorted(move stations),
+        habits: pack_sorted(move habits),
+    }
+}
+
+priv fn summary_line(summary: AssembleSummary) -> str {
+    let line: str = "pack: "
+    line.push_u64(summary.enabled_crops)
+    line.push("/")
+    line.push_u64(summary.total_crops)
+    line.push(" crops, ")
+    line.push_u64(summary.active_recipes)
+    line.push("/")
+    line.push_u64(summary.total_recipes)
+    line.push(" recipes")
+    line
+}

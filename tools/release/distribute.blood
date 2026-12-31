@@ -1,0 +1,383 @@
+namespace release
+
+// Native Blood release distributor.
+//
+// The release CLI flags map onto DistributeOpts like this:
+//   --native   -> native: also ship the current host's fused image
+//   --layers   -> layers: also run marrow pack for Techarium and Echo
+//   --pack DIR -> pack_dir (.Some(DIR)): read prebuilt fused or packed
+//                artifacts from DIR instead of the output dir
+//   --name NAME -> pack_name (.Some(NAME)): artifact stem, else $ARTIFACT,
+//                else "techarium"
+//   --out DIR  -> out_dir: distribution directory (defaults to dist/)
+// build_dir (.Some(D)) uses D as the staged-mods root instead of
+// <root>/build/mods. When .None, `bash tools/build.sh` runs first with the
+// repo root as cwd, matching the flow where distribute ships what build.sh
+// just fused.
+// The "26.4.1" check below pins the external Marrow compiler (mc) release,
+// the same pin build.sh passes as --mc. It is not a Techarium version.
+
+pub struct DistributeOpts {
+    pub root_dir: str
+    pub out_dir: str
+    pub native: bool
+    pub layers: bool
+    pub pack_dir: Option<str>
+    pub pack_name: Option<str>
+    pub build_dir: Option<str>
+}
+
+priv struct DistItem {
+    arc: str
+    src: str
+}
+
+priv fn dist_instructions(root: str, mods: str, sdk: str, vessel: str) -> Vec<DistItem> needs { std.sys.Fs } {
+    let items: Vec<DistItem> = Vec.new<DistItem>()
+    items.push(DistItem { arc: "INSTALL.md", src: kit.path_join(root, "docs/install.md") })
+    items.push(DistItem { arc: "licenses/Marrow.txt", src: kit.path_join(sdk, "LICENSE") })
+    items.push(DistItem { arc: "licenses/Echo.txt", src: kit.path_join(mods, "echo/LICENSE") })
+    let art: str = kit.path_join(mods, "techarium/assets/techarium")
+    items.push(DistItem { arc: "licenses/GTRobots.txt", src: kit.path_join(art, "data/LICENSE") })
+    let tech: str = kit.path_join(root, "LICENSE")
+    if kit.is_file(tech) {
+        items.push(DistItem { arc: "licenses/Techarium.txt", src: move tech })
+    }
+    if kit.is_dir(kit.path_join(mods, "vessel")) {
+        items.push(DistItem { arc: "licenses/Vessel.txt", src: kit.path_join(vessel, "LICENSE") })
+        let third: Vec<str> = Vec.new<str>()
+        third.push("vessel")
+        third.push("badopt")
+        third.push("c2me")
+        third.push("dynamicfps")
+        third.push("ferrite")
+        for name in third {
+            items.push(DistItem { arc: "licenses/$name/THIRD_PARTY_NOTICES.md", src: kit.path_join(kit.path_join(mods, name), "THIRD_PARTY_NOTICES.md") })
+        }
+    }
+    items
+}
+
+// Deterministic archive writer: sorted entries, deflated payloads, fixed
+// Unix file mode via kit.ZipWriter, plus a .sha256 sidecar. Both land in
+// the output dir with an atomic replace, mirroring archive().
+priv fn dist_lower_ascii(text: str) -> str {
+    let raw: Vec<u8> = std.bytes.of_str(text)
+    let out: std.bytes.Bytes = std.bytes.Bytes.with_capacity(raw.len())
+    let i: u64 = 0u64
+    while i < raw.len() {
+        let b: u8 = raw[i]
+        if b >= 'A' && b <= 'Z' {
+            out.push_byte(b + 32u8)
+        } else {
+            out.push_byte(b)
+        }
+        i += 1u64
+    }
+    out.into_str_lossy()
+}
+
+priv fn dist_uname(flag: str) -> str needs { std.sys.Process } fails { kit.ToolError } {
+    let args: Vec<str> = Vec.new<str>()
+    args.push(flag.clone())
+    kit.run_checked("uname", args, "")?
+}
+
+// Replicates f"{platform.system()}-{platform.machine()}".lower().
+priv fn dist_native_target() -> str needs { std.sys.Process } fails { kit.ToolError } {
+    let sys: str = dist_lower_ascii(std.text.trim(dist_uname("-s")?))
+    let mach: str = dist_lower_ascii(std.text.trim(dist_uname("-m")?))
+    "$sys-$mach"
+}
+
+priv fn dist_find_layer(layers: str, prefix: str, suffix: str) -> str needs { std.sys.Fs } fails { kit.ToolError } {
+    let pattern: str = "$prefix*$suffix"
+    let listed: Vec<std.sys.DirEntry> = try {
+        std.sys.Fs.list(layers)?
+    } catch {
+        e => fail kit.io_err("list", e)
+    }
+    let hits: Vec<str> = Vec.new<str>()
+    for e in listed {
+        if std.text.starts_with(e.name, prefix) && std.text.ends_with(e.name, suffix) {
+            hits.push(e.name.clone())
+        }
+    }
+    if hits.len() != 1u64 {
+        fail kit.tool_err("Expected one SDK layer matching $pattern, got ${hits.len()}")
+    }
+    kit.path_join(layers, hits[0].clone())
+}
+
+// Mirrors check_layer: every required name must be inside the archive, and
+// the techarium marrow pack must carry a non-empty content registry.
+priv fn dist_check_layer(layers: str, prefix: str, suffix: str, required: Vec<str>, check_mcnt: bool) needs { std.sys.Fs } fails { kit.ToolError } {
+    let full: str = dist_find_layer(layers, prefix, suffix)?
+    let zip_name: str = kit.path_name(full)
+    let raw: Vec<u8> = kit.read_bytes(full)?
+    let arch: kit.ZipArchive = kit.open_zip(raw.view_of())?
+    for name in required {
+        match kit.find_zip_entry(raw.view_of(), arch, name) {
+            .Some(_) => {},
+            .None => fail kit.tool_err("$zip_name omitted $name")
+        }
+    }
+    if check_mcnt {
+        let idx: u64 = match kit.find_zip_entry(raw.view_of(), arch, "content.mcnt") {
+            .Some(i) => i,
+            .None => fail kit.tool_err("$zip_name omitted content.mcnt")
+        }
+        if arch.entries[idx].uncomp_size == 0u32 {
+            fail kit.tool_err("Marrow emitted an empty content registry")
+        }
+    }
+}
+
+priv fn dist_walk_dist(dir: str, base: str, sums_path: str) -> Vec<str> needs { std.sys.Fs } fails { kit.ToolError } {
+    let listed: Vec<std.sys.DirEntry> = try {
+        std.sys.Fs.list(dir)?
+    } catch {
+        e => fail kit.io_err("list", e)
+    }
+    let names: Vec<str> = Vec.new<str>()
+    for e in listed {
+        names.push(e.name.clone())
+    }
+    names.sort_by(|a: str, b: str| -> Ordering { std.text.cmp(a, b) })
+    let found: Vec<str> = Vec.new<str>()
+    for name in names {
+        let full: str = kit.path_join(dir, name)
+        let st: std.sys.Stat = try {
+            std.sys.Fs.lstat(full)?
+        } catch {
+            e => fail kit.io_err("lstat", e)
+        }
+        let link: bool = match st.kind {
+            .Symlink => true,
+            _ => false
+        }
+        if link {
+            fail kit.tool_err("Unexpected link in distribution folder at $full")
+        }
+        match st.kind {
+            .Dir => {
+                let sub: Vec<str> = dist_walk_dist(full, base, sums_path)?
+                for rel in move sub {
+                    found.push(move rel)
+                }
+            },
+            .File => {
+                if full != sums_path {
+                    let rel: str = match kit.path_rel(base, full) {
+                        .Some(r) => r,
+                        _ => fail kit.tool_err("Distribution file $full escapes $base")
+                    }
+                    found.push(move rel)
+                }
+            },
+            _ => {}
+        }
+    }
+    found
+}
+
+// Mirrors layer_checksums: one "<hex>  <rel>" line per file, sorted,
+// skipping the SHA256SUMS file itself.
+priv fn dist_layer_checksums(layers: str) -> str needs { std.sys.Fs } fails { kit.ToolError } {
+    let sums_path: str = kit.path_join(layers, "SHA256SUMS")
+    let rels: Vec<str> = dist_walk_dist(layers, layers, sums_path)?
+    rels.sort_by(|a: str, b: str| -> Ordering { std.text.cmp(a, b) })
+    let out: str = ""
+    for rel in rels {
+        let hex: str = kit.sha256_file(kit.path_join(layers, rel))?
+        out = "$out$hex  $rel\n"
+    }
+    out
+}
+
+// Mirrors pack_layers: private SDK root with Echo, marrow pack for Techarium
+// and Echo, layer content checks, license copies, SHA256SUMS, and the
+// atomic replace dance guarded by the previous checksums.
+priv fn dist_remove_quiet(path: str) needs { std.sys.Fs, std.sys.Stdio } {
+    match try kit.remove_tree_if_exists(path) {
+        .Ok { .. } => {},
+        .Err { error } => kit.eprint_line("cleanup warning ($path): ${error.message}")
+    }
+}
+
+priv fn dist_pack_layers(work: str, name: str, staged: Vec<DistItem>, mods: str, sdk_root: str, vessel_root: str, root: str, out: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { kit.ToolError } {
+    let sdk: str = kit.path_join(work, "sdk")
+    kit.ensure_dir(sdk)?
+    try {
+        std.sys.Fs.symlink(kit.path_join(sdk_root, "packages"), kit.path_join(sdk, "packages"))?
+    } catch {
+        e => fail kit.io_err("symlink", e)
+    }
+    try {
+        std.sys.Fs.symlink(kit.path_join(sdk_root, "kits"), kit.path_join(sdk, "kits"))?
+    } catch {
+        e => fail kit.io_err("symlink", e)
+    }
+    kit.copy_file_ensure(kit.path_join(sdk_root, "workspace.blood"), kit.path_join(sdk, "workspace.blood"))?
+    kit.copy_tree(kit.path_join(mods, "echo"), kit.path_join(sdk, "mods/echo"))?
+    let layers: str = kit.path_join(work, "$name-layers")
+    let marrow: str = kit.path_join(sdk_root, "dist/marrow")
+    let db: str = kit.path_join(work, "db")
+    let mods_done: Vec<str> = Vec.new<str>()
+    mods_done.push("techarium")
+    mods_done.push("echo")
+    for m in mods_done {
+        let args: Vec<str> = Vec.new<str>()
+        args.push("pack")
+        args.push(kit.path_join(mods, m))
+        args.push("--sdk")
+        args.push(sdk.clone())
+        args.push("--db")
+        args.push(db.clone())
+        args.push("--no-shrink")
+        args.push("-o")
+        args.push(layers.clone())
+        let _ = kit.run_checked(marrow, args, "")?
+        let prefix: str = "mods/$m/"
+        let names: Vec<str> = Vec.new<str>()
+        for item in staged {
+            if std.text.starts_with(item.arc, prefix) {
+                names.push(kit.slice_str(item.arc, prefix.len(), item.arc.len()))
+            }
+        }
+        let code: Vec<str> = Vec.new<str>()
+        for n in names {
+            if std.text.ends_with(n, ".blood") {
+                code.push(n.clone())
+            }
+        }
+        if m == "techarium" {
+            code.push("content.mcnt")
+            let assets: Vec<str> = Vec.new<str>()
+            for n in names {
+                if std.text.starts_with(n, "assets/") || std.text.starts_with(n, "data/") {
+                    assets.push(n.clone())
+                }
+            }
+            dist_check_layer(layers, "techarium-assets-", ".zip", assets, false)?
+            dist_check_layer(layers, "techarium-", ".marrow", code, true)?
+        } else {
+            code.push("LICENSE")
+            dist_check_layer(layers, "echo-", ".marrow", code, false)?
+        }
+    }
+    let common: Vec<DistItem> = dist_instructions(root, mods, sdk_root, vessel_root)
+    for item in common {
+        kit.copy_file_ensure(item.src, kit.path_join(layers, item.arc))?
+    }
+    kit.write_text_file(kit.path_join(layers, "SHA256SUMS"), dist_layer_checksums(layers)?)?
+    let target: str = kit.path_join(out, "$name-layers")
+    let previous: str = kit.path_join(work, "previous")
+    if kit.path_exists(target) {
+        let link: bool = match try std.sys.Fs.lstat(target) {
+            .Ok { value } => match value.kind {
+                .Symlink => true,
+                _ => false
+            },
+            .Err { .. } => fail kit.tool_err("Refusing to replace a modified or unmanaged directory at $target")
+        }
+        if link {
+            fail kit.tool_err("Refusing to replace a modified or unmanaged directory at $target")
+        }
+        let old_sums: str = kit.path_join(target, "SHA256SUMS")
+        if !kit.is_file(old_sums) {
+            fail kit.tool_err("Refusing to replace a modified or unmanaged directory at $target")
+        }
+        if dist_layer_checksums(target)? != kit.read_text_file(old_sums)? {
+            fail kit.tool_err("Refusing to replace a modified or unmanaged directory at $target")
+        }
+        try {
+            std.sys.Fs.rename(target, previous)?
+        } catch {
+            e => fail kit.io_err("rename", e)
+        }
+    }
+    match try std.sys.Fs.rename(layers, target) {
+        .Ok { .. } => {},
+        .Err { error: replace_err } => {
+            let main_msg: str = kit.io_err("rename", replace_err).message
+            if kit.path_exists(previous) {
+                match try std.sys.Fs.rename(previous, target) {
+                    .Ok { .. } => {},
+                    .Err { error: rb_err } => {
+                        let rb_msg: str = kit.io_err("rename", rb_err).message
+                        fail kit.tool_err("could not replace $target with $layers ($main_msg); rollback from $previous also failed ($rb_msg)")
+                    }
+                }
+            }
+            fail kit.tool_err("could not replace $target with $layers ($main_msg)")
+        }
+    }
+    kit.print_line(target)
+}
+
+pub fn distribute(opts: DistributeOpts) needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { kit.ToolError } {
+    let root: str = opts.root_dir.clone()
+    let out: str = opts.out_dir.clone()
+    kit.ensure_dir(out)?
+    let stem: str = match opts.pack_name {
+        .Some(want) => want.clone(),
+        .None => dist_env_or("ARTIFACT", "techarium")
+    }
+    if !dist_valid_stem(stem) {
+        fail kit.tool_err("ARTIFACT must be a filename stem")
+    }
+    let mods: str = match opts.build_dir {
+        .Some(d) => d.clone(),
+        .None => kit.path_join(root, "build/mods")
+    }
+    let run_build: bool = match opts.build_dir {
+        .Some(_) => false,
+        .None => true
+    }
+    if run_build {
+        let args: Vec<str> = Vec.new<str>()
+        args.push("tools/build.sh")
+        let _ = kit.run_checked("bash", args, root)?
+    }
+    let sdk: str = dist_env_or("MARROW_SDK", kit.path_join(root, ".toolchain/marrow"))
+    let vessel: str = dist_env_or("VESSEL_SRC", kit.path_join(root, ".toolchain/vessel"))
+    let staged: Vec<DistItem> = dist_staged_files(mods)?
+    let common: Vec<DistItem> = dist_instructions(root, mods, sdk, vessel)
+    let work: str = kit.make_temp_dir(out, "distribute-")?
+    defer dist_remove_quiet(work)
+    dist_write_archive(work, "$stem-source.zip", staged, common, out)?
+    let produced: Vec<str> = Vec.new<str>()
+    produced.push(kit.path_join(out, "$stem-source.zip"))
+    if opts.native {
+        let target: str = dist_native_target()?
+        let artifacts: str = match opts.pack_dir {
+            .Some(d) => d.clone(),
+            .None => out.clone()
+        }
+        let image: str = dist_check_native(stem, staged, mods, artifacts)?
+        let single: Vec<DistItem> = Vec.new<DistItem>()
+        single.push(DistItem { arc: "techarium.clot", src: move image })
+        dist_write_archive(work, "$stem-$target.zip", single, common, out)?
+        produced.push(kit.path_join(out, "$stem-$target.zip"))
+        let build_parent: str = kit.path_parent(mods)
+        let kinds: Vec<str> = Vec.new<str>()
+        kinds.push("almanac")
+        kinds.push("pack")
+        kinds.push("quests")
+        for kind in kinds {
+            let from: str = kit.path_join(build_parent, "techarium-$kind.json")
+            let to: str = kit.path_join(out, "$stem-$kind.json")
+            kit.copy_file_ensure(from, to)?
+        }
+    }
+    if opts.layers {
+        dist_pack_layers(work, stem, staged, mods, sdk, vessel, root, out)?
+    }
+    let sums: str = ""
+    for path in produced {
+        let hex: str = kit.sha256_file(path)?
+        sums = "$sums$hex  ${kit.path_name(path)}\n"
+    }
+    kit.write_text_file(kit.path_join(out, "SHA256SUMS.txt"), sums)?
+}

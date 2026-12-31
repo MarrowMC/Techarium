@@ -1,0 +1,111 @@
+namespace techarium
+
+// The item generator supplies a single build's actual routes. A material
+// tag is a choice of one matching item, not a literal inventory stack.
+@derive(std.Json)
+priv struct GuidePart {
+    item: str
+    tag: bool
+    count: u32
+}
+
+@derive(std.Json)
+priv struct GuideSupply {
+    name: str
+    source: str
+    bill: Vec<GuidePart>
+    parts: Vec<str>
+}
+
+@derive(std.Json)
+priv struct GuideWorkbench {
+    equipment: Vec<str> = []
+    market: Map<str, u64> = Map.new<str, u64>()
+    recipes: Vec<str> = []
+    stock: Map<str, GuideSupply> = Map.new<str, GuideSupply>()
+    kits: Map<str, Vec<GuidePart>> = Map.new<str, Vec<GuidePart>>()
+}
+
+priv fn guide_workbench() -> Result<GuideWorkbench, str> needs { marrow.Assets } {
+    let data = guide_asset("techarium:guide/workbench.json")?
+    let .Ok(bench) = try std.json.decode<GuideWorkbench>(data) else {
+        return .Err("Cannot read techarium:guide/workbench.json")
+    }
+    let seen = Set.new<str>()
+    for id in bench.equipment {
+        if !seen.insert(id.clone()) || !bench.stock.contains(id) {
+            return .Err("Check the workbench entry for $id")
+        }
+    }
+    .Ok(move bench)
+}
+
+priv fn guide_acquire(bench: GuideWorkbench, labels: Map<str, str>, item: str) -> str needs { marrow.Assets } {
+    let key = item.replace(":", ".").replace("/", ".")
+    let fallback = if bench.stock.get_view(item) is .Some(entry) {
+        entry.source.clone()
+    } else {
+        labels.lookup_str("starter.$key") ?? guide_label(labels, "external_stock")
+    }
+    guide_translation("acquisition.$key", fallback)
+}
+
+priv fn guide_part(part: GuidePart, labels: Map<str, str>) -> str needs { marrow.Assets } {
+    if part.tag {
+        let key = part.item.replace(":", ".").replace("/", ".")
+        let group = guide_translation("tag.item.$key", guide_words(part.item))
+        return "${guide_label(labels, "any")} $group"
+    }
+    guide_item(part.item)
+}
+
+priv fn guide_materials(mut catalog: echo.Catalog, anchor: echo.Ref, title: str, bill: [GuidePart],
+    labels: Map<str, str>) -> Result<(), str> needs { marrow.Assets } {
+    if bill.is_empty() { return .Ok(()) }
+    let materials = Vec.new<echo.Material>()
+    for part in bill {
+        let kind = if part.tag { "techarium:item_tag" } else { "techarium:item" }
+        let subject = echo.Ref { id: part.item.clone(), kind: move kind, version: 1 }
+        materials.push(echo.Material {
+            name: guide_list_title(guide_part(part, labels)), quantity: part.count, item: .Some(move subject)
+        })
+    }
+    let key = echo.Ref { id: "${anchor.id}_stock", kind: "techarium:ingredients", version: 1 }
+    let list = echo.Recipe { key: move key, name: guide_list_title(title), materials: move materials }
+    if catalog.add_recipe(anchor, list) is .Err(issue) { return .Err(issue.describe()) }
+    .Ok(())
+}
+
+// Equipment and planting stock offer the first ordinary crafting-table bill.
+// An external supplier or a station recipe never creates an empty checklist.
+priv fn guide_craft_list(mut catalog: echo.Catalog, anchor: echo.Ref, bench: GuideWorkbench,
+    item: str, labels: Map<str, str>) -> Result<(), str> needs { marrow.Assets } {
+    let .Some(entry) = bench.stock.get_view(item) else { return .Ok(()) }
+    guide_materials(mut catalog, anchor, guide_item(item), entry.bill.view_of(), labels)
+}
+
+priv fn guide_equipment(mut draft: GuideDraft, bench: GuideWorkbench, labels: Map<str, str>,
+    producers: Map<str, Vec<echo.Ref>>) -> Result<(), str> needs { marrow.Assets } {
+    for id in bench.equipment {
+        let .Some(entry) = bench.stock.get_view(id) else { return .Err("Missing acquisition route for $id") }
+        let key = guide_subject("$id#craft")
+        let title = guide_translation("item.${id.replace(":", ".").replace("/", ".")}", entry.name)
+        let tags: Vec<str> = [id.clone(), entry.name.clone(), guide_label(labels, "craft")]
+        let lines: Vec<str> = [guide_acquire(bench, labels, id)]
+        if !entry.bill.is_empty() {
+            lines.push("\n${guide_label(labels, "gather")}")
+            for part in entry.bill {
+                lines.push("- ${part.count} x ${guide_part(part, labels)}")
+                tags.push(part.item.clone())
+            }
+            lines.push("\n${guide_label(labels, "grid")}")
+        }
+        let links = Vec.new<echo.Ref>()
+        guide_ingredient(mut links, producers, id)
+        for material in entry.parts { guide_ingredient(mut links, producers, material) }
+        lines.push("\n$id")
+        guide_put(mut draft, "craft", guide_lesson(key, title, std.text.join(lines, "\n"), move tags, move links))?
+        guide_materials(mut draft.catalog, key, title, entry.bill.view_of(), labels)?
+    }
+    .Ok(())
+}

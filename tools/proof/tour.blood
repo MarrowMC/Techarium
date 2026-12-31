@@ -1,0 +1,86 @@
+namespace proof
+
+// Photography during the single player visit, using the ordinary mod and HUD.
+
+priv fn field(mut live: Live) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { kit.ToolError } {
+    live_slot(mut live, 7i64)?
+    live_cmd(mut live, "gamemode creative @p")?
+    live_teleport(mut live, 3.85, -60.0, 10.4, 4.0, 19.0)?
+    live_key(mut live, "f1")?
+    let pictures: Vec<str> = Vec.new<str>()
+    tour_run(mut live, "lane", 16u64, mut pictures)?
+    live_cmd(mut live, "time set 10500")?
+    live_teleport(mut live, 5.5, -60.0, 7.8, 50.0, 17.0)?
+    tour_run(mut live, "roots", 16u64, mut pictures)?
+    visit_command(mut live, "job 1 harvest 8", .None)?
+    live_teleport(mut live, 11.7, -60.0, 10.1, 36.0, 8.0)?
+    tour_run(mut live, "canopy", 36u64, mut pictures)?
+    visit_command(mut live, "worker 1 start", .None)?
+    live_wait_ticks(mut live, 150i64)?
+    visit_command(mut live, "worker 1 pause", .None)?
+    live_cmd(mut live, "time set 4000")?
+    let pic_0: str = live_photo(mut live, "shop", 8.52, -60.0, 11.45, -26.0, 24.0)?
+    pictures.push(pic_0)
+    let pic_1: str = live_photo(mut live, "merchant", 8.42, -60.0, 13.16, -71.0, 37.0)?
+    pictures.push(pic_1)
+    let pic_2: str = live_photo(mut live, "aisle", 11.5, -60.0, 14.45, 180.0, -10.0)?
+    pictures.push(pic_2)
+    let pic_3: str = live_photo(mut live, "berries", 17.85, -60.0, 3.55, 91.0, 20.0)?
+    pictures.push(pic_3)
+    let pic_4: str = live_photo(mut live, "apple-tree", 16.7, -60.0, 10.45, 182.0, -11.0)?
+    pictures.push(pic_4)
+    let pic_5: str = live_photo(mut live, "starter-lane", -8.5, -60.0, 0.8, 10.0, 19.0)?
+    pictures.push(pic_5)
+    let pic_6: str = live_photo(mut live, "starter-bed", -6.78, -60.0, 4.86, 124.0, 19.0)?
+    pictures.push(pic_6)
+    live_cmd(mut live, "time set 23550")?
+    let pic_7: str = tour_platform(mut live, "sunrise", -1.5, -51.0, -2.5, -57.0, 23.0)?
+    pictures.push(pic_7)
+    let pic_8: str = tour_platform(mut live, "dawn", -1.5, -53.0, 17.5, -117.0, 14.0)?
+    pictures.push(pic_8)
+    let pic_9: str = tour_platform(mut live, "market-overview", -13.5, -56.0, -1.5, -43.0, 36.0)?
+    pictures.push(pic_9)
+    let pic_10: str = live_photo(mut live, "first-light", 3.5, -60.0, 5.75, -75.0, -3.0)?
+    pictures.push(pic_10)
+    live_cmd(mut live, "time set 12280")?
+    let pic_11: str = live_photo(mut live, "shop-lantern", 8.2, -60.0, 11.6, -33.0, 20.0)?
+    pictures.push(pic_11)
+    let pic_12: str = live_photo(mut live, "golden-hour", 11.5, -60.0, 13.9, 175.0, -6.0)?
+    pictures.push(pic_12)
+    live_cmd(mut live, "time set 4000")?
+    live_teleport(mut live, 8.5, -60.0, 1.5, 0.0, 10.0)?
+    live_key(mut live, "f1")?
+    live_cmd(mut live, "gamemode survival @p")?
+    let out: Vec<std.json.Value> = Vec.new<std.json.Value>()
+    let i: u64 = 0u64
+    while i < pictures.len() {
+        out.push(kit.json_str(kit.path_name(pictures[i])))
+        i += 1u64
+    }
+    std.json.Value.encode(kit.json_list(move out))
+}
+
+priv fn tour_run(mut live: Live, name: str, frames: u64, mut pictures: Vec<str>) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { kit.ToolError } {
+    visit_command(mut live, "worker 1 start", .None)?
+    let i: u64 = 0u64
+    while i < frames {
+        let s: str = ""
+        s.push_u64(i)
+        if s.len() < 2u64 {
+            s = "0$s"
+        }
+        let frame: str = live_shot(mut live, "$name-$s")?
+        pictures.push(frame)
+        i += 1u64
+    }
+    let _paused: str = visit_command(mut live, "worker 1 pause", .None)?
+}
+
+priv fn tour_platform(mut live: Live, name: str, x: f64, y: f64, z: f64, yaw: f64, pitch: f64) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { kit.ToolError } {
+    let bx: i64 = (x - 0.5).to_i64()
+    let pos: str = "$bx ${y.to_i64() - 1i64} ${(z - 0.5).to_i64()}"
+    live_cmd(mut live, "setblock $pos minecraft:stone")?
+    let shot: str = live_photo(mut live, name, x, y, z, yaw, pitch)?
+    live_cmd(mut live, "setblock $pos minecraft:air")?
+    shot
+}

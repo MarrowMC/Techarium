@@ -1,0 +1,87 @@
+namespace techarium
+
+fn collect_from(mut stock: farm.Stock, pid: u32, mut hand: farm.HandJournal) -> Result<str, str> needs { marrow.WorldRead, marrow.WorldWrite } {
+    if stock.locked { return .Err("Replace a harvest crate to reopen storage.") }
+    let problem = "There are no unreserved items here."
+    for i in 0..stock.items.len() {
+        let item = stock.items[i].item.clone()
+        let available = farm.stock_available(stock, item)
+        if available == 0 { continue }
+        let count = std.num.min(maximum_stack(item), available)
+        if count == 0 {
+            problem = "Restore the pack that supplies $item."
+            continue
+        }
+        if crate_withdraw(pid, mut stock, item, count, mut hand) is .Ok(_) { return .Ok("Collected $count $item.") }
+        if count > 1 && crate_withdraw(pid, mut stock, item, 1, mut hand) is .Ok(_) { return .Ok("Collected one $item.") }
+        problem = "Make room for $item."
+    }
+    .Err(move problem)
+}
+
+fn use_crate(mut g: farm.Garden, pid: u32, item: str, mut hand: farm.HandJournal) -> Result<str, str> needs { marrow.WorldRead, marrow.WorldWrite } {
+    if item.is_empty() { return collect_from(mut g.pantry, pid, mut hand) }
+    crate_deposit(pid, mut g.pantry, item, 1, mut hand)?
+    .Ok("Stored one $item. Pantry ${farm.stock_total(g.pantry)}/${g.pantry.capacity}.")
+}
+
+fn use_dock(mut g: farm.Garden, field: farm.Field, rules: farm.Rules, who: Player, p: farm.Tile,
+    item: str, mut hand: farm.HandJournal) -> Result<str, str> needs { marrow.WorldRead, marrow.WorldWrite } {
+    if !rules.allow_automation { return .Err("This pack disables automated work.") }
+    for i in 0..g.fleet.workers.len() {
+        if g.fleet.workers[i].dock != p { continue }
+        if item == "techarium:farmer" { return .Err("This dock already has a Farmer.") }
+        if item.is_empty() { g.fleet.workers[i].enabled = !g.fleet.workers[i].enabled }
+        let w = g.fleet.workers[i]
+        let state = if w.enabled { "active" } else { "parked" }
+        return .Ok("${w.name} ${i + 1} · $state · ${farm.stock_total(w.cargo)} carried · ${w.status}")
+    }
+    if item != "techarium:farmer" { return .Err("Use a Farmer on this dock to deploy it.") }
+    if g.fleet.workers.len() >= rules.workers_per_plot.to_u64() { return .Err("This plot has reached its Farmer limit.") }
+    if !field.issue.is_empty() { return .Err(field.issue.clone()) }
+    let .Ok(reach) = field.land.reach(p) else { return .Err("Open a passage at the dock.") }
+    let dest: Option<farm.Tile> = .None
+    let steps = std.u32.MAX
+    for tile in field.crates {
+        if reach.approach(tile) is .Some(stop) && stop.steps < steps {
+            dest = .Some(tile)
+            steps = stop.steps
+        }
+    }
+    let .Some(crate_at) = dest else { return .Err("Place a harvest crate with an open lane from the dock.") }
+    let draft = g.fleet.clone()
+    let id = farm.deploy(mut draft, p, crate_at)?
+    if !who.creative { debit_held(who.pid, item, 1, mut hand)? }
+    g.fleet = move draft
+    .Ok("Farmer ${id + 1} deployed. Harvests go to (${crate_at.x}, ${crate_at.z}).")
+}
+
+fn use_station(mut g: farm.Garden, mut viewer: Visitor, book: farm.Almanac, station: str, item: str, mut hand: farm.HandJournal)
+    -> Result<str, str> needs { marrow.WorldRead, marrow.WorldWrite } {
+    if item.is_empty() && station == "counter" && farm.stock_total(g.output) > 0 {
+        return collect_from(mut g.output, viewer.pid, mut hand)
+    }
+    if !book.rules.allow_kitchen { return .Err("The kitchen is disabled by this pack.") }
+    if g.pantry.locked { return .Err("Place a crate in this plot for ingredients.") }
+    let recipes = Vec.new<u64>()
+    let pos = 0u64
+    for i in 0..book.recipes.recipes.len() {
+        let recipe = book.recipes.recipes[i]
+        if recipe.station != station || !book.rules.permits_recipe(recipe) { continue }
+        if viewer.station == station && viewer.recipe == recipe.id {
+            pos = recipes.len()
+            if item == "techarium:wrench" { pos += 1 }
+        }
+        recipes.push(i)
+    }
+    if recipes.is_empty() { return .Err("There are no $station recipes in this pack.") }
+    let selected = book.recipes.recipes[recipes[pos % recipes.len()]]
+    viewer.station = station.clone()
+    viewer.recipe = selected.id.clone()
+    if item == "techarium:wrench" || item == "techarium:surveyor" {
+        return .Ok("${selected.name} · ${pos % recipes.len() + 1}/${recipes.len()} · Use an empty hand to prepare.")
+    }
+    farm.station_available(g.kitchen, station)?
+    farm.cook(mut g.pantry, book.recipes, station, selected.id, 1)?
+    .Ok("Prepared ${selected.count} ${selected.name}. Collect it from a harvest crate.")
+}

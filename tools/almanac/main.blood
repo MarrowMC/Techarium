@@ -1,0 +1,40 @@
+namespace almanac
+
+// Export the resolved rules for pack editors and external guide consumers.
+// The server loads the compact authored catalogs through this same entry point.
+@derive(std.Json)
+priv struct Reference {
+    rules: farm.Rules
+    crops: Vec<farm.Crop>
+    recipes: Vec<farm.Recipe>
+}
+
+// Pure export for tests: resolve and encode without touching Fs/Stdio.
+// The binary CLI keeps its own read/emit path unchanged below.
+pub fn export_text(crops: str, recipes: str, rules: str) -> Result<str, str> {
+    match farm.load_almanac(crops, recipes, rules) {
+        .Err(problem) => .Err(move problem),
+        .Ok(book) => {
+            let resolved: Reference = Reference {
+                rules: move book.rules, crops: move book.crops.crops, recipes: move book.recipes.recipes
+            }
+            .Ok(std.json.encode(resolved))
+        }
+    }
+}
+
+fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let crops = std.sys.Fs.read_text("crops.json")?
+    let recipes = std.sys.Fs.read_text("recipes.json")?
+    let rules = std.sys.Fs.read_text("rules.json")?
+    match export_text(crops, recipes, rules) {
+        .Err(problem) => {
+            std.sys.Stdio.eprintln("Techarium pack: $problem")
+            1
+        },
+        .Ok(text) => {
+            std.sys.Stdio.write_out(std.bytes.of_str(text))?
+            0
+        },
+    }
+}

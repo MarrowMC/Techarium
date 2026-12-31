@@ -1,0 +1,111 @@
+namespace techarium
+
+// Pack assembly has the complete acquisition graph. Resolve its short list
+// once, then bind every page and purchase to the same enabled variety.
+@derive(std.Json)
+@std.Json(deny_unknown_fields: true)
+priv struct MarketCatalog {
+    crops: Vec<str>
+}
+
+fn market_stock(json: str, crops: farm.CropCatalog) -> Result<Vec<u64>, str> {
+    let .Ok(list) = try std.json.decode<MarketCatalog>(json) else { return .Err("Check catalog/market.json.") }
+    let seen = Set.new<u64>()
+    let stock = Vec.with_capacity<u64>(list.crops.len())
+    for id in list.crops {
+        let .Some(index) = farm.crop_index(crops, id) else { return .Err("No enabled market crop $id.") }
+        let c: view farm.Crop = crops.crops[index]
+        if seen.contains(index) || c.habit == "specialty" || !farm.hand_item_valid(c.planting_item) {
+            return .Err("Invalid market crop $id.")
+        }
+        seen.insert(index)
+        stock.push(index)
+    }
+    .Ok(move stock)
+}
+
+priv const MARKET_LOT: u32 = 2
+priv const MARKET_WHEAT: u32 = 4
+priv const MARKET_EMERALDS: u32 = 1
+
+fn market_sign() -> str {
+    "Seed Market, $MARKET_LOT starts for $MARKET_WHEAT wheat or $MARKET_EMERALDS emerald"
+}
+
+priv fn market_price(held: str) -> Option<farm.Product> {
+    let count = match held {
+        "minecraft:wheat" => MARKET_WHEAT,
+        "minecraft:emerald" => MARKET_EMERALDS,
+        _ => return .None,
+    }
+    .Some(farm.Product { item: held.clone(), count })
+}
+
+priv fn market_access(field: farm.Field, book: farm.Almanac) -> str {
+    if !book.rules.allow_seed_market { return "Seed Market closed by this pack." }
+    if field.markets.is_empty() { return "Place a Seed Market inside this plot." }
+    if !field.issue.is_empty() { return field.issue.clone() }
+    if book.market.is_empty() { return "This pack has no starts for sale." }
+    ""
+}
+
+priv fn market_bed(c: farm.Crop) -> str {
+    match c.habit {
+        "canopy" => "Overhead trellis",
+        "vine" => "Trellis",
+        "tree" => "Orchard, ${c.spacing} apart",
+        "wet" => "Water bed",
+        "fungus" => "Shaded bed",
+        "root" => "Root crop",
+        "bush" => "Shrub bed",
+        _ => "Field crop",
+    }
+}
+
+fn desk_market(mut sheet: DeskPage, field: farm.Field, book: farm.Almanac) {
+    let issue = market_access(field, book)
+    if !issue.is_empty() {
+        sheet.summary = "Seed Market"
+        sheet.message = issue.clone()
+        sheet.entries.push(DeskEntry { key: "market", title: issue.clone(), detail: "Press G outside the desk for the Field Almanac." })
+        return
+    }
+    let (first, end) = desk_slice(mut sheet, book.market.len())
+    let price = market_price(sheet.held)
+    sheet.summary = market_sign()
+    if price is .Some(cost) {
+        let tender = display_name(cost.item)
+        sheet.message = "Each trade spends ${cost.count} $tender from your hand"
+    } else {
+        sheet.message = "Hold wheat or an emerald and reopen to trade"
+    }
+    for n in first..end {
+        let c: view farm.Crop = book.crops.crops[book.market[n]]
+        let item = display_name(c.planting_item)
+        let entry = DeskEntry {
+            key: "${c.id}|${sheet.held}", icon: c.planting_item.clone(),
+            title: desk_caption("${c.name}, $MARKET_LOT × $item", 47),
+            detail: desk_caption(market_bed(c))
+        }
+        if price.is_some() { offer(mut entry, "Buy $MARKET_LOT", "buy ${c.id}") }
+        sheet.entries.push(move entry)
+    }
+}
+
+// No client-supplied item, price or quantity. The text command and a Desk
+// button both re-read the stall, catalog and selected payment before trading.
+fn trade_seeds(mut plot: farm.Plot, pid: u32, field: farm.Field, book: farm.Almanac, args: [str], held: str)
+    -> Result<str, str> needs { marrow.WorldRead, marrow.WorldWrite } {
+    let issue = market_access(field, book)
+    if !issue.is_empty() { return .Err(move issue) }
+    if args.len() != 2 { return .Err("Use /techarium buy <crop>. Browse with /techarium desk market.") }
+    let index = command_crop(book, args[1])?
+    if !book.market.contains(index) { return .Err("This variety is unavailable at the Seed Market.") }
+    let .Some(price) = market_price(held) else { return .Err("Hold $MARKET_WHEAT wheat or $MARKET_EMERALDS emerald.") }
+    let c: view farm.Crop = book.crops.crops[index]
+    let goods = farm.Product { item: c.planting_item.clone(), count: MARKET_LOT }
+    let delivered = exchange_held(pid, price, goods, mut plot.garden.recovery, mut plot.hand)?
+    let item = display_name(goods.item)
+    if !delivered { return .Ok("Paid. Collect $MARKET_LOT × $item at the gate.") }
+    .Ok("Bought $MARKET_LOT × $item for ${price.count} ${display_name(price.item)}.")
+}

@@ -1,0 +1,264 @@
+namespace items
+
+// Item naming and translation: display labels for every crop, kitchen
+// recipe, block and tool, plus the staged en_us overrides.
+
+priv fn cat_keys() -> Map<str, str> {
+    let out: Map<str, str> = Map.new<str, str>()
+    out.insert("itemGroup.techarium.main", "Techarium: Farm & Seeds")
+    out.insert("itemGroup.techarium.pantry", "Techarium: Pantry & Spices")
+    out.insert("itemGroup.techarium.kitchen", "Techarium: World Kitchen")
+    out.insert("itemGroup.techarium.handheld", "Techarium: Sandwiches & Drinks")
+    out.insert("itemGroup.techarium", "Techarium")
+    out.insert("block.techarium.orchard_trunk", "Orchard Trunk")
+    out.insert("block.techarium.orchard_bough", "Orchard Bough")
+    out.insert("key.techarium.open_guide", "Open Field Almanac")
+    out.insert("key.techarium.open_desk", "Open Field Desk")
+    out.insert("key.techarium.field_guide", "Open Field Almanac")
+    out.insert("key.category.techarium.field_guide", "Techarium Field Almanac")
+    out.insert("key.categories.techarium.field_guide", "Techarium Field Almanac")
+    out.insert("key.category.techarium", "Techarium")
+    out.insert("key.categories.techarium", "Techarium")
+    out
+}
+
+priv fn cat_raw_hunger() -> Map<str, u64> {
+    let out: Map<str, u64> = Map.new<str, u64>()
+    out.insert("kiwi", 3u64)
+    out.insert("redcurrant", 2u64)
+    out.insert("onion", 1u64)
+    out.insert("peanut", 2u64)
+    out.insert("passion_fruit", 3u64)
+    out.insert("gourd", 2u64)
+    out.insert("pear", 4u64)
+    out.insert("peach", 4u64)
+    out.insert("olive", 1u64)
+    out.insert("orange", 3u64)
+    out.insert("lemon", 1u64)
+    out.insert("cherry", 2u64)
+    out.insert("corn", 3u64)
+    out.insert("soybean", 1u64)
+    out.insert("blueberry", 2u64)
+    out.insert("strawberry", 2u64)
+    out.insert("grape", 3u64)
+    out.insert("bean", 1u64)
+    out.insert("tomato", 2u64)
+    out.insert("pepper", 2u64)
+    out.insert("cranberry", 1u64)
+    out.insert("water_chestnut", 2u64)
+    out.insert("truffle", 2u64)
+    out.insert("milk_bottle", 2u64)
+    out.insert("honey_jar", 6u64)
+    out.insert("cucumber", 2u64)
+    out.insert("pea", 1u64)
+    out.insert("mango", 4u64)
+    out.insert("coconut", 3u64)
+    out.insert("avocado", 3u64)
+    out.insert("plantain", 3u64)
+    out.insert("pomegranate", 2u64)
+    out.insert("date", 2u64)
+    out.insert("fig", 2u64)
+    out.insert("pistachio", 2u64)
+    out.insert("almond", 2u64)
+    out.insert("pineapple", 3u64)
+    out.insert("raspberry", 2u64)
+    out.insert("lime", 1u64)
+    out.insert("sweet_potato", 2u64)
+    out.insert("daikon", 2u64)
+    out.insert("bok_choy", 1u64)
+    out.insert("cabbage", 2u64)
+    out.insert("spinach", 1u64)
+    out.insert("cauliflower", 2u64)
+    out.insert("lettuce", 1u64)
+    out.insert("celery", 1u64)
+    out.insert("eggplant", 2u64)
+    out.insert("zucchini", 2u64)
+    out.insert("tomatillo", 1u64)
+    out.insert("okra", 2u64)
+    out.insert("lotus_root", 2u64)
+    out.insert("shiitake", 2u64)
+    out.insert("oyster_mushroom", 2u64)
+    out.insert("scallion", 1u64)
+    out.insert("chili_pepper", 1u64)
+    out.insert("ginger", 1u64)
+    out.insert("garlic", 1u64)
+    out
+}
+
+priv fn cat_extra_names() -> Map<str, str> {
+    let out: Map<str, str> = Map.new<str, str>()
+    out.insert("cherry_sapling", "Fruiting Cherry Sapling")
+    out.insert("cherry", "Cherries")
+    out.insert("grape", "Grapes")
+    out.insert("corn", "Ear of Corn")
+    out.insert("barley", "Barley Sheaf")
+    out.insert("flax", "Flax Stalks")
+    out.insert("hemp", "Hemp Stalks")
+    out.insert("cotton", "Cotton Boll")
+    out.insert("coffee_beans", "Raw Coffee Beans")
+    out.insert("rice", "Uncooked Rice")
+    out.insert("latex", "Raw Latex")
+    out.insert("vanilla_pod", "Vanilla Pod")
+    out.insert("gourd_seeds", "Hanging Gourd Seeds")
+    out.insert("herb_seeds", "Kitchen Herb Seeds")
+    out.insert("pepper_seeds", "Bell Pepper Seeds")
+    out.insert("milk_bottle", "Bottle of Milk")
+    out.insert("honey_jar", "Jar of Honey")
+    out.insert("wool_bundle", "Wool Bundle")
+    out.insert("copper_fern_spores", "Copper Fern Spores")
+    out.insert("fruit_pulp", "Fruit Pulp")
+    out.insert("seed_meal", "Defatted Seed Meal")
+    out.insert("bagasse", "Cane Bagasse")
+    out.insert("shives", "Woody Shives")
+    out.insert("whey", "Whey")
+    out.insert("jar", "Preserving Jar")
+    out.insert("cooking_oil", "Cold Pressed Oil")
+    out.insert("custom_sandwich", "Custom Sandwich")
+    out
+}
+
+priv fn cat_materials() -> Map<str, str> {
+    let out: Map<str, str> = Map.new<str, str>()
+    out.insert("minecraft:cod", "Raw Cod")
+    out.insert("minecraft:salmon", "Raw Salmon")
+    out.insert("minecraft:hay_block", "Hay Bale")
+    out.insert("minecraft:redstone", "Redstone Dust")
+    out.insert("minecraft:slime_ball", "Slimeball")
+    out.insert("#minecraft:logs", "Any Log")
+    out.insert("#minecraft:planks", "Any Planks")
+    out.insert("#minecraft:saplings", "Any Sapling")
+    out.insert("#minecraft:leaves", "Any Leaves")
+    out.insert("#minecraft:wool", "Any Wool")
+    out
+}
+
+priv fn cat_is_path_byte(b: u8, first: bool) -> bool {
+    if b >= 'a' && b <= 'z' {
+        return true
+    }
+    if b >= '0' && b <= '9' {
+        return true
+    }
+    if b == '_' || b == '-' {
+        return true
+    }
+    if !first && (b == '.' || b == '/') {
+        return true
+    }
+    false
+}
+
+priv fn cat_local_path(item: str) -> str fails { kit.ToolError } {
+    if item.contains("..") {
+        fail kit.tool_err("Invalid item identifier '$item'")
+    }
+    let parts: Vec<str> = item.split(":")
+    if parts.len() != 2u64 {
+        fail kit.tool_err("Invalid item identifier '$item'")
+    }
+    let head: [u8] = std.bytes.of_str(parts[0])
+    if head.len() == 0u64 || !cat_is_path_byte(head[0], true) {
+        fail kit.tool_err("Invalid item identifier '$item'")
+    }
+    let i: u64 = 1u64
+    while i < head.len() {
+        if !cat_is_path_byte(head[i], false) || head[i] == '/' {
+            fail kit.tool_err("Invalid item identifier '$item'")
+        }
+        i += 1u64
+    }
+    let tail: [u8] = std.bytes.of_str(parts[1])
+    if tail.len() == 0u64 {
+        fail kit.tool_err("Invalid item identifier '$item'")
+    }
+    let j: u64 = 0u64
+    while j < tail.len() {
+        if !cat_is_path_byte(tail[j], false) {
+            fail kit.tool_err("Invalid item identifier '$item'")
+        }
+        j += 1u64
+    }
+    let path: str = parts[1].clone()
+    for seg in path.split("/") {
+        if seg.len() == 0u64 || kit.slice_str(seg, 0u64, 1u64) == "." {
+            fail kit.tool_err("Invalid item path '$item'")
+        }
+    }
+    path
+}
+
+priv fn cat_local_path_ok(item: str) -> str {
+    let parts: Vec<str> = item.split(":")
+    parts[parts.len() - 1u64].clone()
+}
+
+priv fn cat_json_strs(items: Vec<str>) -> std.json.Value {
+    let out: Vec<std.json.Value> = []
+    for s in items {
+        out.push(kit.json_str(s))
+    }
+    kit.json_list(move out)
+}
+
+priv fn cat_nutrient_labels(nutrients: Vec<str>) -> str {
+    let labels: Vec<str> = []
+    for n in nutrients {
+        labels.push(kit.nutrient_label(n) ?? n.clone())
+    }
+    catalog.craft_join(labels, ", ")
+}
+
+priv fn cat_tooltip_for(rec: CatRecord, mut lang: Map<str, str>) {
+    let path: str = cat_local_path_ok(rec.id).replace("/", ".")
+    if rec.cuisine != "" { lang.insert("tooltip.techarium.cuisine.$path", "Cuisine: ${kit.cuisine_label(rec.cuisine) ?? rec.cuisine.clone()}") }
+    if rec.nutrients.len() > 0u64 { lang.insert("tooltip.techarium.nutrients.$path", "Nutrients: ${cat_nutrient_labels(rec.nutrients)}") }
+    if rec.id == "techarium:custom_sandwich" { lang.insert("tooltip.techarium.custom_sandwich", "Combine any bread, 1-4 fillings, and sauces") }
+}
+
+priv fn cat_translations(manifest: CatManifest, crops: Vec<catalog.CropDef>, kitchen: Vec<catalog.KitchenDef>, guide: Option<GuideDoc>) -> Map<str, str> {
+    let lang: Map<str, str> = cat_keys()
+    for rec in manifest.blocks {
+        let key: str = rec.id.replace(":", ".").replace("/", ".")
+        lang.insert("item.$key", rec.name.clone())
+        lang.insert("acquisition.$key", rec.acquisition.clone())
+        lang.insert("block.$key", rec.name.clone())
+        cat_tooltip_for(rec, mut lang)
+    }
+    for rec in manifest.items {
+        let key: str = rec.id.replace(":", ".").replace("/", ".")
+        lang.insert("item.$key", rec.name.clone())
+        lang.insert("acquisition.$key", rec.acquisition.clone())
+        cat_tooltip_for(rec, mut lang)
+    }
+    for c in crops {
+        let identity: str = c.id.replace(":", ".")
+        lang.insert("guide.techarium.crop.$identity", c.name.clone())
+        let stem: str = cat_local_path_ok(c.id).replace("/", ".")
+        let stages: Vec<str> = ["Planted", "Growing", "Maturing", "Ready to Harvest"]
+        let s: u64 = 0u64
+        while s < 4u64 {
+            lang.insert("block.techarium.crop_${stem}_$s", "${c.name} (${stages[s].clone()})")
+            s += 1u64
+        }
+    }
+    for r in kitchen {
+        let identity: str = r.id.replace(":", ".")
+        lang.insert("guide.techarium.recipe.$identity", r.name.clone())
+    }
+    match guide {
+        .Some(g) => {
+            for k in g.labels.keys() {
+                match g.labels.lookup(k.clone()) {
+                    .Some(v) => lang.insert("guide.techarium.$k", v),
+                    .None => assert false
+                }
+            }
+            for a in g.articles {
+                lang.insert("guide.techarium.${a.id}.title", a.title.clone())
+                lang.insert("guide.techarium.${a.id}.body", a.body.clone())
+            }
+        },
+        .None => {}
+    }
+    lang
+}

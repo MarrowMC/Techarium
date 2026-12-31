@@ -1,0 +1,48 @@
+namespace kit
+
+// Subprocess helpers for Techarium native tooling.
+
+pub fn exit_code(exit: std.sys.Exit) -> u8 {
+    match exit {
+        .Code { code } => code,
+        .Signal { number } => (128u16 + number.to_u16()).to_u8(),
+        .Unknown => 1u8
+    }
+}
+
+pub fn run_capture(program: str, args: Vec<str>, cwd: str, timeout_ms: u64) -> std.sys.Output needs { std.sys.Process } fails { ToolError } {
+    let cmd: std.sys.Command = std.sys.command(program)
+    let i: u64 = 0u64
+    while i < args.len() {
+        std.sys.arg(mut cmd, args[i].clone())
+        i += 1u64
+    }
+    if cwd.len() > 0u64 {
+        std.sys.in_dir(mut cmd, cwd)
+    }
+    if timeout_ms > 0u64 {
+        std.sys.timeout(mut cmd, timeout_ms * 1_000_000u64)
+    }
+    try {
+        std.sys.Process.run_status(cmd)?
+    } catch {
+        e => fail io_err("run $program", e)
+    }
+}
+
+pub fn run_checked(program: str, args: Vec<str>, cwd: str) -> str needs { std.sys.Process } fails { ToolError } {
+    let out: std.sys.Output = run_capture(program, args, cwd, 0u64)?
+    if out.timed_out {
+        fail tool_err("$program timed out")
+    }
+    let code: u8 = exit_code(out.status)
+    if code != 0u8 {
+        let detail: str = std.text.trim(out.stderr)
+        if detail.len() == 0u64 {
+            detail = std.text.trim(out.stdout)
+        }
+        fail tool_err("$program failed (exit $code): $detail")
+    }
+    out.stdout
+}
+

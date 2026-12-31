@@ -1,0 +1,329 @@
+namespace farm_art
+
+// Model JSON encoding, face culling and texture tables.
+priv struct Uv4 {
+    pub u0: N
+    pub v0: N
+    pub u1: N
+    pub v1: N
+}
+
+priv struct Proj {
+    pub west: Uv4
+    pub east: Uv4
+    pub down: Uv4
+    pub up: Uv4
+    pub north: Uv4
+    pub south: Uv4
+}
+
+priv fn projection(x: N, y: N, z: N, tx: N, ty: N, tz: N) -> Proj {
+    Proj {
+        west: Uv4 { u0: z, v0: nsub16(ty), u1: tz, v1: nsub16(y) },
+        east: Uv4 { u0: nsub16(tz), v0: nsub16(ty), u1: nsub16(z), v1: nsub16(y) },
+        down: Uv4 { u0: x, v0: nsub16(tz), u1: tx, v1: nsub16(z) },
+        up: Uv4 { u0: x, v0: z, u1: tx, v1: tz },
+        north: Uv4 { u0: nsub16(tx), v0: nsub16(ty), u1: nsub16(x), v1: nsub16(y) },
+        south: Uv4 { u0: x, v0: nsub16(ty), u1: tx, v1: nsub16(y) },
+    }
+}
+
+priv struct FaceSlot {
+    pub set: bool
+    pub sw: Swatch
+}
+
+priv struct Part {
+    pub fx: N
+    pub fy: N
+    pub fz: N
+    pub tx: N
+    pub ty: N
+    pub tz: N
+    pub panel: bool
+    pub shade_off: bool
+    pub has_rot: bool
+    pub raxis: str
+    pub rangle: N
+    pub rox: N
+    pub roy: N
+    pub roz: N
+    pub sides: Vec<str>
+    pub faces: Vec<FaceSlot>
+}
+
+// Bare material names preserve texel density. Swatches stretch to fit.
+priv fn uv_in_range(u: Uv4) -> bool {
+    nval(u.u0) >= 0.0 && nval(u.u0) <= 16.0 && nval(u.u1) >= 0.0 && nval(u.u1) <= 16.0 && nval(u.v0) >= 0.0 && nval(u.v0) <= 16.0 && nval(u.v1) >= 0.0 && nval(u.v1) <= 16.0
+}
+
+priv fn sw_in_range(s: Swatch) -> bool {
+    nval(s.u0) >= 0.0 && nval(s.u0) <= 16.0 && nval(s.u1) >= 0.0 && nval(s.u1) <= 16.0 && nval(s.v0) >= 0.0 && nval(s.v0) <= 16.0 && nval(s.v1) >= 0.0 && nval(s.v1) <= 16.0
+}
+
+priv fn resolve_face(opt: FaceOpt, mat: FaceMat, proj: Uv4) -> FaceSlot {
+    if opt.mode == 1u8 {
+        return FaceSlot { set: false, sw: sw_full("") }
+    }
+    if opt.mode == 3u8 {
+        assert sw_in_range(opt.sw)
+        return FaceSlot { set: true, sw: Swatch { name: opt.sw.name.clone(), u0: opt.sw.u0, v0: opt.sw.v0, u1: opt.sw.u1, v1: opt.sw.v1 } }
+    }
+    if opt.mode == 2u8 {
+        assert uv_in_range(proj)
+        return FaceSlot { set: true, sw: Swatch { name: opt.name.clone(), u0: proj.u0, v0: proj.v0, u1: proj.u1, v1: proj.v1 } }
+    }
+    if mat.is_sw {
+        assert sw_in_range(mat.sw)
+        return FaceSlot { set: true, sw: Swatch { name: mat.sw.name.clone(), u0: mat.sw.u0, v0: mat.sw.v0, u1: mat.sw.u1, v1: mat.sw.v1 } }
+    }
+    assert uv_in_range(proj)
+    FaceSlot { set: true, sw: Swatch { name: mat.name.clone(), u0: proj.u0, v0: proj.v0, u1: proj.u1, v1: proj.v1 } }
+}
+
+priv fn hidden(fx: f64, fy: f64, fz: f64, tx: f64, ty: f64, tz: f64, parts: Vec<Part>, solid: Vec<bool>, axis: u64, positive: bool) -> bool {
+    let plane: f64 = if positive { if axis == 0u64 { tx } else if axis == 1u64 { ty } else { tz } } else { if axis == 0u64 { fx } else if axis == 1u64 { fy } else { fz } }
+    let i: u64 = 0u64
+    while i < parts.len() {
+        if solid[i] {
+            let ox: f64 = nval(parts[i].fx)
+            let oy: f64 = nval(parts[i].fy)
+            let oz: f64 = nval(parts[i].fz)
+            let px: f64 = nval(parts[i].tx)
+            let py: f64 = nval(parts[i].ty)
+            let pz: f64 = nval(parts[i].tz)
+            let lo: f64 = if axis == 0u64 { ox } else if axis == 1u64 { oy } else { oz }
+            let hi: f64 = if axis == 0u64 { px } else if axis == 1u64 { py } else { pz }
+            let enters: bool = if positive { lo <= plane && plane < hi } else { lo < plane && plane <= hi }
+            if enters {
+                let covers: bool = if axis == 0u64 { oy <= fy && ty <= py && oz <= fz && tz <= pz } else if axis == 1u64 { ox <= fx && tx <= px && oz <= fz && tz <= pz } else { ox <= fx && tx <= px && oy <= fy && ty <= py }
+                if covers {
+                    return true
+                }
+            }
+        }
+        i += 1u64
+    }
+    false
+}
+
+priv struct Encoded {
+    pub json: str
+    pub keys: Vec<str>
+    pub names: Vec<str>
+}
+
+priv fn encode_solids(mats_opaque: Vec<str>, m: Model) -> Vec<str> {
+    let solid_set: Vec<str> = Vec.new<str>()
+    let k: u64 = 0u64
+    while k < mats_opaque.len() {
+        solid_set.push(mats_opaque[k].clone())
+        k += 1u64
+    }
+    let tkeys: [str] = m.tiles.keys_view()
+    let k2: u64 = 0u64
+    while k2 < tkeys.len() {
+        let is_op: bool = match m.tiles.get_view(tkeys[k2]) {
+            .Some { value } => tile_opaque(value),
+            .None => false
+        }
+        if is_op && !solid_set.contains(tkeys[k2]) {
+            solid_set.push(tkeys[k2].clone())
+        }
+        k2 += 1u64
+    }
+    solid_set
+}
+priv fn encode_solid_flags(m: Model, solid_set: Vec<str>) -> Vec<bool> {
+    let solid: Vec<bool> = Vec.new<bool>()
+    let p: u64 = 0u64
+    while p < m.parts.len() {
+        let faces: u64 = m.parts[p].faces.len()
+        let ok: bool = faces == 6u64
+        let q: u64 = 0u64
+        let all_op: bool = true
+        while q < faces {
+            if m.parts[p].faces[q].set {
+                if !solid_set.contains(m.parts[p].faces[q].sw.name) {
+                    all_op = false
+                }
+            } else {
+                all_op = false
+            }
+            q += 1u64
+        }
+        solid.push(ok && all_op)
+        p += 1u64
+    }
+    solid
+}
+priv fn cull_face(fx: f64, fy: f64, fz: f64, tx: f64, ty: f64, tz: f64, parts: Vec<Part>, solid: Vec<bool>, side: str, panel: bool) -> bool {
+    let axis: u64 = if side == "west" || side == "east" { 0u64 } else if side == "down" || side == "up" { 1u64 } else { 2u64 }
+    let positive: bool = side == "east" || side == "up" || side == "south"
+    if panel {
+        false
+    } else {
+        hidden(fx, fy, fz, tx, ty, tz, parts, solid, axis, positive)
+    }
+}
+priv fn encode_face(m: Model, e2: u64, f2: u64, side: str, axis: u64, positive: bool, key_of: Map<str, str>) -> str {
+    let tkey: str = match key_of.lookup(m.parts[e2].faces[f2].sw.name.clone()) {
+        .Some { value } => value.clone(),
+        .None => {
+            assert false
+            ""
+        }
+    }
+    assert sw_in_range(m.parts[e2].faces[f2].sw)
+    let faces_json: str = ""
+    faces_json.push("\"")
+    faces_json.push(side)
+    faces_json.push("\":{\"texture\":\"#")
+    faces_json.push(tkey)
+    faces_json.push("\",\"uv\":[")
+    faces_json.push(nj(m.parts[e2].faces[f2].sw.u0))
+    faces_json.push(",")
+    faces_json.push(nj(m.parts[e2].faces[f2].sw.v0))
+    faces_json.push(",")
+    faces_json.push(nj(m.parts[e2].faces[f2].sw.u1))
+    faces_json.push(",")
+    faces_json.push(nj(m.parts[e2].faces[f2].sw.v1))
+    faces_json.push("]")
+    if !m.parts[e2].panel && !m.parts[e2].has_rot {
+        let limv: f64 = if positive { if axis == 0u64 { nval(m.parts[e2].tx) } else if axis == 1u64 { nval(m.parts[e2].ty) } else { nval(m.parts[e2].tz) } } else { if axis == 0u64 { nval(m.parts[e2].fx) } else if axis == 1u64 { nval(m.parts[e2].fy) } else { nval(m.parts[e2].fz) } }
+        let want: f64 = if positive { 16.0 } else { 0.0 }
+        if limv == want {
+            faces_json.push(",\"cullface\":\"")
+            faces_json.push(side)
+            faces_json.push("\"")
+        }
+    }
+    faces_json.push("}")
+    faces_json
+}
+priv fn encode_element(m: Model, e2: u64, solid: Vec<bool>, key_of: Map<str, str>) -> str {
+    let faces_json: str = ""
+    let count: u64 = 0u64
+    let f2: u64 = 0u64
+    while f2 < m.parts[e2].faces.len() {
+        if m.parts[e2].faces[f2].set {
+            let side: str = m.parts[e2].sides[f2].clone()
+            let axis: u64 = if side == "west" || side == "east" { 0u64 } else if side == "down" || side == "up" { 1u64 } else { 2u64 }
+            let positive: bool = side == "east" || side == "up" || side == "south"
+            if !cull_face(nval(m.parts[e2].fx), nval(m.parts[e2].fy), nval(m.parts[e2].fz), nval(m.parts[e2].tx), nval(m.parts[e2].ty), nval(m.parts[e2].tz), m.parts, solid, side, m.parts[e2].panel) {
+                if count > 0u64 {
+                    faces_json.push(",")
+                }
+                faces_json.push(encode_face(m, e2, f2, side, axis, positive, key_of))
+                count += 1u64
+            }
+        }
+        f2 += 1u64
+    }
+    if count == 0u64 {
+        return ""
+    }
+    let elem: str = ""
+    elem.push("{\"from\":[")
+    elem.push(nj(m.parts[e2].fx))
+    elem.push(",")
+    elem.push(nj(m.parts[e2].fy))
+    elem.push(",")
+    elem.push(nj(m.parts[e2].fz))
+    elem.push("],\"to\":[")
+    elem.push(nj(m.parts[e2].tx))
+    elem.push(",")
+    elem.push(nj(m.parts[e2].ty))
+    elem.push(",")
+    elem.push(nj(m.parts[e2].tz))
+    elem.push("]")
+    if m.parts[e2].panel && m.parts[e2].shade_off {
+        elem.push(",\"shade\":false")
+    }
+    if m.parts[e2].has_rot {
+        elem.push(",\"rotation\":{\"origin\":[")
+        elem.push(nj(m.parts[e2].rox))
+        elem.push(",")
+        elem.push(nj(m.parts[e2].roy))
+        elem.push(",")
+        elem.push(nj(m.parts[e2].roz))
+        elem.push("],\"axis\":\"")
+        elem.push(m.parts[e2].raxis)
+        elem.push("\",\"angle\":")
+        elem.push(nj(m.parts[e2].rangle))
+        elem.push("}")
+    }
+    if !m.parts[e2].panel && m.parts[e2].shade_off {
+        elem.push(",\"shade\":false")
+    }
+    elem.push(",\"faces\":{")
+    elem.push(faces_json)
+    elem.push("}}")
+    elem
+}
+priv fn encode_textures(m: Model, solid: Vec<bool>, mut key_of: Map<str, str>, mut keys: Vec<str>, mut names: Vec<str>) -> str {
+    let tex_json: str = ""
+    tex_json.push("\"particle\":\"techarium:block/")
+    tex_json.push(m.particle)
+    tex_json.push("\"")
+    let e: u64 = 0u64
+    while e < m.parts.len() {
+        let part: u64 = e
+        let f: u64 = 0u64
+        while f < m.parts[part].faces.len() {
+            if m.parts[part].faces[f].set {
+                let side: str = m.parts[part].sides[f].clone()
+                if !cull_face(nval(m.parts[part].fx), nval(m.parts[part].fy), nval(m.parts[part].fz), nval(m.parts[part].tx), nval(m.parts[part].ty), nval(m.parts[part].tz), m.parts, solid, side, m.parts[part].panel) {
+                    let tname: str = m.parts[part].faces[f].sw.name.clone()
+                    match key_of.lookup(tname.clone()) {
+                        .Some { .. } => {},
+                        .None => {
+                            let tkey: str = "t"
+                            tkey.push_u64(keys.len())
+                            key_of.insert(tname.clone(), tkey.clone())
+                            keys.push(tkey.clone())
+                            names.push(tname.clone())
+                            tex_json.push(",\"")
+                            tex_json.push(tkey)
+                            tex_json.push("\":\"techarium:block/")
+                            tex_json.push(tname)
+                            tex_json.push("\"")
+                        }
+                    }
+                }
+            }
+            f += 1u64
+        }
+        e += 1u64
+    }
+    tex_json
+}
+priv fn model_encode(m: Model, mats_opaque: Vec<str>) -> Encoded {
+    let solid_set: Vec<str> = encode_solids(mats_opaque, m)
+    let solid: Vec<bool> = encode_solid_flags(m, solid_set)
+    let key_of: Map<str, str> = Map.new<str, str>()
+    let keys: Vec<str> = Vec.new<str>()
+    let names: Vec<str> = Vec.new<str>()
+    let tex_json: str = encode_textures(m, solid, mut key_of, mut keys, mut names)
+    let elems: str = ""
+    let e2: u64 = 0u64
+    while e2 < m.parts.len() {
+        let elem_json: str = encode_element(m, e2, solid, key_of)
+        if elem_json.len() > 0u64 {
+            if elems.len() > 0u64 {
+                elems.push(",")
+            }
+            elems.push(elem_json)
+        }
+        e2 += 1u64
+    }
+    let out: str = "{\"parent\":\"minecraft:block/block\",\"ambientocclusion\":"
+    out.push(if m.foliage { "false" } else { "true" })
+    out.push(",\"textures\":{")
+    out.push(tex_json)
+    out.push("},\"elements\":[")
+    out.push(elems)
+    out.push("]}")
+    Encoded { json: move out, keys: move keys, names: move names }
+}
+

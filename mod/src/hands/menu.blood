@@ -1,0 +1,67 @@
+namespace techarium
+
+// player_slot_get is the command mirror. player_menu_slots calls the server
+// synchronously. Menu 0 is the player's own inventory even with a chest open.
+// Resolve Inventory indices from slot metadata, never GUI display positions.
+fn inventory_menu(pid: u32) -> Option<[marrow.ServerMenuSlot; 36]> needs { marrow.WorldRead } {
+    let info = marrow.WorldRead.player_menu_info(pid, 0)?
+    if info.container_id != 0 || (info.flags & marrow.SERVER_MENU_FLAG_IS_INV_MENU) == 0
+        || (info.flags & marrow.SERVER_MENU_FLAG_STILL_VALID) == 0
+        || info.slot_count < 36 || info.slot_count > marrow.MENU_MAX_SLOTS { return .None }
+    let menu = Vec.filled<marrow.ServerMenuSlot>(info.slot_count.to_u64(), marrow.server_menu_slot_empty())
+    if marrow.WorldRead.player_menu_slots(pid, 0, mut menu.view_of_mut()) != info.slot_count { return .None }
+    let slots = [marrow.server_menu_slot_empty(); 36]
+    let found = 0u64
+    for entry in menu {
+        let i = entry.container_slot.to_u64()
+        if i >= slots.len() || (entry.flags & marrow.MENU_SLOT_FLAG_PLAYER_INV) == 0 { continue }
+        if slots[i].flags != 0 { return .None }
+        slots[i] = entry
+        found += 1
+    }
+    if found != slots.len() { return .None }
+    .Some(slots)
+}
+
+// Menu records carry the actual item and amount. The matching mirror adds
+// the component ID, which the menu's per-call equality groups cannot supply.
+priv fn plain_snapshot(slot: marrow.ServerMenuSlot, stack: marrow.StackHandle) -> bool {
+    stack.aux_val == 0 && slot.item_hash == stack.key.bits && slot.count.to_i64() == stack.amount
+}
+
+fn prepare_hand(pid: u32, hand: farm.HandJournal, before: [marrow.StackHandle], after: [marrow.StackHandle])
+    -> Result<str, str> needs { marrow.WorldRead } {
+    if hand.pending() { return .Err("Check /techarium receipt before another transfer.") }
+    let .Some(who) = player_info(pid) else { return .Err("The grower is unavailable.") }
+    let .Some(slots) = inventory_menu(pid) else { return .Err("Could not read your inventory. Try again.") }
+    let excluded = marrow.MENU_SLOT_FLAG_FAKE | marrow.MENU_SLOT_FLAG_RESULT
+        | marrow.MENU_SLOT_FLAG_NON_INTERACTIVE | marrow.MENU_SLOT_FLAG_DESTROY_ITEM
+    for i in 0..slots.len() {
+        if before[i] == after[i] { continue }
+        let s = slots[i]
+        if !plain_snapshot(s, before[i]) || s.count > s.max_stack.to_u32() {
+            return .Err("Inventory slot ${i + 1} changed. Try again.")
+        }
+        let debit = after[i].amount < before[i].amount
+        if (s.flags & excluded) != 0 || (s.flags & marrow.MENU_SLOT_FLAG_ACTIVE) == 0
+            || (debit && (s.flags & marrow.MENU_SLOT_FLAG_MAY_PICKUP) == 0)
+            || (!debit && ((s.flags_ex.to_u16() & marrow.MENU_SLOT_EX_MAY_PLACE_GENERIC) == 0
+                || after[i].amount > s.max_stack.to_i64())) {
+            return .Err("Inventory slot ${i + 1} cannot make this transfer.")
+        }
+    }
+    .Ok(move who.uid)
+}
+
+// Never write a compensating stack. In the live SDK true means accepted by
+// the ring. Keep the exact accepted prefix for a later, independent read.
+fn queue_hand(pid: u32, actor: str, slot: u64, item: str, before: marrow.StackHandle,
+    after: marrow.StackHandle, mut hand: farm.HandJournal) -> bool needs { marrow.WorldWrite } {
+    let edit = farm.HandWrite {
+        slot: slot.to_u16(), item: item.clone(), before: before.amount.to_u32(), after: after.amount.to_u32()
+    }
+    if !marrow.WorldWrite.set_player_slot(pid, edit.slot, after) { return false }
+    if hand.writes.is_empty() { hand.actor = actor.clone() }
+    hand.writes.push(move edit)
+    true
+}

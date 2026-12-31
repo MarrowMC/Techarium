@@ -1,0 +1,78 @@
+namespace techarium
+
+priv struct GuideBadge {
+    revision: u64 = 0
+    heading: str = ""
+    key: str = ""
+    lines: GuideLines = GuideLines {}
+}
+
+// The keybind table uses the hash of the translation key, whereas the
+// activation API also accepts the pack's namespace:path hash. Never claim G
+// is still bound when the user has changed or cleared the shortcut.
+priv fn guide_key_label() -> str needs { marrow.Input } {
+    let hash = marrow.channel_hash("key.techarium.open_guide")
+    let rows: [marrow.KeybindInfo; 16] = [marrow.keybind_info_empty(); 16]
+    let size = marrow.Input.keybind_count()
+    let start = 0u32
+    while start < size {
+        let count = marrow.Input.keybinds(start, mut rows)
+        if count == 0 || count > 16 { break }
+        for i in 0u32..count {
+            let row = rows[i.to_u64()]
+            if row.id_hash != hash { continue }
+            if (row.flags & marrow.KEYBIND_FLAG_UNBOUND) != 0 { return "" }
+            let bytes: [u8; 128] = [0; 128]
+            let n = marrow.Input.keybind_text(start + i, marrow.KEYBIND_TEXT_KEY_LABEL, mut bytes).to_u64()
+            if n == 0 || n > bytes.len() { return "" }
+            let .Ok(name) = try std.text.from_utf8_slice(bytes[0..n]) else { return "" }
+            let chord: str = ""
+            if (row.mod_mask & marrow.KEYBIND_MOD_CTRL) != 0 { chord.push("Ctrl+") }
+            if (row.mod_mask & marrow.KEYBIND_MOD_ALT) != 0 { chord.push("Alt+") }
+            if (row.mod_mask & marrow.KEYBIND_MOD_SHIFT) != 0 { chord.push("Shift+") }
+            if (row.mod_mask & marrow.KEYBIND_MOD_SUPER) != 0 { chord.push("Super+") }
+            return "[$chord$name]"
+        }
+        start += count
+    }
+    ""
+}
+
+// This HUD is passive. It never senses a widget, captures a click, asks
+// about a target or infers a new event from an unchanged string.
+priv fn guide_card(mut badge: GuideBadge, status: str) needs { marrow.Input, marrow.Assets, marrow.Ui } {
+    let (sw, sh) = marrow.Ui.viewport()
+    let panel = echo.Panel {
+        width: 176.0f32, height: 32.0f32, min_width: 160.0f32, min_height: 32.0f32,
+        // Vanilla stacks recipe, advancement and effect notices on the right.
+        horizontal: .Start, vertical: .Start
+    }
+    let safe = echo.Insets { left: 6.0f32, right: 6.0f32, top: 6.0f32, bottom: 68.0f32 }
+    let .Some(r) = panel.place(sw, sh, safe) else { return }
+    let revision = marrow.Input.keybinds_revision()
+    if revision != badge.revision || badge.heading.is_empty() {
+        badge.heading = guide_translation("guide.techarium.card", "Last field report")
+        badge.key = guide_key_label()
+        badge.revision = revision
+    }
+    guide_wrap(mut badge.lines, status, r.w - 40.0f32)
+    if badge.lines.rows.is_empty() { return }
+    let h = 32.0f32
+    ui_toast(marrow.rect(r.x, r.y, r.w, h))
+    ui_slot(r.x + 7.0f32, r.y + 7.0f32, false)
+    // Center the 14x14 sprout inside the 16x16 slot interior (1px margin all around).
+    guide_sprout(r.x + 9.0f32, r.y + 9.0f32)
+    let key_w = if badge.key.is_empty() { 0.0f32 } else { std.num.min(r.w * 0.35f32, guide_ink_width(badge.key)) }
+    let text_x = r.x + 29.0f32
+    let text_right = r.x + r.w - 8.0f32
+    // Match vanilla toast vertical rhythm: title at +7, body at +18 inside 32px height.
+    let title_w = text_right - text_x - (if key_w > 0.0f32 { key_w + 6.0f32 } else { 0.0f32 })
+    guide_clip("guide.card.title", badge.heading, text_x, r.y + 7.0f32, title_w, UI_INK)
+    if key_w > 0.0f32 {
+        guide_clip("guide.card.key", badge.key, text_right - key_w, r.y + 7.0f32, key_w + 2.0f32, UI_INK_FAINT)
+    }
+    let more = badge.lines.rows.len() > 1
+    let width = text_right - text_x - (if more { 11.0f32 } else { 0.0f32 })
+    guide_clip("guide.card.one", badge.lines.rows[0], text_x, r.y + 18.0f32, width, UI_INK_MUTED)
+    if more { guide_print("guide.card.more", "...", text_x + width + 1.0f32, r.y + 18.0f32, UI_INK_FAINT) }
+}

@@ -1,0 +1,1527 @@
+{
+  "recipes": [
+    {
+      "id": "techarium:butter_croissant",
+      "name": "Butter Croissant",
+      "station": "oven",
+      "output": "techarium:butter_croissant",
+      "count": 2,
+      "ticks": 220,
+      "inputs": [
+        {
+          "item": "techarium:dough",
+          "count": 1
+        },
+        {
+          "item": "techarium:butter",
+          "count": 2
+        },
+        {
+          "item": "minecraft:milk_bucket",
+          "count": 1,
+          "returns": "minecraft:bucket"
+        },
+        {
+          "item": "minecraft:sugar",
+          "count": 1
+        }
+      ],
+      "nutrition": 9,
+      "cuisine": "european",
+      "course": "bread",
+      "nutrients": [
+        "grain",
+        "dairy_oil"
+      ],
+      "saturation": 76,
+      "consume_ticks": 28
+    },
+    {
+      "id": "techarium:pain_au_chocolat",
+      "name": "Pain au Chocolat",
+      "station": "oven",
+      "output": "techarium:pain_au_chocolat",
+      "count": 2,
+      "ticks": 220,
+      "inputs": [
+        {
+          "item": "techarium:dough",
+          "count": 1
+        },
+        {
+          "item": "techarium:chocolate",
+          "count": 1
+        },
+        {
+          "item": "techarium:butter",
+          "count": 1
+        }
+      ],
+      "nutrition": 10,
+      "cuisine": "european",
+      "course": "bread",
+      "nutrients": [
+        "grain",
+        "dairy_oil"
+      ],
+      "saturation": 78,
+      "consume_ticks": 28
+    },
+    {
+      "id": "techarium:french_onion_soup",
+      "name": "French Onion Soup",
+      "station": "vat",
+      "output": "techarium:french_onion_soup",
+      "count": 1,
+      "ticks": 150,
+      "inputs": [
+        {
+          "item": "techarium:onion",
+          "count": 3
+        },
+        {
+          "item": "techarium:butter",
+          "count": 1
+        },
+        {
+          "item": "techarium:cheese",
+          "count": 1
+        },
+        {
+          "item": "minecraft:bread",
+          "count": 1
+        },
+        {
+          "item": "minecraft:bowl",
+          "count": 1
+        }
+      ],
+      "nutrition": 9,
+      "cuisine": "european",
+      "course": "soup",
+      "nutrients": [
+        "vegetable",
+        "dairy_oil",
+        "grain"
+      ],
+      "saturation": 78,
+      "consume_ticks": 32,
+      "container": "minecraft:bowl",
+      "effects": [
+        "warmth"
+      ]
+    },
+    {
+      "id": "techarium:provencal_ratatouille",
+      "name": "Provencal Ratatouille",
+      "station": "vat",
+      "output": "techarium:provencal_ratatouille",
+      "count": 1,
+      "ticks": 150,
+      "inputs": [
+        {
+          "item": "techarium:eggplant",
+          "count": 1
+        },
+        {
+          "item": "techarium:zucchini",
+          "count": 1
+        },
+        {
+          "item": "techarium:tomato",
+          "count": 1
+        },
+        {
+          "item": "techarium:pepper",
+          "count": 1
+        },
+        {
+          "item": "techarium:onion",
+          "count": 1
+        },
+        {
+          "item": "techarium:herbs",
+          "count": 1
+        },
+        {
+          "item": "minecraft:bowl",
+          "count": 1
+        }
+      ],
+      "nutrition": 8,
+      "cuisine": "european",
+      "course": "curry_stew",
+      "nutrients": [
+        "vegetable"
+      ],
+      "saturation": 68,
+      "consume_ticks": 36,
+      "container": "minecraft:bowl",
+      "effects": [
+        "vitality"
+      ]
+    },
+    {
+      "id": "techarium:boeuf_bourguignon",
+      "name": "Boeuf Bourguignon",
+      "station": "vat",
+      "output": "techarium:boeuf_bourguignon",
+      "count": 1,
+      "ticks": 180,
+      "inputs": [
+        {
+          "item": "minecraft:beef",
+          "count": 1
+        },
+        {
+          "item": "minecraft:carrot",
+          "count": 1
+        },
+        {
+          "item": "techarium:onion",
+          "count": 1
+        },
+        {
+          "item": "minecraft:brown_mushroom",
+          "count": 1
+        },
+        {
+          "item": "techarium:grape_juice",
+          "count": 1,
+          "returns": "minecraft:glass_bottle"
+        },
+        {
+          "item": "minecraft:bowl",
+          "count": 1
+        }
+      ],
+      "nutrition": 12,
+      "cuisine": "european",
+      "course": "curry_stew",
+      "nutrients": [
+        "protein",
+        "vegetable"
+      ],
+      "saturation": 90,
+      "consume_ticks": 36,
+      "container": "minecraft:bowl",
+      "effects": [
+        "warmth",
+        "nourish"
+      ]
+    },
+    {
+      "id": "techarium:quiche_lorraine",
+      "name": "Quiche Lorraine",
+      "station": "oven",
+      "output": "techarium:quiche_lorraine",
+      "count": 1,
+      "ticks": 240,
+      "inputs": [
+        {
+          "item": "techarium:dough",
+          "count": 1
+        },
+        {
+          "item": "minecraft:egg",
+          "count": 2
+        },
+        {
+          "item": "techarium:cream",
+          "count": 1
+        },
+        {
+          "item": "techarium:cheese",
+          "count": 1
+        },
+        {
+          "item": "minecraft:porkchop",
+          "count": 1
+        }
+      ],
+      "nutrition": 11,
+      "cuisine": "european",
+      "course": "roast_grill",
+      "nutrients": [
+        "grain",
+        "protein",
+        "dairy_oil"
+      ],
+      "saturation": 86,
+      "consume_ticks": 36
+    },
+    {
+      "id": "techarium:sweet_crepes",
+      "name": "Sweet Crepes",
+      "station": "wok",
+      "output": "techarium:sweet_crepes",
+      "count": 2,
+      "ticks": 100,
+      "inputs": [
+        {
+          "item": "techarium:flour",
+          "count": 1
+        },
+        {
+          "item": "minecraft:egg",
+          "count": 1
+        },
+        {
+          "item": "minecraft:milk_bucket",
+          "count": 1,
+          "returns": "minecraft:bucket"
+        },
+        {
+          "item": "minecraft:sugar",
+          "count": 1
+        },
+        {
+          "item": "techarium:butter",
+          "count": 1
+        }
+      ],
+      "nutrition": 9,
+      "cuisine": "european",
+      "course": "sweet",
+      "nutrients": [
+        "grain",
+        "dairy_oil"
+      ],
+      "saturation": 74,
+      "consume_ticks": 28
+    },
+    {
+      "id": "techarium:savory_buckwheat_galette",
+      "name": "Savory Buckwheat Galette",
+      "station": "wok",
+      "output": "techarium:savory_buckwheat_galette",
+      "count": 1,
+      "ticks": 100,
+      "inputs": [
+        {
+          "item": "techarium:buckwheat_flour",
+          "count": 1
+        },
+        {
+          "item": "minecraft:egg",
+          "count": 1
+        },
+        {
+          "item": "techarium:cheese",
+          "count": 1
+        },
+        {
+          "item": "techarium:spinach",
+          "count": 1
+        }
+      ],
+      "nutrition": 9,
+      "cuisine": "european",
+      "course": "snack",
+      "nutrients": [
+        "grain",
+        "protein",
+        "vegetable"
+      ],
+      "saturation": 76,
+      "consume_ticks": 28
+    },
+    {
+      "id": "techarium:creme_brulee",
+      "name": "Creme Brulee",
+      "station": "oven",
+      "output": "techarium:creme_brulee",
+      "count": 1,
+      "ticks": 200,
+      "inputs": [
+        {
+          "item": "techarium:cream",
+          "count": 2
+        },
+        {
+          "item": "minecraft:egg",
+          "count": 1
+        },
+        {
+          "item": "minecraft:sugar",
+          "count": 1
+        },
+        {
+          "item": "techarium:vanilla_extract",
+          "count": 1,
+          "returns": "minecraft:glass_bottle"
+        }
+      ],
+      "nutrition": 10,
+      "cuisine": "european",
+      "course": "sweet",
+      "nutrients": [
+        "dairy_oil",
+        "protein"
+      ],
+      "saturation": 78,
+      "consume_ticks": 28
+    },
+    {
+      "id": "techarium:almond_macarons",
+      "name": "Almond Macarons",
+      "station": "oven",
+      "output": "techarium:almond_macarons",
+      "count": 3,
+      "ticks": 180,
+      "inputs": [
+        {
+          "item": "techarium:almond_flour",
+          "count": 1
+        },
+        {
+          "item": "minecraft:sugar",
+          "count": 2
+        },
+        {
+          "item": "minecraft:egg",
+          "count": 1
+        }
+      ],
+      "nutrition": 8,
+      "cuisine": "european",
+      "course": "sweet",
+      "nutrients": [
+        "grain",
+        "protein"
+      ],
+      "saturation": 68,
+      "consume_ticks": 28
+    },
+    {
+      "id": "techarium:bouillabaisse",
+      "name": "Harbor Bouillabaisse",
+      "station": "vat",
+      "output": "techarium:bouillabaisse",
+      "count": 1,
+      "ticks": 170,
+      "inputs": [
+        {
+          "item": "minecraft:cod",
+          "count": 1
+        },
+        {
+          "item": "minecraft:salmon",
+          "count": 1
+        },
+        {
+          "item": "techarium:tomato",
+          "count": 1
+        },
+        {
+          "item": "techarium:saffron",
+          "count": 1
+        },
+        {
+          "item": "techarium:garlic",
+          "count": 1
+        },
+        {
+          "item": "minecraft:bowl",
+          "count": 1
+        }
+      ],
+      "nutrition": 12,
+      "cuisine": "european",
+      "course": "soup",
+      "nutrients": [
+        "protein",
+        "vegetable",
+        "spice_ferment"
+      ],
+      "saturation": 88,
+      "consume_ticks": 32,
+      "container": "minecraft:bowl",
+      "effects": [
+        "warmth"
+      ]
+    },
+    {
+      "id": "techarium:coq_au_vin",
+      "name": "Coq au Vin",
+      "station": "vat",
+      "output": "techarium:coq_au_vin",
+      "count": 1,
+      "ticks": 180,
+      "inputs": [
+        {
+          "item": "minecraft:chicken",
+          "count": 1
+        },
+        {
+          "item": "techarium:grape_juice",
+          "count": 1,
+          "returns": "minecraft:glass_bottle"
+        },
+        {
+          "item": "minecraft:carrot",
+          "count": 1
+        },
+        {
+          "item": "techarium:onion",
+          "count": 1
+        },
+        {
+          "item": "minecraft:brown_mushroom",
+          "count": 1
+        },
+        {
+          "item": "minecraft:bowl",
+          "count": 1
+        }
+      ],
+      "nutrition": 12,
+      "cuisine": "european",
+      "course": "curry_stew",
+      "nutrients": [
+        "protein",
+        "vegetable"
+      ],
+      "saturation": 90,
+      "consume_ticks": 36,
+      "container": "minecraft:bowl",
+      "effects": [
+        "warmth"
+      ]
+    },
+    {
+      "id": "techarium:potato_gratin",
+      "name": "Potato Gratin",
+      "station": "oven",
+      "output": "techarium:potato_gratin",
+      "count": 1,
+      "ticks": 220,
+      "inputs": [
+        {
+          "item": "minecraft:potato",
+          "count": 2
+        },
+        {
+          "item": "techarium:cream",
+          "count": 1
+        },
+        {
+          "item": "techarium:cheese",
+          "count": 1
+        },
+        {
+          "item": "techarium:garlic",
+          "count": 1
+        }
+      ],
+      "nutrition": 10,
+      "cuisine": "european",
+      "course": "roast_grill",
+      "nutrients": [
+        "vegetable",
+        "dairy_oil"
+      ],
+      "saturation": 82,
+      "consume_ticks": 36
+    },
+    {
+      "id": "techarium:saffron_paella",
+      "name": "Saffron Paella",
+      "station": "vat",
+      "output": "techarium:saffron_paella",
+      "count": 1,
+      "ticks": 170,
+      "inputs": [
+        {
+          "item": "techarium:rice",
+          "count": 2
+        },
+        {
+          "item": "minecraft:chicken",
+          "count": 1
+        },
+        {
+          "item": "techarium:pepper",
+          "count": 1
+        },
+        {
+          "item": "techarium:pea",
+          "count": 1
+        },
+        {
+          "item": "techarium:saffron",
+          "count": 1
+        },
+        {
+          "item": "minecraft:water_bucket",
+          "count": 1,
+          "returns": "minecraft:bucket"
+        },
+        {
+          "item": "minecraft:bowl",
+          "count": 1
+        }
+      ],
+      "nutrition": 12,
+      "cuisine": "european",
+      "course": "rice",
+      "nutrients": [
+        "grain",
+        "protein",
+        "vegetable"
+      ],
+      "saturation": 90,
+      "consume_ticks": 36,
+      "container": "minecraft:bowl",
+      "effects": [
+        "nourish"
+      ]
+    },
+    {
+      "id": "techarium:andalusian_gazpacho",
+      "name": "Andalusian Gazpacho",
+      "station": "counter",
+      "output": "techarium:andalusian_gazpacho",
+      "count": 1,
+      "ticks": 25,
+      "inputs": [
+        {
+          "item": "techarium:tomato",
+          "count": 2
+        },
+        {
+          "item": "techarium:cucumber",
+          "count": 1
+        },
+        {
+          "item": "techarium:garlic",
+          "count": 1
+        },
+        {
+          "item": "techarium:vinegar",
+          "count": 1,
+          "returns": "minecraft:glass_bottle"
+        },
+        {
+          "item": "minecraft:bowl",
+          "count": 1
+        }
+      ],
+      "nutrition": 6,
+      "cuisine": "european",
+      "course": "soup",
+      "nutrients": [
+        "vegetable"
+      ],
+      "saturation": 58,
+      "consume_ticks": 32,
+      "container": "minecraft:bowl",
+      "effects": [
+        "vitality"
+      ]
+    },
+    {
+      "id": "techarium:patatas_bravas",
+      "name": "Patatas Bravas",
+      "station": "fryer",
+      "output": "techarium:patatas_bravas",
+      "count": 1,
+      "ticks": 140,
+      "inputs": [
+        {
+          "item": "minecraft:potato",
+          "count": 2
+        },
+        {
+          "item": "techarium:tomato_sauce",
+          "count": 1,
+          "returns": "techarium:jar"
+        },
+        {
+          "item": "techarium:mayo",
+          "count": 1,
+          "returns": "techarium:jar"
+        },
+        {
+          "item": "techarium:chili_flakes",
+          "count": 1
+        }
+      ],
+      "nutrition": 9,
+      "cuisine": "european",
+      "course": "snack",
+      "nutrients": [
+        "vegetable",
+        "spice_ferment",
+        "dairy_oil"
+      ],
+      "saturation": 74,
+      "consume_ticks": 28,
+      "effects": [
+        "zest"
+      ]
+    },
+    {
+      "id": "techarium:tortilla_espanola",
+      "name": "Tortilla Espanola",
+      "station": "wok",
+      "output": "techarium:tortilla_espanola",
+      "count": 1,
+      "ticks": 100,
+      "inputs": [
+        {
+          "item": "minecraft:potato",
+          "count": 2
+        },
+        {
+          "item": "minecraft:egg",
+          "count": 2
+        },
+        {
+          "item": "techarium:onion",
+          "count": 1
+        },
+        {
+          "item": "techarium:cooking_oil",
+          "count": 1,
+          "returns": "minecraft:glass_bottle"
+        }
+      ],
+      "nutrition": 10,
+      "cuisine": "european",
+      "course": "staple",
+      "nutrients": [
+        "vegetable",
+        "protein"
+      ],
+      "saturation": 80,
+      "consume_ticks": 36
+    },
+    {
+      "id": "techarium:pan_con_tomate",
+      "name": "Pan con Tomate",
+      "station": "counter",
+      "output": "techarium:pan_con_tomate",
+      "count": 1,
+      "ticks": 25,
+      "inputs": [
+        {
+          "item": "minecraft:bread",
+          "count": 1
+        },
+        {
+          "item": "techarium:tomato",
+          "count": 1
+        },
+        {
+          "item": "techarium:garlic",
+          "count": 1
+        },
+        {
+          "item": "techarium:cooking_oil",
+          "count": 1,
+          "returns": "minecraft:glass_bottle"
+        }
+      ],
+      "nutrition": 7,
+      "cuisine": "european",
+      "course": "snack",
+      "nutrients": [
+        "grain",
+        "vegetable"
+      ],
+      "saturation": 62,
+      "consume_ticks": 28
+    },
+    {
+      "id": "techarium:crema_catalana",
+      "name": "Crema Catalana",
+      "station": "oven",
+      "output": "techarium:crema_catalana",
+      "count": 1,
+      "ticks": 200,
+      "inputs": [
+        {
+          "item": "minecraft:milk_bucket",
+          "count": 1,
+          "returns": "minecraft:bucket"
+        },
+        {
+          "item": "minecraft:egg",
+          "count": 1
+        },
+        {
+          "item": "minecraft:sugar",
+          "count": 1
+        },
+        {
+          "item": "techarium:cinnamon",
+          "count": 1
+        }
+      ],
+      "nutrition": 9,
+      "cuisine": "european",
+      "course": "sweet",
+      "nutrients": [
+        "dairy_oil",
+        "protein",
+        "spice_ferment"
+      ],
+      "saturation": 74,
+      "consume_ticks": 28
+    },
+    {
+      "id": "techarium:bavarian_pretzel",
+      "name": "Bavarian Pretzel",
+      "station": "oven",
+      "output": "techarium:bavarian_pretzel",
+      "count": 2,
+      "ticks": 200,
+      "inputs": [
+        {
+          "item": "techarium:dough",
+          "count": 1
+        },
+        {
+          "item": "techarium:butter",
+          "count": 1
+        }
+      ],
+      "nutrition": 8,
+      "cuisine": "european",
+      "course": "bread",
+      "nutrients": [
+        "grain",
+        "dairy_oil"
+      ],
+      "saturation": 70,
+      "consume_ticks": 28
+    },
+    {
+      "id": "techarium:pork_schnitzel",
+      "name": "Pork Schnitzel",
+      "station": "fryer",
+      "output": "techarium:pork_schnitzel",
+      "count": 1,
+      "ticks": 130,
+      "inputs": [
+        {
+          "item": "minecraft:porkchop",
+          "count": 1
+        },
+        {
+          "item": "minecraft:egg",
+          "count": 1
+        },
+        {
+          "item": "techarium:panko",
+          "count": 1
+        },
+        {
+          "item": "techarium:lemon_juice",
+          "count": 1,
+          "returns": "minecraft:glass_bottle"
+        }
+      ],
+      "nutrition": 11,
+      "cuisine": "european",
+      "course": "roast_grill",
+      "nutrients": [
+        "protein",
+        "grain"
+      ],
+      "saturation": 86,
+      "consume_ticks": 36
+    },
+    {
+      "id": "techarium:bratwurst_sauerkraut",
+      "name": "Bratwurst Sauerkraut",
+      "station": "oven",
+      "output": "techarium:bratwurst_sauerkraut",
+      "count": 1,
+      "ticks": 220,
+      "inputs": [
+        {
+          "item": "minecraft:porkchop",
+          "count": 1
+        },
+        {
+          "item": "techarium:sauerkraut",
+          "count": 1,
+          "returns": "techarium:jar"
+        },
+        {
+          "item": "techarium:mustard_spread",
+          "count": 1,
+          "returns": "techarium:jar"
+        },
+        {
+          "item": "techarium:onion",
+          "count": 1
+        }
+      ],
+      "nutrition": 11,
+      "cuisine": "european",
+      "course": "roast_grill",
+      "nutrients": [
+        "protein",
+        "vegetable",
+        "spice_ferment"
+      ],
+      "saturation": 86,
+      "consume_ticks": 36
+    },
+    {
+      "id": "techarium:spatzle_cheese",
+      "name": "Cheese Spatzle",
+      "station": "vat",
+      "output": "techarium:spatzle_cheese",
+      "count": 1,
+      "ticks": 140,
+      "inputs": [
+        {
+          "item": "techarium:flour",
+          "count": 1
+        },
+        {
+          "item": "minecraft:egg",
+          "count": 2
+        },
+        {
+          "item": "techarium:cheese",
+          "count": 1
+        },
+        {
+          "item": "techarium:butter",
+          "count": 1
+        },
+        {
+          "item": "minecraft:bowl",
+          "count": 1
+        }
+      ],
+      "nutrition": 10,
+      "cuisine": "european",
+      "course": "noodle",
+      "nutrients": [
+        "grain",
+        "protein",
+        "dairy_oil"
+      ],
+      "saturation": 82,
+      "consume_ticks": 36,
+      "container": "minecraft:bowl"
+    },
+    {
+      "id": "techarium:black_forest_cake",
+      "name": "Black Forest Cake",
+      "station": "oven",
+      "output": "techarium:black_forest_cake",
+      "count": 1,
+      "ticks": 240,
+      "inputs": [
+        {
+          "item": "techarium:flour",
+          "count": 1
+        },
+        {
+          "item": "techarium:cocoa_powder",
+          "count": 1
+        },
+        {
+          "item": "techarium:cherry",
+          "count": 2
+        },
+        {
+          "item": "techarium:cream",
+          "count": 1
+        },
+        {
+          "item": "minecraft:sugar",
+          "count": 1
+        }
+      ],
+      "nutrition": 11,
+      "cuisine": "european",
+      "course": "sweet",
+      "nutrients": [
+        "grain",
+        "fruit",
+        "dairy_oil"
+      ],
+      "saturation": 82,
+      "consume_ticks": 28
+    },
+    {
+      "id": "techarium:apple_strudel",
+      "name": "Apple Strudel",
+      "station": "oven",
+      "output": "techarium:apple_strudel",
+      "count": 1,
+      "ticks": 240,
+      "inputs": [
+        {
+          "item": "techarium:dough",
+          "count": 1
+        },
+        {
+          "item": "minecraft:apple",
+          "count": 2
+        },
+        {
+          "item": "techarium:cinnamon",
+          "count": 1
+        },
+        {
+          "item": "minecraft:sugar",
+          "count": 1
+        },
+        {
+          "item": "techarium:butter",
+          "count": 1
+        }
+      ],
+      "nutrition": 10,
+      "cuisine": "european",
+      "course": "sweet",
+      "nutrients": [
+        "grain",
+        "fruit",
+        "dairy_oil"
+      ],
+      "saturation": 80,
+      "consume_ticks": 28
+    },
+    {
+      "id": "techarium:kartoffelsalat",
+      "name": "Warm Kartoffelsalat",
+      "station": "counter",
+      "output": "techarium:kartoffelsalat",
+      "count": 1,
+      "ticks": 30,
+      "inputs": [
+        {
+          "item": "minecraft:potato",
+          "count": 2
+        },
+        {
+          "item": "techarium:onion",
+          "count": 1
+        },
+        {
+          "item": "techarium:vinegar",
+          "count": 1,
+          "returns": "minecraft:glass_bottle"
+        },
+        {
+          "item": "techarium:mustard_spread",
+          "count": 1,
+          "returns": "techarium:jar"
+        },
+        {
+          "item": "techarium:herbs",
+          "count": 1
+        },
+        {
+          "item": "minecraft:bowl",
+          "count": 1
+        }
+      ],
+      "nutrition": 8,
+      "cuisine": "european",
+      "course": "snack",
+      "nutrients": [
+        "vegetable",
+        "spice_ferment"
+      ],
+      "saturation": 66,
+      "consume_ticks": 28,
+      "container": "minecraft:bowl"
+    },
+    {
+      "id": "techarium:potato_cheese_pierogi",
+      "name": "Potato Cheese Pierogi",
+      "station": "steamer",
+      "output": "techarium:potato_cheese_pierogi",
+      "count": 2,
+      "ticks": 160,
+      "inputs": [
+        {
+          "item": "techarium:flour",
+          "count": 1
+        },
+        {
+          "item": "minecraft:potato",
+          "count": 1
+        },
+        {
+          "item": "techarium:cheese",
+          "count": 1
+        },
+        {
+          "item": "techarium:onion",
+          "count": 1
+        }
+      ],
+      "nutrition": 9,
+      "cuisine": "european",
+      "course": "noodle",
+      "nutrients": [
+        "grain",
+        "vegetable",
+        "dairy_oil"
+      ],
+      "saturation": 76,
+      "consume_ticks": 36
+    },
+    {
+      "id": "techarium:classic_borscht",
+      "name": "Classic Borscht",
+      "station": "vat",
+      "output": "techarium:classic_borscht",
+      "count": 1,
+      "ticks": 150,
+      "inputs": [
+        {
+          "item": "minecraft:beetroot",
+          "count": 2
+        },
+        {
+          "item": "techarium:cabbage",
+          "count": 1
+        },
+        {
+          "item": "minecraft:potato",
+          "count": 1
+        },
+        {
+          "item": "techarium:cream",
+          "count": 1
+        },
+        {
+          "item": "minecraft:bowl",
+          "count": 1
+        }
+      ],
+      "nutrition": 9,
+      "cuisine": "european",
+      "course": "soup",
+      "nutrients": [
+        "vegetable",
+        "dairy_oil"
+      ],
+      "saturation": 78,
+      "consume_ticks": 32,
+      "container": "minecraft:bowl",
+      "effects": [
+        "warmth",
+        "vitality"
+      ]
+    },
+    {
+      "id": "techarium:hungarian_goulash",
+      "name": "Hungarian Goulash",
+      "station": "vat",
+      "output": "techarium:hungarian_goulash",
+      "count": 1,
+      "ticks": 170,
+      "inputs": [
+        {
+          "item": "minecraft:beef",
+          "count": 1
+        },
+        {
+          "item": "techarium:onion",
+          "count": 2
+        },
+        {
+          "item": "minecraft:potato",
+          "count": 1
+        },
+        {
+          "item": "techarium:chili_flakes",
+          "count": 1
+        },
+        {
+          "item": "minecraft:bowl",
+          "count": 1
+        }
+      ],
+      "nutrition": 12,
+      "cuisine": "european",
+      "course": "curry_stew",
+      "nutrients": [
+        "protein",
+        "vegetable",
+        "spice_ferment"
+      ],
+      "saturation": 90,
+      "consume_ticks": 36,
+      "container": "minecraft:bowl",
+      "effects": [
+        "warmth",
+        "zest"
+      ]
+    },
+    {
+      "id": "techarium:stuffed_cabbage_rolls",
+      "name": "Stuffed Cabbage Rolls",
+      "station": "oven",
+      "output": "techarium:stuffed_cabbage_rolls",
+      "count": 2,
+      "ticks": 240,
+      "inputs": [
+        {
+          "item": "techarium:cabbage",
+          "count": 2
+        },
+        {
+          "item": "minecraft:beef",
+          "count": 1
+        },
+        {
+          "item": "techarium:rice",
+          "count": 1
+        },
+        {
+          "item": "techarium:crushed_tomato",
+          "count": 1
+        }
+      ],
+      "nutrition": 11,
+      "cuisine": "european",
+      "course": "roast_grill",
+      "nutrients": [
+        "vegetable",
+        "protein",
+        "grain"
+      ],
+      "saturation": 86,
+      "consume_ticks": 36
+    },
+    {
+      "id": "techarium:beef_stroganoff",
+      "name": "Beef Stroganoff",
+      "station": "wok",
+      "output": "techarium:beef_stroganoff",
+      "count": 1,
+      "ticks": 100,
+      "inputs": [
+        {
+          "item": "minecraft:beef",
+          "count": 1
+        },
+        {
+          "item": "minecraft:brown_mushroom",
+          "count": 1
+        },
+        {
+          "item": "techarium:onion",
+          "count": 1
+        },
+        {
+          "item": "techarium:cream",
+          "count": 1
+        },
+        {
+          "item": "minecraft:bowl",
+          "count": 1
+        }
+      ],
+      "nutrition": 12,
+      "cuisine": "european",
+      "course": "curry_stew",
+      "nutrients": [
+        "protein",
+        "vegetable",
+        "dairy_oil"
+      ],
+      "saturation": 88,
+      "consume_ticks": 36,
+      "container": "minecraft:bowl"
+    },
+    {
+      "id": "techarium:blini_crepes",
+      "name": "Soft Blini Crepes",
+      "station": "wok",
+      "output": "techarium:blini_crepes",
+      "count": 2,
+      "ticks": 100,
+      "inputs": [
+        {
+          "item": "techarium:flour",
+          "count": 1
+        },
+        {
+          "item": "minecraft:egg",
+          "count": 1
+        },
+        {
+          "item": "minecraft:milk_bucket",
+          "count": 1,
+          "returns": "minecraft:bucket"
+        },
+        {
+          "item": "techarium:butter",
+          "count": 1
+        }
+      ],
+      "nutrition": 8,
+      "cuisine": "european",
+      "course": "snack",
+      "nutrients": [
+        "grain",
+        "dairy_oil",
+        "protein"
+      ],
+      "saturation": 68,
+      "consume_ticks": 28
+    },
+    {
+      "id": "techarium:shepherds_pie",
+      "name": "Shepherds Pie",
+      "station": "oven",
+      "output": "techarium:shepherds_pie",
+      "count": 1,
+      "ticks": 240,
+      "inputs": [
+        {
+          "item": "minecraft:mutton",
+          "count": 1
+        },
+        {
+          "item": "minecraft:potato",
+          "count": 2
+        },
+        {
+          "item": "minecraft:carrot",
+          "count": 1
+        },
+        {
+          "item": "techarium:onion",
+          "count": 1
+        },
+        {
+          "item": "techarium:pea",
+          "count": 1
+        }
+      ],
+      "nutrition": 12,
+      "cuisine": "european",
+      "course": "roast_grill",
+      "nutrients": [
+        "protein",
+        "vegetable"
+      ],
+      "saturation": 90,
+      "consume_ticks": 36,
+      "effects": [
+        "nourish"
+      ]
+    },
+    {
+      "id": "techarium:full_farm_breakfast",
+      "name": "Full Farm Breakfast",
+      "station": "wok",
+      "output": "techarium:full_farm_breakfast",
+      "count": 1,
+      "ticks": 100,
+      "inputs": [
+        {
+          "item": "minecraft:egg",
+          "count": 1
+        },
+        {
+          "item": "minecraft:porkchop",
+          "count": 1
+        },
+        {
+          "item": "techarium:bean",
+          "count": 1
+        },
+        {
+          "item": "techarium:tomato",
+          "count": 1
+        },
+        {
+          "item": "minecraft:brown_mushroom",
+          "count": 1
+        }
+      ],
+      "nutrition": 12,
+      "cuisine": "european",
+      "course": "staple",
+      "nutrients": [
+        "protein",
+        "vegetable"
+      ],
+      "saturation": 90,
+      "consume_ticks": 36,
+      "effects": [
+        "nourish"
+      ]
+    },
+    {
+      "id": "techarium:cream_scones",
+      "name": "Cream Scones",
+      "station": "oven",
+      "output": "techarium:cream_scones",
+      "count": 2,
+      "ticks": 200,
+      "inputs": [
+        {
+          "item": "techarium:flour",
+          "count": 1
+        },
+        {
+          "item": "techarium:cream",
+          "count": 1
+        },
+        {
+          "item": "minecraft:sugar",
+          "count": 1
+        },
+        {
+          "item": "techarium:butter",
+          "count": 1
+        }
+      ],
+      "nutrition": 8,
+      "cuisine": "european",
+      "course": "bread",
+      "nutrients": [
+        "grain",
+        "dairy_oil"
+      ],
+      "saturation": 70,
+      "consume_ticks": 28
+    },
+    {
+      "id": "techarium:beef_pie",
+      "name": "Beef Pie",
+      "station": "oven",
+      "output": "techarium:beef_pie",
+      "count": 1,
+      "ticks": 240,
+      "inputs": [
+        {
+          "item": "techarium:dough",
+          "count": 1
+        },
+        {
+          "item": "minecraft:beef",
+          "count": 1
+        },
+        {
+          "item": "techarium:onion",
+          "count": 1
+        },
+        {
+          "item": "minecraft:carrot",
+          "count": 1
+        },
+        {
+          "item": "minecraft:potato",
+          "count": 1
+        }
+      ],
+      "nutrition": 12,
+      "cuisine": "european",
+      "course": "roast_grill",
+      "nutrients": [
+        "grain",
+        "protein",
+        "vegetable"
+      ],
+      "saturation": 90,
+      "consume_ticks": 36
+    },
+    {
+      "id": "techarium:sticky_toffee_pudding",
+      "name": "Sticky Toffee Pudding",
+      "station": "steamer",
+      "output": "techarium:sticky_toffee_pudding",
+      "count": 1,
+      "ticks": 170,
+      "inputs": [
+        {
+          "item": "techarium:flour",
+          "count": 1
+        },
+        {
+          "item": "techarium:date",
+          "count": 2
+        },
+        {
+          "item": "minecraft:sugar",
+          "count": 1
+        },
+        {
+          "item": "techarium:butter",
+          "count": 1
+        },
+        {
+          "item": "techarium:cream",
+          "count": 1
+        }
+      ],
+      "nutrition": 11,
+      "cuisine": "european",
+      "course": "sweet",
+      "nutrients": [
+        "grain",
+        "fruit",
+        "dairy_oil"
+      ],
+      "saturation": 82,
+      "consume_ticks": 28
+    },
+    {
+      "id": "techarium:leek_potato_soup",
+      "name": "Leek Potato Soup",
+      "station": "vat",
+      "output": "techarium:leek_potato_soup",
+      "count": 1,
+      "ticks": 150,
+      "inputs": [
+        {
+          "item": "minecraft:potato",
+          "count": 2
+        },
+        {
+          "item": "techarium:scallion",
+          "count": 2
+        },
+        {
+          "item": "techarium:onion",
+          "count": 1
+        },
+        {
+          "item": "techarium:cream",
+          "count": 1
+        },
+        {
+          "item": "techarium:butter",
+          "count": 1
+        },
+        {
+          "item": "minecraft:bowl",
+          "count": 1
+        }
+      ],
+      "nutrition": 9,
+      "cuisine": "european",
+      "course": "soup",
+      "nutrients": [
+        "vegetable",
+        "dairy_oil"
+      ],
+      "saturation": 76,
+      "consume_ticks": 32,
+      "container": "minecraft:bowl",
+      "effects": [
+        "warmth"
+      ]
+    }
+  ]
+}

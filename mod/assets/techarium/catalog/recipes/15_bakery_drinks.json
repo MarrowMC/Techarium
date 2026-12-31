@@ -1,0 +1,1392 @@
+{
+  "recipes": [
+    {
+      "id": "techarium:buttermilk_pancakes",
+      "name": "Buttermilk Pancakes",
+      "station": "wok",
+      "output": "techarium:buttermilk_pancakes",
+      "count": 2,
+      "ticks": 100,
+      "inputs": [
+        {
+          "item": "techarium:flour",
+          "count": 1
+        },
+        {
+          "item": "minecraft:egg",
+          "count": 1
+        },
+        {
+          "item": "minecraft:milk_bucket",
+          "count": 1,
+          "returns": "minecraft:bucket"
+        },
+        {
+          "item": "techarium:syrup",
+          "count": 1,
+          "returns": "minecraft:glass_bottle"
+        }
+      ],
+      "nutrition": 9,
+      "cuisine": "farmhouse",
+      "course": "sweet",
+      "nutrients": [
+        "grain",
+        "dairy_oil",
+        "protein"
+      ],
+      "saturation": 74,
+      "consume_ticks": 28
+    },
+    {
+      "id": "techarium:belgian_waffles",
+      "name": "Belgian Waffles",
+      "station": "oven",
+      "output": "techarium:belgian_waffles",
+      "count": 2,
+      "ticks": 220,
+      "inputs": [
+        {
+          "item": "techarium:flour",
+          "count": 1
+        },
+        {
+          "item": "minecraft:egg",
+          "count": 1
+        },
+        {
+          "item": "minecraft:milk_bucket",
+          "count": 1,
+          "returns": "minecraft:bucket"
+        },
+        {
+          "item": "techarium:butter",
+          "count": 1
+        },
+        {
+          "item": "minecraft:sugar",
+          "count": 1
+        }
+      ],
+      "nutrition": 10,
+      "cuisine": "farmhouse",
+      "course": "sweet",
+      "nutrients": [
+        "grain",
+        "dairy_oil"
+      ],
+      "saturation": 76,
+      "consume_ticks": 28
+    },
+    {
+      "id": "techarium:vanilla_french_toast",
+      "name": "Vanilla French Toast",
+      "station": "wok",
+      "output": "techarium:vanilla_french_toast",
+      "count": 2,
+      "ticks": 100,
+      "inputs": [
+        {
+          "item": "minecraft:bread",
+          "count": 1
+        },
+        {
+          "item": "minecraft:egg",
+          "count": 1
+        },
+        {
+          "item": "minecraft:milk_bucket",
+          "count": 1,
+          "returns": "minecraft:bucket"
+        },
+        {
+          "item": "techarium:vanilla_extract",
+          "count": 1,
+          "returns": "minecraft:glass_bottle"
+        },
+        {
+          "item": "minecraft:sugar",
+          "count": 1
+        }
+      ],
+      "nutrition": 9,
+      "cuisine": "farmhouse",
+      "course": "sweet",
+      "nutrients": [
+        "grain",
+        "dairy_oil",
+        "protein"
+      ],
+      "saturation": 76,
+      "consume_ticks": 28
+    },
+    {
+      "id": "techarium:cheese_omelette",
+      "name": "Cheese Omelette",
+      "station": "wok",
+      "output": "techarium:cheese_omelette",
+      "count": 1,
+      "ticks": 100,
+      "inputs": [
+        {
+          "item": "minecraft:egg",
+          "count": 2
+        },
+        {
+          "item": "techarium:cheese",
+          "count": 1
+        },
+        {
+          "item": "techarium:butter",
+          "count": 1
+        },
+        {
+          "item": "techarium:scallion",
+          "count": 1
+        }
+      ],
+      "nutrition": 9,
+      "cuisine": "farmhouse",
+      "course": "staple",
+      "nutrients": [
+        "protein",
+        "dairy_oil"
+      ],
+      "saturation": 76,
+      "consume_ticks": 36
+    },
+    {
+      "id": "techarium:veggie_frittata",
+      "name": "Veggie Frittata",
+      "station": "oven",
+      "output": "techarium:veggie_frittata",
+      "count": 1,
+      "ticks": 220,
+      "inputs": [
+        {
+          "item": "minecraft:egg",
+          "count": 2
+        },
+        {
+          "item": "techarium:pepper",
+          "count": 1
+        },
+        {
+          "item": "techarium:onion",
+          "count": 1
+        },
+        {
+          "item": "techarium:cheese",
+          "count": 1
+        },
+        {
+          "item": "techarium:spinach",
+          "count": 1
+        }
+      ],
+      "nutrition": 10,
+      "cuisine": "farmhouse",
+      "course": "staple",
+      "nutrients": [
+        "protein",
+        "vegetable",
+        "dairy_oil"
+      ],
+      "saturation": 80,
+      "consume_ticks": 36
+    },
+    {
+      "id": "techarium:mac_and_cheese",
+      "name": "Baked Mac and Cheese",
+      "station": "vat",
+      "output": "techarium:mac_and_cheese",
+      "count": 1,
+      "ticks": 150,
+      "inputs": [
+        {
+          "item": "techarium:noodles",
+          "count": 1
+        },
+        {
+          "item": "techarium:cheese",
+          "count": 2
+        },
+        {
+          "item": "minecraft:milk_bucket",
+          "count": 1,
+          "returns": "minecraft:bucket"
+        },
+        {
+          "item": "techarium:butter",
+          "count": 1
+        },
+        {
+          "item": "minecraft:bowl",
+          "count": 1
+        }
+      ],
+      "nutrition": 11,
+      "cuisine": "farmhouse",
+      "course": "noodle",
+      "nutrients": [
+        "grain",
+        "dairy_oil"
+      ],
+      "saturation": 86,
+      "consume_ticks": 36,
+      "container": "minecraft:bowl",
+      "effects": [
+        "nourish"
+      ]
+    },
+    {
+      "id": "techarium:skillet_cornbread",
+      "name": "Skillet Cornbread",
+      "station": "oven",
+      "output": "techarium:skillet_cornbread",
+      "count": 1,
+      "ticks": 200,
+      "inputs": [
+        {
+          "item": "techarium:masa",
+          "count": 1
+        },
+        {
+          "item": "minecraft:egg",
+          "count": 1
+        },
+        {
+          "item": "techarium:butter",
+          "count": 1
+        },
+        {
+          "item": "minecraft:honey_bottle",
+          "count": 1,
+          "returns": "minecraft:glass_bottle"
+        }
+      ],
+      "nutrition": 9,
+      "cuisine": "farmhouse",
+      "course": "bread",
+      "nutrients": [
+        "grain",
+        "dairy_oil"
+      ],
+      "saturation": 76,
+      "consume_ticks": 28
+    },
+    {
+      "id": "techarium:bbq_pork_ribs",
+      "name": "BBQ Pork Ribs",
+      "station": "oven",
+      "output": "techarium:bbq_pork_ribs",
+      "count": 1,
+      "ticks": 240,
+      "inputs": [
+        {
+          "item": "minecraft:porkchop",
+          "count": 2
+        },
+        {
+          "item": "techarium:bbq_sauce",
+          "count": 1,
+          "returns": "techarium:jar"
+        },
+        {
+          "item": "minecraft:honey_bottle",
+          "count": 1,
+          "returns": "minecraft:glass_bottle"
+        },
+        {
+          "item": "techarium:garlic",
+          "count": 1
+        }
+      ],
+      "nutrition": 13,
+      "cuisine": "farmhouse",
+      "course": "roast_grill",
+      "nutrients": [
+        "protein",
+        "spice_ferment"
+      ],
+      "saturation": 92,
+      "consume_ticks": 36,
+      "effects": [
+        "nourish"
+      ]
+    },
+    {
+      "id": "techarium:crispy_poutine",
+      "name": "Crispy Poutine",
+      "station": "oven",
+      "output": "techarium:crispy_poutine",
+      "count": 1,
+      "ticks": 200,
+      "inputs": [
+        {
+          "item": "techarium:fries",
+          "count": 1
+        },
+        {
+          "item": "techarium:curds",
+          "count": 1
+        },
+        {
+          "item": "techarium:bone_broth",
+          "count": 1,
+          "returns": "minecraft:glass_bottle"
+        }
+      ],
+      "nutrition": 11,
+      "cuisine": "farmhouse",
+      "course": "snack",
+      "nutrients": [
+        "vegetable",
+        "protein",
+        "dairy_oil"
+      ],
+      "saturation": 86,
+      "consume_ticks": 28
+    },
+    {
+      "id": "techarium:cajun_gumbo",
+      "name": "Cajun Gumbo",
+      "station": "vat",
+      "output": "techarium:cajun_gumbo",
+      "count": 1,
+      "ticks": 170,
+      "inputs": [
+        {
+          "item": "minecraft:chicken",
+          "count": 1
+        },
+        {
+          "item": "techarium:okra",
+          "count": 1
+        },
+        {
+          "item": "techarium:rice",
+          "count": 1
+        },
+        {
+          "item": "techarium:pepper",
+          "count": 1
+        },
+        {
+          "item": "techarium:onion",
+          "count": 1
+        },
+        {
+          "item": "techarium:flour",
+          "count": 1
+        },
+        {
+          "item": "minecraft:bowl",
+          "count": 1
+        }
+      ],
+      "nutrition": 12,
+      "cuisine": "farmhouse",
+      "course": "curry_stew",
+      "nutrients": [
+        "protein",
+        "vegetable",
+        "grain"
+      ],
+      "saturation": 88,
+      "consume_ticks": 36,
+      "container": "minecraft:bowl",
+      "effects": [
+        "warmth",
+        "zest"
+      ]
+    },
+    {
+      "id": "techarium:cajun_jambalaya",
+      "name": "Cajun Jambalaya",
+      "station": "vat",
+      "output": "techarium:cajun_jambalaya",
+      "count": 1,
+      "ticks": 170,
+      "inputs": [
+        {
+          "item": "techarium:rice",
+          "count": 2
+        },
+        {
+          "item": "minecraft:chicken",
+          "count": 1
+        },
+        {
+          "item": "minecraft:porkchop",
+          "count": 1
+        },
+        {
+          "item": "techarium:pepper",
+          "count": 1
+        },
+        {
+          "item": "techarium:onion",
+          "count": 1
+        },
+        {
+          "item": "techarium:tomato",
+          "count": 1
+        },
+        {
+          "item": "minecraft:bowl",
+          "count": 1
+        }
+      ],
+      "nutrition": 12,
+      "cuisine": "farmhouse",
+      "course": "rice",
+      "nutrients": [
+        "grain",
+        "protein",
+        "vegetable"
+      ],
+      "saturation": 90,
+      "consume_ticks": 36,
+      "container": "minecraft:bowl",
+      "effects": [
+        "warmth"
+      ]
+    },
+    {
+      "id": "techarium:baked_potato_soup",
+      "name": "Baked Potato Soup",
+      "station": "vat",
+      "output": "techarium:baked_potato_soup",
+      "count": 1,
+      "ticks": 150,
+      "inputs": [
+        {
+          "item": "minecraft:potato",
+          "count": 2
+        },
+        {
+          "item": "techarium:onion",
+          "count": 1
+        },
+        {
+          "item": "techarium:cream",
+          "count": 1
+        },
+        {
+          "item": "techarium:cheese",
+          "count": 1
+        },
+        {
+          "item": "techarium:butter",
+          "count": 1
+        },
+        {
+          "item": "minecraft:bowl",
+          "count": 1
+        }
+      ],
+      "nutrition": 10,
+      "cuisine": "farmhouse",
+      "course": "soup",
+      "nutrients": [
+        "vegetable",
+        "dairy_oil"
+      ],
+      "saturation": 80,
+      "consume_ticks": 32,
+      "container": "minecraft:bowl",
+      "effects": [
+        "warmth"
+      ]
+    },
+    {
+      "id": "techarium:roasted_tomato_soup",
+      "name": "Roasted Tomato Soup",
+      "station": "vat",
+      "output": "techarium:roasted_tomato_soup",
+      "count": 1,
+      "ticks": 150,
+      "inputs": [
+        {
+          "item": "techarium:tomato",
+          "count": 3
+        },
+        {
+          "item": "techarium:garlic",
+          "count": 1
+        },
+        {
+          "item": "techarium:onion",
+          "count": 1
+        },
+        {
+          "item": "techarium:cream",
+          "count": 1
+        },
+        {
+          "item": "techarium:basil",
+          "count": 1
+        },
+        {
+          "item": "minecraft:bowl",
+          "count": 1
+        }
+      ],
+      "nutrition": 8,
+      "cuisine": "farmhouse",
+      "course": "soup",
+      "nutrients": [
+        "vegetable",
+        "dairy_oil"
+      ],
+      "saturation": 70,
+      "consume_ticks": 32,
+      "container": "minecraft:bowl",
+      "effects": [
+        "warmth",
+        "vitality"
+      ]
+    },
+    {
+      "id": "techarium:garden_caesar_salad",
+      "name": "Garden Caesar Salad",
+      "station": "counter",
+      "output": "techarium:garden_caesar_salad",
+      "count": 1,
+      "ticks": 25,
+      "inputs": [
+        {
+          "item": "techarium:lettuce",
+          "count": 2
+        },
+        {
+          "item": "minecraft:bread",
+          "count": 1
+        },
+        {
+          "item": "techarium:parmesan",
+          "count": 1
+        },
+        {
+          "item": "techarium:mayo",
+          "count": 1,
+          "returns": "techarium:jar"
+        },
+        {
+          "item": "techarium:lemon_juice",
+          "count": 1,
+          "returns": "minecraft:glass_bottle"
+        },
+        {
+          "item": "minecraft:bowl",
+          "count": 1
+        }
+      ],
+      "nutrition": 8,
+      "cuisine": "farmhouse",
+      "course": "snack",
+      "nutrients": [
+        "vegetable",
+        "grain",
+        "dairy_oil"
+      ],
+      "saturation": 66,
+      "consume_ticks": 28,
+      "container": "minecraft:bowl"
+    },
+    {
+      "id": "techarium:chili_con_carne",
+      "name": "Chili con Carne",
+      "station": "vat",
+      "output": "techarium:chili_con_carne",
+      "count": 1,
+      "ticks": 160,
+      "inputs": [
+        {
+          "item": "minecraft:beef",
+          "count": 1
+        },
+        {
+          "item": "techarium:bean",
+          "count": 1
+        },
+        {
+          "item": "techarium:crushed_tomato",
+          "count": 1
+        },
+        {
+          "item": "techarium:onion",
+          "count": 1
+        },
+        {
+          "item": "techarium:chili_flakes",
+          "count": 1
+        },
+        {
+          "item": "minecraft:bowl",
+          "count": 1
+        }
+      ],
+      "nutrition": 12,
+      "cuisine": "farmhouse",
+      "course": "curry_stew",
+      "nutrients": [
+        "protein",
+        "vegetable",
+        "spice_ferment"
+      ],
+      "saturation": 90,
+      "consume_ticks": 36,
+      "container": "minecraft:bowl",
+      "effects": [
+        "warmth",
+        "zest"
+      ]
+    },
+    {
+      "id": "techarium:cherry_pie",
+      "name": "Cherry Pie",
+      "station": "oven",
+      "output": "techarium:cherry_pie",
+      "count": 1,
+      "ticks": 240,
+      "inputs": [
+        {
+          "item": "techarium:dough",
+          "count": 1
+        },
+        {
+          "item": "techarium:cherry",
+          "count": 2
+        },
+        {
+          "item": "minecraft:sugar",
+          "count": 1
+        },
+        {
+          "item": "techarium:butter",
+          "count": 1
+        }
+      ],
+      "nutrition": 10,
+      "cuisine": "farmhouse",
+      "course": "sweet",
+      "nutrients": [
+        "grain",
+        "fruit"
+      ],
+      "saturation": 78,
+      "consume_ticks": 28
+    },
+    {
+      "id": "techarium:peach_cobbler",
+      "name": "Peach Cobbler",
+      "station": "oven",
+      "output": "techarium:peach_cobbler",
+      "count": 1,
+      "ticks": 220,
+      "inputs": [
+        {
+          "item": "techarium:peach",
+          "count": 2
+        },
+        {
+          "item": "techarium:flour",
+          "count": 1
+        },
+        {
+          "item": "minecraft:sugar",
+          "count": 1
+        },
+        {
+          "item": "techarium:butter",
+          "count": 1
+        },
+        {
+          "item": "techarium:cinnamon",
+          "count": 1
+        }
+      ],
+      "nutrition": 10,
+      "cuisine": "farmhouse",
+      "course": "sweet",
+      "nutrients": [
+        "grain",
+        "fruit",
+        "dairy_oil"
+      ],
+      "saturation": 78,
+      "consume_ticks": 28
+    },
+    {
+      "id": "techarium:blueberry_pie",
+      "name": "Blueberry Pie",
+      "station": "oven",
+      "output": "techarium:blueberry_pie",
+      "count": 1,
+      "ticks": 240,
+      "inputs": [
+        {
+          "item": "techarium:dough",
+          "count": 1
+        },
+        {
+          "item": "techarium:blueberry",
+          "count": 2
+        },
+        {
+          "item": "minecraft:sugar",
+          "count": 1
+        }
+      ],
+      "nutrition": 10,
+      "cuisine": "farmhouse",
+      "course": "sweet",
+      "nutrients": [
+        "grain",
+        "fruit"
+      ],
+      "saturation": 77,
+      "consume_ticks": 28
+    },
+    {
+      "id": "techarium:lemon_meringue_pie",
+      "name": "Lemon Meringue Pie",
+      "station": "oven",
+      "output": "techarium:lemon_meringue_pie",
+      "count": 1,
+      "ticks": 240,
+      "inputs": [
+        {
+          "item": "techarium:dough",
+          "count": 1
+        },
+        {
+          "item": "techarium:lemon",
+          "count": 2
+        },
+        {
+          "item": "minecraft:egg",
+          "count": 2
+        },
+        {
+          "item": "minecraft:sugar",
+          "count": 1
+        }
+      ],
+      "nutrition": 10,
+      "cuisine": "farmhouse",
+      "course": "sweet",
+      "nutrients": [
+        "grain",
+        "fruit",
+        "protein"
+      ],
+      "saturation": 78,
+      "consume_ticks": 28
+    },
+    {
+      "id": "techarium:chocolate_cake",
+      "name": "Chocolate Cake",
+      "station": "oven",
+      "output": "techarium:chocolate_cake",
+      "count": 1,
+      "ticks": 240,
+      "inputs": [
+        {
+          "item": "techarium:flour",
+          "count": 1
+        },
+        {
+          "item": "techarium:cocoa_powder",
+          "count": 1
+        },
+        {
+          "item": "minecraft:egg",
+          "count": 1
+        },
+        {
+          "item": "minecraft:sugar",
+          "count": 1
+        },
+        {
+          "item": "techarium:butter",
+          "count": 1
+        }
+      ],
+      "nutrition": 11,
+      "cuisine": "farmhouse",
+      "course": "sweet",
+      "nutrients": [
+        "grain",
+        "dairy_oil"
+      ],
+      "saturation": 82,
+      "consume_ticks": 28
+    },
+    {
+      "id": "techarium:vanilla_custard",
+      "name": "Vanilla Custard",
+      "station": "vat",
+      "output": "techarium:vanilla_custard",
+      "count": 1,
+      "ticks": 140,
+      "inputs": [
+        {
+          "item": "minecraft:milk_bucket",
+          "count": 1,
+          "returns": "minecraft:bucket"
+        },
+        {
+          "item": "minecraft:egg",
+          "count": 1
+        },
+        {
+          "item": "minecraft:sugar",
+          "count": 1
+        },
+        {
+          "item": "techarium:vanilla_extract",
+          "count": 1,
+          "returns": "minecraft:glass_bottle"
+        },
+        {
+          "item": "minecraft:bowl",
+          "count": 1
+        }
+      ],
+      "nutrition": 8,
+      "cuisine": "farmhouse",
+      "course": "sweet",
+      "nutrients": [
+        "dairy_oil",
+        "protein"
+      ],
+      "saturation": 68,
+      "consume_ticks": 28,
+      "container": "minecraft:bowl"
+    },
+    {
+      "id": "techarium:cinnamon_roll",
+      "name": "Cinnamon Roll",
+      "station": "oven",
+      "output": "techarium:cinnamon_roll",
+      "count": 2,
+      "ticks": 200,
+      "inputs": [
+        {
+          "item": "techarium:dough",
+          "count": 1
+        },
+        {
+          "item": "techarium:cinnamon",
+          "count": 1
+        },
+        {
+          "item": "minecraft:sugar",
+          "count": 1
+        },
+        {
+          "item": "techarium:butter",
+          "count": 1
+        }
+      ],
+      "nutrition": 10,
+      "cuisine": "farmhouse",
+      "course": "sweet",
+      "nutrients": [
+        "grain",
+        "dairy_oil",
+        "spice_ferment"
+      ],
+      "saturation": 78,
+      "consume_ticks": 28
+    },
+    {
+      "id": "techarium:glazed_donut",
+      "name": "Glazed Donut",
+      "station": "fryer",
+      "output": "techarium:glazed_donut",
+      "count": 2,
+      "ticks": 130,
+      "inputs": [
+        {
+          "item": "techarium:flour",
+          "count": 1
+        },
+        {
+          "item": "minecraft:egg",
+          "count": 1
+        },
+        {
+          "item": "minecraft:sugar",
+          "count": 1
+        },
+        {
+          "item": "techarium:butter",
+          "count": 1
+        },
+        {
+          "item": "techarium:cooking_oil",
+          "count": 1,
+          "returns": "minecraft:glass_bottle"
+        }
+      ],
+      "nutrition": 9,
+      "cuisine": "farmhouse",
+      "course": "sweet",
+      "nutrients": [
+        "grain",
+        "dairy_oil"
+      ],
+      "saturation": 74,
+      "consume_ticks": 28
+    },
+    {
+      "id": "techarium:chocolate_donut",
+      "name": "Chocolate Donut",
+      "station": "fryer",
+      "output": "techarium:chocolate_donut",
+      "count": 2,
+      "ticks": 130,
+      "inputs": [
+        {
+          "item": "techarium:flour",
+          "count": 1
+        },
+        {
+          "item": "minecraft:egg",
+          "count": 1
+        },
+        {
+          "item": "techarium:chocolate",
+          "count": 1
+        },
+        {
+          "item": "minecraft:sugar",
+          "count": 1
+        },
+        {
+          "item": "techarium:cooking_oil",
+          "count": 1,
+          "returns": "minecraft:glass_bottle"
+        }
+      ],
+      "nutrition": 10,
+      "cuisine": "farmhouse",
+      "course": "sweet",
+      "nutrients": [
+        "grain",
+        "dairy_oil"
+      ],
+      "saturation": 76,
+      "consume_ticks": 28
+    },
+    {
+      "id": "techarium:vanilla_ice_cream",
+      "name": "Vanilla Ice Cream",
+      "station": "vat",
+      "output": "techarium:vanilla_ice_cream",
+      "count": 1,
+      "ticks": 140,
+      "inputs": [
+        {
+          "item": "minecraft:milk_bucket",
+          "count": 1,
+          "returns": "minecraft:bucket"
+        },
+        {
+          "item": "techarium:cream",
+          "count": 1
+        },
+        {
+          "item": "minecraft:sugar",
+          "count": 1
+        },
+        {
+          "item": "techarium:vanilla_extract",
+          "count": 1,
+          "returns": "minecraft:glass_bottle"
+        }
+      ],
+      "nutrition": 8,
+      "cuisine": "farmhouse",
+      "course": "sweet",
+      "nutrients": [
+        "dairy_oil"
+      ],
+      "saturation": 66,
+      "consume_ticks": 28
+    },
+    {
+      "id": "techarium:strawberry_ice_cream",
+      "name": "Strawberry Ice Cream",
+      "station": "vat",
+      "output": "techarium:strawberry_ice_cream",
+      "count": 1,
+      "ticks": 140,
+      "inputs": [
+        {
+          "item": "minecraft:milk_bucket",
+          "count": 1,
+          "returns": "minecraft:bucket"
+        },
+        {
+          "item": "techarium:strawberry",
+          "count": 2
+        },
+        {
+          "item": "minecraft:sugar",
+          "count": 1
+        },
+        {
+          "item": "techarium:cream",
+          "count": 1
+        }
+      ],
+      "nutrition": 8,
+      "cuisine": "farmhouse",
+      "course": "sweet",
+      "nutrients": [
+        "dairy_oil",
+        "fruit"
+      ],
+      "saturation": 68,
+      "consume_ticks": 28
+    },
+    {
+      "id": "techarium:mango_sorbet",
+      "name": "Mango Sorbet",
+      "station": "vat",
+      "output": "techarium:mango_sorbet",
+      "count": 1,
+      "ticks": 140,
+      "inputs": [
+        {
+          "item": "techarium:mango",
+          "count": 2
+        },
+        {
+          "item": "minecraft:sugar",
+          "count": 1
+        },
+        {
+          "item": "techarium:lime_juice",
+          "count": 1,
+          "returns": "minecraft:glass_bottle"
+        }
+      ],
+      "nutrition": 7,
+      "cuisine": "farmhouse",
+      "course": "sweet",
+      "nutrients": [
+        "fruit"
+      ],
+      "saturation": 60,
+      "consume_ticks": 28,
+      "effects": [
+        "vitality"
+      ]
+    },
+    {
+      "id": "techarium:chocolate_chip_cookie",
+      "name": "Chocolate Chip Cookie",
+      "station": "oven",
+      "output": "techarium:chocolate_chip_cookie",
+      "count": 3,
+      "ticks": 180,
+      "inputs": [
+        {
+          "item": "techarium:flour",
+          "count": 1
+        },
+        {
+          "item": "techarium:chocolate",
+          "count": 1
+        },
+        {
+          "item": "minecraft:sugar",
+          "count": 1
+        },
+        {
+          "item": "techarium:butter",
+          "count": 1
+        },
+        {
+          "item": "minecraft:egg",
+          "count": 1
+        }
+      ],
+      "nutrition": 9,
+      "cuisine": "farmhouse",
+      "course": "sweet",
+      "nutrients": [
+        "grain",
+        "dairy_oil"
+      ],
+      "saturation": 74,
+      "consume_ticks": 28
+    },
+    {
+      "id": "techarium:brownie_square",
+      "name": "Brownie Square",
+      "station": "oven",
+      "output": "techarium:brownie_square",
+      "count": 2,
+      "ticks": 200,
+      "inputs": [
+        {
+          "item": "techarium:flour",
+          "count": 1
+        },
+        {
+          "item": "techarium:cocoa_powder",
+          "count": 1
+        },
+        {
+          "item": "minecraft:sugar",
+          "count": 1
+        },
+        {
+          "item": "techarium:butter",
+          "count": 1
+        },
+        {
+          "item": "minecraft:egg",
+          "count": 1
+        }
+      ],
+      "nutrition": 10,
+      "cuisine": "farmhouse",
+      "course": "sweet",
+      "nutrients": [
+        "grain",
+        "dairy_oil"
+      ],
+      "saturation": 78,
+      "consume_ticks": 28
+    },
+    {
+      "id": "techarium:hot_chocolate",
+      "name": "Farmhouse Hot Chocolate",
+      "station": "vat",
+      "output": "techarium:hot_chocolate",
+      "count": 1,
+      "ticks": 120,
+      "inputs": [
+        {
+          "item": "techarium:chocolate",
+          "count": 1
+        },
+        {
+          "item": "minecraft:milk_bucket",
+          "count": 1,
+          "returns": "minecraft:bucket"
+        },
+        {
+          "item": "minecraft:sugar",
+          "count": 1
+        },
+        {
+          "item": "minecraft:glass_bottle",
+          "count": 1
+        }
+      ],
+      "nutrition": 7,
+      "cuisine": "farmhouse",
+      "course": "drink",
+      "nutrients": [
+        "dairy_oil"
+      ],
+      "saturation": 60,
+      "consume_ticks": 22,
+      "container": "minecraft:glass_bottle",
+      "effects": [
+        "warmth"
+      ]
+    },
+    {
+      "id": "techarium:berry_smoothie",
+      "name": "Berry Smoothie",
+      "station": "vat",
+      "output": "techarium:berry_smoothie",
+      "count": 1,
+      "ticks": 120,
+      "inputs": [
+        {
+          "item": "techarium:strawberry",
+          "count": 1
+        },
+        {
+          "item": "techarium:blueberry",
+          "count": 1
+        },
+        {
+          "item": "techarium:yogurt",
+          "count": 1,
+          "returns": "techarium:jar"
+        },
+        {
+          "item": "minecraft:honey_bottle",
+          "count": 1,
+          "returns": "minecraft:glass_bottle"
+        }
+      ],
+      "nutrition": 7,
+      "cuisine": "farmhouse",
+      "course": "drink",
+      "nutrients": [
+        "fruit",
+        "dairy_oil"
+      ],
+      "saturation": 60,
+      "consume_ticks": 22,
+      "container": "minecraft:glass_bottle",
+      "effects": [
+        "vitality"
+      ]
+    },
+    {
+      "id": "techarium:tropical_smoothie",
+      "name": "Tropical Smoothie",
+      "station": "vat",
+      "output": "techarium:tropical_smoothie",
+      "count": 1,
+      "ticks": 120,
+      "inputs": [
+        {
+          "item": "techarium:mango",
+          "count": 1
+        },
+        {
+          "item": "techarium:pineapple",
+          "count": 1
+        },
+        {
+          "item": "techarium:coconut_milk",
+          "count": 1,
+          "returns": "minecraft:glass_bottle"
+        }
+      ],
+      "nutrition": 7,
+      "cuisine": "farmhouse",
+      "course": "drink",
+      "nutrients": [
+        "fruit"
+      ],
+      "saturation": 60,
+      "consume_ticks": 22,
+      "container": "minecraft:glass_bottle",
+      "effects": [
+        "vitality"
+      ]
+    },
+    {
+      "id": "techarium:spiced_apple_cider",
+      "name": "Spiced Apple Cider",
+      "station": "vat",
+      "output": "techarium:spiced_apple_cider",
+      "count": 1,
+      "ticks": 120,
+      "inputs": [
+        {
+          "item": "techarium:apple_juice",
+          "count": 1,
+          "returns": "minecraft:glass_bottle"
+        },
+        {
+          "item": "techarium:cinnamon",
+          "count": 1
+        },
+        {
+          "item": "minecraft:sugar",
+          "count": 1
+        }
+      ],
+      "nutrition": 6,
+      "cuisine": "farmhouse",
+      "course": "drink",
+      "nutrients": [
+        "fruit",
+        "spice_ferment"
+      ],
+      "saturation": 55,
+      "consume_ticks": 22,
+      "container": "minecraft:glass_bottle",
+      "effects": [
+        "warmth"
+      ]
+    },
+    {
+      "id": "techarium:mint_lemonade",
+      "name": "Mint Lemonade",
+      "station": "vat",
+      "output": "techarium:mint_lemonade",
+      "count": 1,
+      "ticks": 120,
+      "inputs": [
+        {
+          "item": "techarium:lemon",
+          "count": 2
+        },
+        {
+          "item": "techarium:mint",
+          "count": 1
+        },
+        {
+          "item": "minecraft:sugar",
+          "count": 1
+        },
+        {
+          "item": "minecraft:glass_bottle",
+          "count": 1
+        }
+      ],
+      "nutrition": 6,
+      "cuisine": "farmhouse",
+      "course": "drink",
+      "nutrients": [
+        "fruit"
+      ],
+      "saturation": 55,
+      "consume_ticks": 22,
+      "container": "minecraft:glass_bottle",
+      "effects": [
+        "zest"
+      ]
+    },
+    {
+      "id": "techarium:iced_matcha_tonic",
+      "name": "Iced Matcha Tonic",
+      "station": "vat",
+      "output": "techarium:iced_matcha_tonic",
+      "count": 1,
+      "ticks": 120,
+      "inputs": [
+        {
+          "item": "techarium:matcha_powder",
+          "count": 1
+        },
+        {
+          "item": "techarium:citrus_juice",
+          "count": 1,
+          "returns": "minecraft:glass_bottle"
+        }
+      ],
+      "nutrition": 6,
+      "cuisine": "farmhouse",
+      "course": "drink",
+      "nutrients": [
+        "spice_ferment",
+        "fruit"
+      ],
+      "saturation": 52,
+      "consume_ticks": 22,
+      "container": "minecraft:glass_bottle",
+      "effects": [
+        "focus"
+      ]
+    }
+  ]
+}

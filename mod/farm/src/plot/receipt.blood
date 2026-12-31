@@ -1,0 +1,64 @@
+namespace farm
+
+/// A plain stack either grows or shrinks in place. A zero count means an
+/// empty slot. Slot numbers here use Minecraft's zero-based Inventory index.
+@derive(std.Json)
+@std.Json(deny_unknown_fields: true)
+pub struct HandWrite {
+    pub slot: u16
+    pub item: str
+    pub before: u32
+    pub after: u32
+}
+
+/// Saved with the corresponding plot change. Only accepted slot writes
+/// belong here. A pending journal blocks further work on the plot.
+@derive(std.Json)
+@std.Json(deny_unknown_fields: true)
+pub struct HandJournal {
+    pub actor: str = ""
+    pub writes: Vec<HandWrite> = []
+    pub retry: bool = false
+    pub review: bool = false
+}
+
+pub fn HandJournal.pending(hand: HandJournal) -> bool {
+    !hand.writes.is_empty() || !hand.actor.is_empty() || hand.retry || hand.review
+}
+
+/// Match the host registry's 1,024-byte ID limit. Keep unknown registered
+/// IDs recoverable after a pack change.
+pub fn hand_item_valid(item: str) -> bool {
+    if item.len() > 1024 || item == "minecraft:air" || item.starts_with(":") || item.ends_with(":") { return false }
+    let path = false
+    for c in item.chars() {
+        if c == ':' && !path { path = true; continue }
+        if c == '/' && path { continue }
+        if !(c >= 'a' && c <= 'z') && !(c >= '0' && c <= '9') && c != '-' && c != '.' && c != '_' { return false }
+    }
+    path
+}
+
+/// A withdrawal can credit multiple slots. A payment always comes first
+/// and can be followed by a single purchase delivered to a different slot.
+/// Minecraft 26.4.1 caps a default stack at 99, even for a custom item.
+pub fn validate_hand(hand: HandJournal) -> Result<(), str> {
+    if !hand.pending() { return .Ok(()) }
+    if hand.actor.trim().is_empty() || hand.writes.is_empty() || hand.writes.len() > 36 || (hand.retry && hand.review) {
+        return .Err("Invalid inventory receipt.")
+    }
+    let used = [false; 36]
+    for i in 0..hand.writes.len() {
+        let w: view HandWrite = hand.writes[i]
+        if w.slot >= 36 || used[w.slot.to_u64()] || !hand_item_valid(w.item) || w.before > 99 || w.after > 99
+            || w.before == w.after || (w.before > w.after && (i != 0 || w.slot >= 9 || hand.writes.len() > 2)) {
+            return .Err("Invalid inventory receipt for slot ${w.slot}.")
+        }
+        used[w.slot.to_u64()] = true
+    }
+    let first: view HandWrite = hand.writes[0]
+    if first.before > first.after && hand.writes.len() == 2 && first.item == hand.writes[1].item {
+        return .Err("Payment and goods must be different items.")
+    }
+    .Ok(())
+}

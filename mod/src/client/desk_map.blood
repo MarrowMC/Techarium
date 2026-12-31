@@ -1,0 +1,484 @@
+namespace techarium
+
+// Crisp sunlit harvest pip with subtle warm shadow (zero heavy dark boxes).
+priv fn draw_ripe_pip(px: f32, py: f32, u: f32) needs { marrow.Ui } {
+    let ps = if u >= 11.0f32 { 4.0f32 } else { 3.0f32 }
+    let ox = std.f32.floor((u - ps) * 0.5f32)
+    guide_fill(px + ox + 1.0f32, py + ox + 1.0f32, ps, ps, MAP_RIPE_RIM)
+    guide_fill(px + ox, py + ox, ps, ps, MAP_RIPE_FILL)
+    guide_fill(px + ox, py + ox, 1.0f32, 1.0f32, MAP_RIPE_HI)
+}
+
+priv fn draw_field_tile(px: f32, py: f32, u: f32, ch: u8, flags: u8, bg_drawn: bool) needs { marrow.Ui } {
+    let wet = (flags & MAP_WET) != 0
+    let sealed = (flags & MAP_SEALED) != 0
+    let ripe = (flags & MAP_RIPE) != 0
+    let planted = ch == 'C' || ch == 'O'
+    let bed = ch == 'B' || planted
+    let half = std.f32.floor(u * 0.5f32)
+    if ch == 'E' {
+        guide_fill(px, py, u, u, MAP_HEDGE)
+        guide_fill(px, py, u, 1.0f32, MAP_HEDGE_HI)
+        guide_fill(px, py, 1.0f32, u, MAP_HEDGE_HI)
+        guide_fill(px, py + u - 1.0f32, u, 1.0f32, MAP_HEDGE_SH)
+        guide_fill(px + u - 1.0f32, py, 1.0f32, u, MAP_HEDGE_SH)
+        return
+    }
+    if ch == 'F' {
+        guide_fill(px, py, u, u, MAP_GRASS)
+        guide_fill(px + half - 1.0f32, py + half - 1.0f32, 2.0f32, 2.0f32, MAP_FLOWER)
+        return
+    }
+    if ch == 'O' {
+        // Orchard trunk: grass footing, inset leafy hedge crown with a
+        // sunlit top-left rim, and a centered warm oak trunk pip.
+        guide_fill(px, py, u, u, MAP_GRASS)
+        let ins = if u >= 10.0f32 { 2.0f32 } else { 1.0f32 }
+        let inner = u - 2.0f32 * ins
+        guide_fill(px + ins, py + ins, inner, inner, MAP_HEDGE)
+        guide_fill(px + ins, py + ins, inner, 1.0f32, MAP_PLANT_HI)
+        guide_fill(px + ins, py + ins, 1.0f32, inner, MAP_PLANT_HI)
+        let pip = if u >= 10.0f32 { 3.0f32 } else { 2.0f32 }
+        let ox = std.f32.floor((u - pip) * 0.5f32)
+        guide_fill(px + ox + 1.0f32, py + ox + 1.0f32, pip, pip, MAP_OAK_DARK)
+        guide_fill(px + ox, py + ox, pip, pip, MAP_OAK)
+        guide_fill(px + ox, py + ox, 1.0f32, 1.0f32, MAP_PLANT_HI)
+    } else if bed {
+        guide_fill(px, py, u, u, MAP_SOIL)
+        // Single quiet left furrow edge so crop rows read as continuous strips.
+        guide_fill(px, py, 1.0f32, u, MAP_SOIL_DARK)
+        if planted {
+            let ins = if u >= 10.0f32 { 2.0f32 } else { 1.0f32 }
+            let inner = u - 2.0f32 * ins
+            let hi = std.num.max(2.0f32, inner - 1.0f32)
+            guide_fill(px + ins, py + ins, inner, inner, MAP_PLANTED)
+            guide_fill(px + ins, py + ins, hi, 1.0f32, MAP_PLANT_HI)
+            guide_fill(px + ins, py + ins, 1.0f32, hi, MAP_PLANT_HI)
+        }
+    } else if ch == 'U' {
+        guide_fill(px, py, u, u, MAP_SOIL_DARK)
+        guide_fill(px + 1.0f32, py + 1.0f32, u - 2.0f32, u - 2.0f32, MAP_WATER)
+        guide_fill(px + 2.0f32, py + 2.0f32, std.num.max(2.0f32, u - 5.0f32), 1.0f32, MAP_WATER_HI)
+    } else if ch == 'I' {
+        if !bg_drawn { guide_fill(px, py, u, u, MAP_LANE) }
+        guide_fill(px + 1.0f32, py + 1.0f32, u - 2.0f32, u - 2.0f32, MAP_STONE_CH)
+        guide_fill(px + 2.0f32, py + 2.0f32, u - 4.0f32, u - 4.0f32, MAP_WATER)
+        guide_fill(px + 2.0f32, py + 2.0f32, std.num.max(1.0f32, u - 5.0f32), 1.0f32, MAP_WATER_HI)
+    } else if ch == 'P' {
+        guide_fill(px, py, u, u, MAP_STONE_CH)
+        guide_fill(px + 1.0f32, py + 1.0f32, u - 2.0f32, u - 2.0f32, MAP_WATER)
+        guide_fill(px + 1.0f32, py + half - 1.0f32, u - 2.0f32, 2.0f32, MAP_COPPER)
+        guide_fill(px + half - 1.0f32, py + 1.0f32, 2.0f32, u - 2.0f32, MAP_COPPER)
+        guide_fill(px + half - 1.0f32, py + half - 1.0f32, 2.0f32, 2.0f32, MAP_OAK_DARK)
+    } else if ch == 'H' {
+        guide_fill(px, py, u, u, MAP_GLASS_RIM)
+        guide_fill(px + 1.0f32, py + 1.0f32, u - 2.0f32, u - 2.0f32, MAP_GLASS_PANE)
+        guide_fill(px + 2.0f32, py + 2.0f32, 2.0f32, 1.0f32, UI_PAPER_HI)
+    } else if ch == 'G' || ch == 'J' {
+        if !bg_drawn { guide_fill(px, py, u, u, MAP_LANE) }
+        guide_fill(px, py + 2.0f32, u, u - 4.0f32, MAP_OAK_DARK)
+        guide_fill(px + 1.0f32, py + 3.0f32, u - 2.0f32, std.num.max(2.0f32, u - 6.0f32), MAP_GATE)
+        guide_fill(px + 1.0f32, py + half, u - 2.0f32, 1.0f32, MAP_OAK_DARK)
+    } else if ch == 'N' {
+        if !bg_drawn { guide_fill(px, py, u, u, MAP_LANE) }
+        let ins = std.num.max(2.0f32, std.f32.floor((u - 4.0f32) * 0.5f32))
+        let span = u - 2.0f32 * ins
+        guide_fill(px + ins, py + ins, span, span, MAP_OAK_DARK)
+        guide_fill(px + ins + 1.0f32, py + ins + 1.0f32, std.num.max(2.0f32, span - 2.0f32), std.num.max(2.0f32, span - 2.0f32), MAP_OAK)
+    } else if ch == 'V' {
+        // Iconic vertical emerald-and-linen striped Seed Market awning.
+        guide_fill(px, py, u, u, MAP_OAK_DARK)
+        let inner = (u - 2.0f32).to_u64()
+        let sx = 0u64
+        while sx < inner {
+            let col = if (sx / 2) % 2 == 0 { MAP_MARKET_EM } else { MAP_MARKET_LN }
+            let sw = std.num.min(2u64, inner - sx).to_f32()
+            guide_fill(px + 1.0f32 + sx.to_f32(), py + 1.0f32, sw, u - 2.0f32, col)
+            sx += 2
+        }
+    } else if ch == 'A' {
+        guide_fill(px, py, u, u, MAP_GRASS)
+        guide_fill(px + 1.0f32, py + 1.0f32, u - 2.0f32, u - 2.0f32, MAP_OAK_DARK)
+        guide_fill(px + 2.0f32, py + 2.0f32, u - 4.0f32, u - 4.0f32, MAP_HIVE)
+        guide_fill(px + 2.0f32, py + 2.0f32, u - 4.0f32, 2.0f32, MAP_MARKET_EM)
+    } else if ch == 'K' {
+        guide_fill(px, py, u, u, MAP_OAK_DARK)
+        guide_fill(px + 1.0f32, py + 1.0f32, u - 2.0f32, u - 2.0f32, MAP_OAK)
+        guide_fill(px + 2.0f32, py + half, u - 4.0f32, 1.0f32, MAP_OAK_DARK)
+        guide_fill(px + half - 1.0f32, py + 2.0f32, 2.0f32, 2.0f32, MAP_COPPER)
+    } else if ch == 'D' {
+        guide_fill(px, py, u, u, UI_OAK_INK)
+        guide_fill(px + 1.0f32, py + 1.0f32, u - 2.0f32, u - 2.0f32, MAP_SLATE)
+        guide_fill(px + 2.0f32, py + 2.0f32, 2.0f32, 2.0f32, MAP_DOCK_LED)
+        guide_fill(px + u - 4.0f32, py + u - 4.0f32, 2.0f32, 2.0f32, MAP_COPPER)
+    } else if ch == 'S' {
+        guide_fill(px, py, u, u, UI_OAK_INK)
+        guide_fill(px + 1.0f32, py + 1.0f32, u - 2.0f32, u - 2.0f32, MAP_STATION)
+        guide_fill(px + 2.0f32, py + 2.0f32, u - 4.0f32, u - 4.0f32, MAP_SLATE)
+    } else if ch == 'T' {
+        // Lanterns and decorative fixtures on a lane stay quiet stone-and-brass,
+        // never competing with the crimson player pin or broken-crop warning.
+        if !bg_drawn { guide_fill(px, py, u, u, MAP_LANE) }
+        let ins = std.num.max(2.0f32, std.f32.floor((u - 4.0f32) * 0.5f32))
+        let span = u - 2.0f32 * ins
+        guide_fill(px + ins, py + ins, span, span, MAP_STONE_CH)
+        guide_fill(px + ins + 1.0f32, py + ins + 1.0f32, std.num.max(1.0f32, span - 2.0f32), std.num.max(1.0f32, span - 2.0f32), MAP_HAT)
+    } else if ch == 'R' || ch == 'Q' {
+        guide_fill(px, py, u, u, MAP_QUIET_LANE)
+        guide_fill(px + 2.0f32, py + 2.0f32, u - 4.0f32, u - 4.0f32, MAP_PLAYER_DOT)
+    } else {
+        if ripe {
+            guide_fill(px, py, u, u, MAP_CANOPY_AISLE)
+        } else if sealed {
+            guide_fill(px, py, u, u, MAP_SEALED_LANE)
+        } else if !bg_drawn {
+            guide_fill(px, py, u, u, MAP_LANE)
+        }
+        if ch == 'M' && u >= 8.0f32 {
+            guide_fill(px + half - 1.0f32, py + half - 1.0f32, 2.0f32, 2.0f32, MAP_LANE_STEP)
+        }
+    }
+    if ripe { draw_ripe_pip(px, py, u) }
+}
+
+priv fn draw_water_tile(px: f32, py: f32, u: f32, ch: u8, flags: u8, bg_drawn: bool) needs { marrow.Ui } {
+    let wet = (flags & MAP_WET) != 0
+    let bed = ch == 'B' || ch == 'C' || ch == 'O'
+    let half = std.f32.floor(u * 0.5f32)
+    if ch == 'U' || ch == 'I' {
+        guide_fill(px, py, u, u, MAP_WATER_DEEP)
+        guide_fill(px + 2.0f32, py + 2.0f32, std.num.max(2.0f32, u - 4.0f32), 1.0f32, MAP_WATER_HI)
+    } else if ch == 'P' {
+        guide_fill(px, py, u, u, MAP_WATER_DEEP)
+        guide_fill(px + 1.0f32, py + half - 1.0f32, u - 2.0f32, 2.0f32, MAP_COPPER)
+        guide_fill(px + half - 1.0f32, py + 1.0f32, 2.0f32, u - 2.0f32, MAP_COPPER)
+        guide_fill(px + half - 1.0f32, py + half - 1.0f32, 2.0f32, 2.0f32, MAP_RIPE_HI)
+    } else if wet {
+        guide_fill(px, py, u, u, if bed { MAP_WET_BED } else { MAP_WET_LANE })
+        if bed { guide_fill(px, py, 1.0f32, u, MAP_WATER_DEEP) }
+    } else if bed {
+        guide_fill(px, py, u, u, MAP_DRY_BED)
+        guide_fill(px, py, 1.0f32, u, MAP_SOIL_DARK)
+    } else if !bg_drawn {
+        guide_fill(px, py, u, u, MAP_QUIET_LANE)
+    }
+}
+
+priv fn draw_glass_tile(px: f32, py: f32, u: f32, ch: u8, flags: u8, bg_drawn: bool) needs { marrow.Ui } {
+    let sealed = (flags & MAP_SEALED) != 0
+    let leak = (flags & MAP_LEAK) != 0
+    let bed = ch == 'B' || ch == 'C' || ch == 'O'
+    let half = std.f32.floor(u * 0.5f32)
+    if ch == 'H' {
+        guide_fill(px, py, u, u, MAP_GLASS_RIM)
+        guide_fill(px + 1.0f32, py + 1.0f32, u - 2.0f32, u - 2.0f32, MAP_GLASS_PANE)
+    } else if leak {
+        guide_fill(px, py, u, u, MAP_LEAK_FILL)
+        guide_fill(px + half - 1.0f32, py + 2.0f32, 2.0f32, std.num.max(2.0f32, u - 5.0f32), UI_PAPER_HI)
+    } else if sealed {
+        guide_fill(px, py, u, u, if bed { MAP_SEAL_BED } else { MAP_SEAL_LANE })
+        if bed { guide_fill(px, py, 1.0f32, u, MAP_GLASS_RIM) }
+    } else if bed {
+        guide_fill(px, py, u, u, MAP_QUIET_BED)
+        guide_fill(px, py, 1.0f32, u, MAP_SOIL_DARK)
+    } else if !bg_drawn {
+        guide_fill(px, py, u, u, MAP_QUIET_LANE)
+    }
+}
+
+priv fn draw_pollen_tile(px: f32, py: f32, u: f32, ch: u8, flags: u8, bg_drawn: bool) needs { marrow.Ui } {
+    let bees = (flags & MAP_BEES) != 0
+    let bed = ch == 'B' || ch == 'C' || ch == 'O'
+    if ch == 'A' {
+        guide_fill(px, py, u, u, MAP_OAK_DARK)
+        guide_fill(px + 1.0f32, py + 1.0f32, u - 2.0f32, u - 2.0f32, MAP_HIVE)
+        guide_fill(px + 1.0f32, py + 1.0f32, u - 2.0f32, 2.0f32, MAP_MARKET_EM)
+    } else if ch == 'F' {
+        if bees { guide_fill(px, py, u, u, MAP_BEE_LANE) }
+        else if !bg_drawn { guide_fill(px, py, u, u, MAP_QUIET_LANE) }
+        let ins = std.num.max(2.0f32, std.f32.floor((u - 4.0f32) * 0.5f32))
+        let span = u - 2.0f32 * ins
+        guide_fill(px + ins, py + ins, span, span, MAP_BEE_FLW)
+        guide_fill(px + ins + 1.0f32, py + ins + 1.0f32, 2.0f32, 2.0f32, MAP_FLOWER)
+    } else if bees {
+        guide_fill(px, py, u, u, if bed { MAP_BEE_BED } else { MAP_BEE_LANE })
+        if bed { guide_fill(px, py, 1.0f32, u, MAP_OAK) }
+    } else if bed {
+        guide_fill(px, py, u, u, MAP_QUIET_BED)
+        guide_fill(px, py, 1.0f32, u, MAP_SOIL_DARK)
+    } else if !bg_drawn {
+        guide_fill(px, py, u, u, MAP_QUIET_LANE)
+    }
+}
+
+priv fn map_draw_tile(px: f32, py: f32, u: f32, ch: u8, flags: u8, layer: u8, bg_drawn: bool) needs { marrow.Ui } {
+    if layer == 0 {
+        draw_field_tile(px, py, u, ch, flags, bg_drawn)
+        return
+    }
+    // Care layers 1 (Water), 2 (Glass), 3 (Pollen): quiet ground, crisp signal wash.
+    if ch == 'E' {
+        guide_fill(px, py, u, u, MAP_QUIET_HDG)
+        return
+    }
+    if ch == 'G' || ch == 'J' {
+        if !bg_drawn { guide_fill(px, py, u, u, MAP_QUIET_LANE) }
+        guide_fill(px + 1.0f32, py + 3.0f32, u - 2.0f32, std.num.max(2.0f32, u - 6.0f32), MAP_GATE)
+        return
+    }
+    if layer == 1 {
+        draw_water_tile(px, py, u, ch, flags, bg_drawn)
+    } else if layer == 2 {
+        draw_glass_tile(px, py, u, ch, flags, bg_drawn)
+    } else {
+        draw_pollen_tile(px, py, u, ch, flags, bg_drawn)
+    }
+}
+
+priv fn map_farmer_pin(px: f32, py: f32, u: f32) needs { marrow.Ui } {
+    guide_fill(px + 1.0f32, py + 1.0f32, u - 2.0f32, u - 2.0f32, UI_OAK_INK)
+    let brim_h = std.num.max(2.0f32, u - 6.0f32)
+    guide_fill(px + 2.0f32, py + 2.0f32, u - 4.0f32, brim_h, MAP_HAT)
+    guide_fill(px + 2.0f32, py + std.num.max(4.0f32, u - 5.0f32), u - 4.0f32, 1.0f32, MAP_MARKET_EM)
+    guide_fill(px + 2.0f32, py + std.num.max(5.0f32, u - 4.0f32), u - 4.0f32, 2.0f32, MAP_VISOR)
+}
+
+priv fn map_player_pin(px: f32, py: f32, u: f32) needs { marrow.Ui } {
+    let s = if u >= 9.0f32 { 6.0f32 } else { 5.0f32 }
+    let ox = std.f32.floor((u - s) * 0.5f32)
+    guide_fill(px + ox, py + ox, s, s, UI_OAK_INK)
+    guide_fill(px + ox + 1.0f32, py + ox + 1.0f32, s - 2.0f32, s - 2.0f32, UI_PAPER_HI)
+    guide_fill(px + ox + 2.0f32, py + ox + 2.0f32, s - 4.0f32, s - 4.0f32, MAP_PLAYER_DOT)
+}
+
+priv fn map_paint(map: DeskMap, grid: marrow.Rect, unit: f32, layer: u8) needs { marrow.Ui } {
+    guide_fill(grid.x, grid.y, grid.w, grid.h, if layer == 0 { MAP_LANE } else { MAP_QUIET_LANE })
+    for z in 0..map.h {
+        let py = grid.y + z.to_f32() * unit
+        let offset = z * map.w
+        for x in 0..map.w {
+            let i = offset + x
+            let ch = map.cells.byte(i)
+            let flags = map.care.byte(i) - 48u8
+            let px = grid.x + x.to_f32() * unit
+            map_draw_tile(px, py, unit, ch, flags, layer, true)
+            if (flags & MAP_FARMER) != 0 {
+                map_farmer_pin(px, py, unit)
+            }
+        }
+    }
+}
+
+// Ui.hit_test respects the parent's clip without allocating a widget ID.
+// Bisect each axis, so a full page uses at most eleven pointer queries.
+priv fn map_axis(grid: marrow.Rect, unit: f32, count: u64, horizontal: bool) -> u64 needs { marrow.Ui } {
+    let low = 0u64
+    let high = count
+    while high - low > 1 {
+        let mid = (high + low) / 2
+        let extent = mid.to_f32() * unit
+        let r = if horizontal { marrow.rect(grid.x, grid.y, extent, grid.h) }
+            else { marrow.rect(grid.x, grid.y, grid.w, extent) }
+        if marrow.Ui.hit_test(r) { high = mid } else { low = mid }
+    }
+    low
+}
+
+priv fn map_markers(map: DeskMap, grid: marrow.Rect, unit: f32, hover: bool) -> u64 needs { marrow.Ui } {
+    let selected = 0u64
+    if map_index(map, map.player) is .Some(i) {
+        selected = i
+        let px = grid.x + (i % map.w).to_f32() * unit
+        let py = grid.y + (i / map.w).to_f32() * unit
+        map_player_pin(px, py, unit)
+    }
+    if !hover { return selected }
+    let x = map_axis(grid, unit, map.w, true)
+    let z = map_axis(grid, unit, map.h, false)
+    let dx = grid.x + x.to_f32() * unit
+    let dz = grid.y + z.to_f32() * unit
+    // Crisp white-and-ink selection outline right around the inspected tile.
+    guide_fill(dx - 1.0f32, dz - 1.0f32, unit + 2.0f32, 1.0f32, UI_OAK_INK)
+    guide_fill(dx - 1.0f32, dz + unit, unit + 2.0f32, 1.0f32, UI_OAK_INK)
+    guide_fill(dx - 1.0f32, dz - 1.0f32, 1.0f32, unit + 2.0f32, UI_OAK_INK)
+    guide_fill(dx + unit, dz - 1.0f32, 1.0f32, unit + 2.0f32, UI_OAK_INK)
+    guide_fill(dx, dz, unit, 1.0f32, UI_PAPER_HI)
+    guide_fill(dx, dz + unit - 1.0f32, unit, 1.0f32, UI_PAPER_HI)
+    guide_fill(dx, dz, 1.0f32, unit, UI_PAPER_HI)
+    guide_fill(dx + unit - 1.0f32, dz, 1.0f32, unit, UI_PAPER_HI)
+    z * map.w + x
+}
+
+priv fn map_tile_name(ch: u8) -> str {
+    match ch {
+        'A' => "Apiary", 'B' => "Empty bed", 'C' => "Crop bed", 'D' => "Farmer dock",
+        'E' => "Living hedge", 'F' => "Flowers", 'G' => "Farm gate",
+        'H' => "Glass wall", 'I' => "Channel", 'J' => "Door", 'K' => "Harvest crate",
+        'L' => "Walking lane", 'M' => "Taught lane", 'N' => "Trellis post",
+        'O' => "Orchard trunk", 'P' => "Sprinkler", 'Q' => "Unavailable", 'R' => "Check planting",
+        'S' => "Kitchen station", 'T' => "Obstruction", 'U' => "Water bed",
+        _ => "Seed Market",
+    }
+}
+
+priv fn map_tile_status(map: DeskMap, index: u64, layer: u8) -> str {
+    let f = map.care.byte(index) - 48u8
+    let text = ""
+    if (f & MAP_RIPE) != 0 { text = if text.is_empty() { "Ripe" } else { "$text, Ripe" } }
+    if (f & MAP_FARMER) != 0 { text = if text.is_empty() { "Farmer here" } else { "$text, Farmer here" } }
+    if (f & MAP_WET) != 0 { text = if text.is_empty() { "Watered" } else { "$text, Watered" } }
+    if (f & MAP_LEAK) != 0 { text = if text.is_empty() { "Open roof" } else { "$text, Open roof" } }
+    else if (f & MAP_SEALED) != 0 { text = if text.is_empty() { "Sheltered" } else { "$text, Sheltered" } }
+    if (f & MAP_BEES) != 0 { text = if text.is_empty() { "Bee range" } else { "$text, Bee range" } }
+    if text.is_empty() {
+        return match layer {
+            1 => "Dry tile",
+            2 => "Outside",
+            3 => "No bees",
+            _ => "Clear",
+        }
+    }
+    move text
+}
+
+priv fn map_legend_glyph(x: f32, y: f32, slot: u64, layer: u8, market: bool) needs { marrow.Ui } {
+    if slot == 0 { map_player_pin(x, y, 8.0f32); return }
+    if slot == 1 { map_farmer_pin(x, y, 8.0f32); return }
+    if layer == 0 {
+        match slot {
+            2 => map_draw_tile(x, y, 8.0f32, 'C', MAP_RIPE, 0, false),
+            3 => map_draw_tile(x, y, 8.0f32, 'C', 0, 0, false),
+            4 => map_draw_tile(x, y, 8.0f32, 'P', MAP_WET, 0, false),
+            5 => if market { map_draw_tile(x, y, 8.0f32, 'V', 0, 0, false) }
+                 else { map_draw_tile(x, y, 8.0f32, 'G', 0, 0, false) },
+            6 => map_draw_tile(x, y, 8.0f32, 'H', 0, 0, false),
+            _ => map_draw_tile(x, y, 8.0f32, 'S', 0, 0, false),
+        }
+    } else if layer == 1 {
+        match slot {
+            2 => map_draw_tile(x, y, 8.0f32, 'C', MAP_WET, 1, false),
+            3 => map_draw_tile(x, y, 8.0f32, 'C', 0, 1, false),
+            4 => map_draw_tile(x, y, 8.0f32, 'P', MAP_WET, 1, false),
+            _ => map_draw_tile(x, y, 8.0f32, 'U', MAP_WET, 1, false),
+        }
+    } else if layer == 2 {
+        match slot {
+            2 => map_draw_tile(x, y, 8.0f32, 'C', MAP_SEALED, 2, false),
+            3 => map_draw_tile(x, y, 8.0f32, 'H', 0, 2, false),
+            4 => map_draw_tile(x, y, 8.0f32, 'C', MAP_LEAK, 2, false),
+            _ => map_draw_tile(x, y, 8.0f32, 'C', 0, 2, false),
+        }
+    } else {
+        match slot {
+            2 => map_draw_tile(x, y, 8.0f32, 'C', MAP_BEES, 3, false),
+            3 => map_draw_tile(x, y, 8.0f32, 'A', MAP_BEES, 3, false),
+            4 => map_draw_tile(x, y, 8.0f32, 'F', MAP_BEES, 3, false),
+            _ => map_draw_tile(x, y, 8.0f32, 'C', 0, 3, false),
+        }
+    }
+}
+
+priv fn map_key_label(layer: u8, i: u64, market: bool) -> str {
+    if layer == 0 {
+        match i {
+            0 => "You", 1 => "Farmer", 2 => "Ripe crop", 3 => "Growing",
+            4 => "Water", 5 => if market { "Market" } else { "Gate" },
+            6 => "Glass", _ => "Stations",
+        }
+    } else if layer == 1 {
+        match i {
+            0 => "You", 1 => "Farmer", 2 => "Watered", 3 => "Dry bed",
+            4 => "Sprinkler", _ => "Channel",
+        }
+    } else if layer == 2 {
+        match i {
+            0 => "You", 1 => "Farmer", 2 => "Sheltered", 3 => "Glass wall",
+            4 => "Roof leak", _ => "Outside",
+        }
+    } else {
+        match i {
+            0 => "You", 1 => "Farmer", 2 => "Bee range", 3 => "Apiary",
+            4 => "Flowers", _ => "No bees",
+        }
+    }
+}
+
+priv fn map_key(r: marrow.Rect, layer: u8, market: bool) needs { marrow.Ui } {
+    let count = if layer == 0 { 8u64 } else { 6u64 }
+    let rows = (count + 1) / 2
+    let pitch = std.num.min(16.0f32, std.f32.floor(r.h / rows.to_f32()))
+    let column = std.f32.floor(r.w * 0.5f32)
+    for i in 0u64..count {
+        let x = r.x + (i % 2).to_f32() * column
+        let y = r.y + (i / 2).to_f32() * pitch
+        map_legend_glyph(x, y, i, layer, market)
+        let label = map_key_label(layer, i, market)
+        guide_clip("desk.map.key.$i", label, x + 11.0f32, y + 1.0f32, column - 13.0f32, UI_INK)
+    }
+}
+
+/// Show only the bounded page supplied by the server. Pointer movement and
+/// switching care layers never send a world command or request an action.
+fn draw_desk_map(map: DeskMap, r: marrow.Rect, layer: u8) needs { marrow.Ui } {
+    if layer > 3 || !valid_desk_map(map) || r.w < 258.0f32 || r.h < 99.0f32 {
+        guide_clip("desk.map.wait", "Waiting for a field survey", r.x, r.y, r.w, UI_INK_MUTED)
+        return
+    }
+    let unit = std.f32.floor(std.num.min(18.0f32,
+        std.num.min((r.w - 178.0f32) / map.w.to_f32(), (r.h - 14.0f32) / map.h.to_f32())))
+    let w = map.w.to_f32() * unit
+    let h = map.h.to_f32() * unit
+    let tray_w = w + 14.0f32
+    let tray_h = h + 14.0f32
+    let tray = marrow.rect(r.x, r.y + std.f32.floor((r.h - tray_h) * 0.5f32), tray_w, tray_h)
+    let grid = marrow.rect(tray.x + 7.0f32, tray.y + 7.0f32, w, h)
+    let x = tray.x + std.num.max(120.0f32, tray_w) + 12.0f32
+    let width = r.x + r.w - x
+    let foot = r.y + r.h - 32.0f32
+    let hover = marrow.Ui.hit_test(grid)
+    marrow.Ui.push_clip(r)
+    // Pinned deckled parchment on a recessed cedar tray flush to the left rail.
+    ui_tray(tray)
+    guide_fill(grid.x - 3.0f32, grid.y - 3.0f32, w + 6.0f32, h + 6.0f32, UI_PAPER_EDGE)
+    guide_fill(grid.x - 2.0f32, grid.y - 2.0f32, w + 4.0f32, h + 4.0f32, UI_PAPER)
+    guide_fill(grid.x - 2.0f32, grid.y - 2.0f32, w + 4.0f32, 1.0f32, UI_PAPER_HI)
+    guide_fill(grid.x - 2.0f32, grid.y - 2.0f32, 1.0f32, h + 4.0f32, UI_PAPER_HI)
+    guide_fill(grid.x - 1.0f32, grid.y - 1.0f32, w + 2.0f32, h + 2.0f32, MAP_PARCHMENT_RIM)
+    map_paint(map, grid, unit, layer)
+    let _ = ui_icon_tack(grid.x - 3.0f32, grid.y - 6.0f32)
+    let _ = ui_icon_tack(grid.x + w - 2.0f32, grid.y - 6.0f32)
+    let _ = ui_icon_tack(grid.x - 3.0f32, grid.y + h + 1.0f32)
+    let _ = ui_icon_tack(grid.x + w - 2.0f32, grid.y + h + 1.0f32)
+    let index = map_markers(map, grid, unit, hover)
+    let tx = map.x + (index % map.w).to_i32()
+    let tz = map.z + (index / map.w).to_i32()
+    let grid_w = map.w
+    let grid_h = map.h
+    // Compass + N + dimensions on one shared horizontal centerline.
+    let _ = ui_icon_compass(x, r.y + 4.0f32)
+    guide_print("desk.map.n", "N", x + 15.0f32, r.y + 6.0f32, MAP_NORTH_RED)
+    guide_clip("desk.map.north", "$grid_w × $grid_h blocks", x + 25.0f32, r.y + 6.0f32, width - 25.0f32, UI_INK)
+    guide_clip("desk.map.cover", map.captions[layer.to_u64()], x, r.y + 20.0f32, width, UI_INK_MUTED)
+    guide_fill(x, r.y + 32.0f32, width, 1.0f32, UI_STONE_RULE)
+    let hint = r.h >= 142.0f32
+    let end = if hint { foot - 15.0f32 } else { foot - 4.0f32 }
+    let market = map.cells.contains("V")
+    map_key(marrow.rect(x, r.y + 40.0f32, width, end - r.y - 40.0f32), layer, market)
+    if hint {
+        guide_print("desk.map.hint", "Hover map to inspect", x, foot - 13.0f32, UI_INK_FAINT)
+    }
+    // Flat hairline-separated tile inspector directly on limestone (no nested card).
+    guide_fill(x, foot, width, 1.0f32, UI_STONE_RULE)
+    let name = map_tile_name(map.cells.byte(index))
+    let coords = "X $tx, Z $tz"
+    let cw = guide_ink_width(coords)
+    guide_clip("desk.map.name", name, x, foot + 6.0f32, width - cw - 8.0f32, UI_INK)
+    guide_clip("desk.map.pos", coords, x + width - cw, foot + 6.0f32, cw + 2.0f32, UI_INK_FAINT)
+    let status = map_tile_status(map, index, layer)
+    let status_color = if status == "Clear" || status == "Outside" || status == "No bees" || status == "Dry tile" {
+        UI_INK_MUTED
+    } else { UI_EM_TEXT }
+    guide_clip("desk.map.detail", status, x, foot + 19.0f32, width, status_color)
+    marrow.Ui.pop_clip()
+    if hover && guide_ink_width(status) > width { marrow.Ui.tooltip("desk.map.tip", "$name\n$status") }
+}

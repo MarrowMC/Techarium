@@ -1,0 +1,114 @@
+namespace techarium
+
+priv fn field_mode(text: str) -> Result<farm.WorkKind, str> {
+    match text {
+        "harvest" => .Ok(.Harvest),
+        "plant" => .Ok(.Plant),
+        "water" => .Ok(.Water),
+        "fertilize" => .Ok(.Fertilize),
+        "pollinate" => .Ok(.Pollinate),
+        "weed" => .Ok(.Weed),
+        _ => .Err("Choose harvest, plant, water, fertilize, pollinate, weed or carrier."),
+    }
+}
+
+priv fn selected_rows(g: farm.Garden, spec: str) -> Result<Vec<u64>, str> {
+    if spec == "all" { return .Ok([]) }
+    let rows = Vec.new<u64>()
+    for number in spec.split(",") {
+        let id = command_number(number, "row ID")?
+        if rows.contains(id) { return .Err("Row $id was selected twice.") }
+        let found = false
+        for row in g.rows {
+            if row.id != id { continue }
+            if row.hand_only { return .Err("Row $id is hand only. Use /techarium row $id to allow workers.") }
+            found = true
+            break
+        }
+        if !found { return .Err("No row with ID $id.") }
+        rows.push(id)
+    }
+    if rows.is_empty() { return .Err("Select all rows or give a row ID.") }
+    .Ok(move rows)
+}
+
+// Keep a hand-tended pocket intact. Only report the access problem to the
+// player making the assignment, and keep reachable rows available to work.
+priv fn access_hint(g: farm.Garden, reach: farm.Reach, job: farm.Job) -> str {
+    let missed = 0u64
+    let first = 0u64
+    for row in g.rows {
+        if row.hand_only || (!job.rows.is_empty() && !job.rows.contains(row.id)) { continue }
+        let accessible = false
+        for p in row.cells {
+            if reach.approach(p) is .Some(_) {
+                accessible = true
+                break
+            }
+        }
+        if !accessible {
+            if missed == 0 { first = row.id }
+            missed += 1
+        }
+    }
+    if missed == 0 { return "" }
+    if missed == 1 { return " Clear an aisle beside row $first." }
+    " $missed rows need access. Start with row $first."
+}
+
+priv fn known_product(g: farm.Garden, book: farm.Almanac, item: str) -> bool {
+    if farm.stock_count(g.output, item) > 0 { return true }
+    for recipe in book.recipes.recipes {
+        if recipe.output == item { return true }
+        for extra in recipe.byproducts { if extra.item == item { return true } }
+        for input in recipe.inputs { if input.returns == item { return true } }
+    }
+    false
+}
+
+priv fn carrier_job(
+    mut g: farm.Garden, field: farm.Field, book: farm.Almanac, reach: farm.Reach, id: u64, args: [str]
+) -> Result<str, str> {
+    if !book.rules.allow_kitchen { return .Err("Kitchen orders are disabled in this pack.") }
+    if args.len() < 5 || args.len() > 6 {
+        return .Err("Use /techarium job <worker> carrier <pickup crate> <item> [count].")
+    }
+    let pickup = worker_crate(field, args[3], reach)?
+    if pickup == g.fleet.workers[id].crate_at { return .Err("Choose different pickup and receiving crates.") }
+    let item = command_key(args[4])
+    if !known_product(g, book, item) { return .Err("No kitchen product named $item.") }
+    let count = if args.len() == 6 { command_number(args[5], "load")? } else { 1u64 }
+    let limit = std.num.min(g.fleet.workers[id].cargo.capacity, 128u32)
+    if count > limit.to_u64() { return .Err("This Farmer can request at most $limit units.") }
+    let job = farm.Job {
+        mode: .Deliver, pickup: .Some(pickup), supply: item.clone(), amount: count.to_u32(),
+        priority: g.fleet.workers[id].job.priority
+    }
+    farm.assign_work(mut g.fleet, id, job)?
+    .Ok("Worker ${id + 1} will carry $count × $item from crate ${args[3]} to the pantry.")
+}
+
+fn configure_job(mut g: farm.Garden, field: farm.Field, book: farm.Almanac, id: u64, args: [str]) -> Result<str, str> {
+    let worker: view farm.Worker = g.fleet.workers[id]
+    if !(field.land.at(worker.dock).kind is .Dock) { return .Err("Restore the Farmer's dock first.") }
+    let .Ok(reach) = field.land.reach(worker.dock) else { return .Err("Restore the dock and its lane.") }
+    if !(field.land.at(worker.crate_at).kind is .Crate) || reach.approach(worker.crate_at) is .None {
+        return .Err("Restore the receiving crate or assign a reachable one with /techarium worker.")
+    }
+    if args[2] == "carrier" { return carrier_job(mut g, field, book, reach, id, args) }
+    let mode = field_mode(args[2])?
+    let replant = args[args.len() - 1] == "replant"
+    if replant && !(mode is .Harvest) { return .Err("Only a harvest job can replant.") }
+    let end = if replant { args.len() - 1 } else { args.len() }
+    if end > 4 { return .Err("Use one row ID, comma-separated rows or all. Put replant last.") }
+    let spec = if end == 4 { args[3].clone() } else { "all" }
+    let rows = selected_rows(g, spec)?
+    let job = farm.Job {
+        mode, replant, rows: move rows, priority: worker.job.priority,
+        crop: worker.job.crop.clone(), tool: worker.job.tool.clone()
+    }
+    let hint = access_hint(g, reach, job)
+    farm.assign_work(mut g.fleet, id, job)?
+    let suffix = if replant { " with replanting" } else { "" }
+    .Ok("Worker ${id + 1} assigned ${args[2]}$suffix on rows $spec.$hint")
+}

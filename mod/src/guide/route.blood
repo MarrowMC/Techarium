@@ -1,0 +1,77 @@
+namespace techarium
+
+// Wave 2 Sunfield worked example, north up, three logical pixels per
+// block: west root beds, overhead kiwi canopy, top-right glasshouse bay,
+// central tomato trellis, two southeast orchard trees, east wheat/barley
+// strip, dock and crate, Farmer walk.
+// The report is text only. This drawing is never labelled as a scan.
+priv fn guide_route_example(book: GuideBook, x: f32, y: f32, w: f32) needs { marrow.Ui } {
+    guide_fill(x, y, 63.0f32, 51.0f32, MAP_HEDGE)
+    guide_fill(x + 3.0f32, y + 3.0f32, 57.0f32, 45.0f32, MAP_GRASS)
+    // Gate at (8, 0).
+    guide_fill(x + 24.0f32, y, 3.0f32, 3.0f32, MAP_OAK_DARK)
+    guide_fill(x + 25.0f32, y, 1.0f32, 3.0f32, MAP_GATE)
+    // West root beds (cols 2, 4, 6) with overhead kiwi canopy (cols 10, 12).
+    for col in [2u32, 4u32, 6u32, 10u32, 12u32] {
+        let px = x + col.to_f32() * 3.0f32
+        let soil = col < 10
+        guide_fill(px, y + 9.0f32, 3.0f32, 33.0f32, if soil { MAP_SOIL } else { MAP_PLANTED })
+        if soil {
+            guide_fill(px, y + 9.0f32, 1.0f32, 33.0f32, MAP_SOIL_DARK)
+        }
+        for row in 3u32..14u32 {
+            guide_fill(px + 1.0f32, y + row.to_f32() * 3.0f32, 1.0f32, 2.0f32, MAP_PLANT_HI)
+        }
+    }
+    // Top-right glasshouse bay (cols 14..19, rows 1..6) with a door gap south.
+    guide_fill(x + 42.0f32, y + 3.0f32, 18.0f32, 3.0f32, MAP_GLASS_RIM)
+    guide_fill(x + 42.0f32, y + 3.0f32, 3.0f32, 18.0f32, MAP_GLASS_RIM)
+    guide_fill(x + 57.0f32, y + 3.0f32, 3.0f32, 18.0f32, MAP_GLASS_RIM)
+    guide_fill(x + 42.0f32, y + 18.0f32, 6.0f32, 3.0f32, MAP_GLASS_RIM)
+    guide_fill(x + 54.0f32, y + 18.0f32, 6.0f32, 3.0f32, MAP_GLASS_RIM)
+    guide_fill(x + 45.0f32, y + 6.0f32, 12.0f32, 12.0f32, MAP_GLASS_PANE)
+    guide_fill(x + 50.0f32, y + 6.0f32, 1.0f32, 12.0f32, MAP_GLASS_RIM)
+    guide_fill(x + 45.0f32, y + 11.0f32, 12.0f32, 1.0f32, MAP_GLASS_RIM)
+    guide_fill(x + 46.0f32, y + 7.0f32, 2.0f32, 1.0f32, UI_PAPER_HI)
+    // Central tomato trellis on the walkway edge (col 9, row 6).
+    guide_fill(x + 27.0f32, y + 18.0f32, 3.0f32, 3.0f32, MAP_OAK)
+    guide_fill(x + 27.0f32, y + 18.0f32, 3.0f32, 1.0f32, MAP_OAK_DARK)
+    guide_fill(x + 28.0f32, y + 19.0f32, 1.0f32, 1.0f32, MAP_PLANTED)
+    // Two living orchard trees at (16, 8) and (16, 13): 5x5 leafy crowns
+    // with warm oak trunk centers.
+    for cy in [8u32, 13u32] {
+        let ty = y + cy.to_f32() * 3.0f32
+        guide_fill(x + 42.0f32, ty - 6.0f32, 15.0f32, 15.0f32, MAP_HEDGE)
+        guide_fill(x + 45.0f32, ty - 6.0f32, 9.0f32, 15.0f32, MAP_PLANTED)
+        guide_fill(x + 42.0f32, ty - 3.0f32, 15.0f32, 9.0f32, MAP_PLANTED)
+        guide_fill(x + 48.0f32, ty, 3.0f32, 3.0f32, MAP_OAK)
+        guide_fill(x + 48.0f32, ty, 3.0f32, 1.0f32, MAP_OAK_DARK)
+    }
+    // East wheat (rows 6..9) and barley (rows 10..13) strip at col 19.
+    guide_fill(x + 57.0f32, y + 18.0f32, 3.0f32, 24.0f32, MAP_SOIL)
+    guide_fill(x + 57.0f32, y + 18.0f32, 1.0f32, 24.0f32, MAP_SOIL_DARK)
+    for row in 6u32..14u32 {
+        guide_fill(x + 58.0f32, y + row.to_f32() * 3.0f32, 1.0f32, 2.0f32, MAP_PLANT_HI)
+    }
+    // Dock (1,15) and crate (2,15) with the highlighted Farmer walk loop.
+    guide_fill(x + 3.0f32, y + 45.0f32, 3.0f32, 3.0f32, MAP_SLATE)
+    guide_fill(x + 4.0f32, y + 46.0f32, 1.0f32, 1.0f32, MAP_DOCK_LED)
+    guide_fill(x + 5.0f32, y + 47.0f32, 1.0f32, 1.0f32, MAP_COPPER)
+    guide_fill(x + 6.0f32, y + 45.0f32, 3.0f32, 3.0f32, MAP_OAK)
+    guide_fill(x + 6.0f32, y + 45.0f32, 3.0f32, 1.0f32, MAP_OAK_DARK)
+    guide_fill(x + 7.0f32, y + 46.0f32, 1.0f32, 1.0f32, MAP_COPPER)
+    // Dock (1,15) to the cross-lane, up x=3, down x=5, stop at (2,14).
+    guide_fill(x + 4.0f32, y + 43.0f32, 13.0f32, 1.0f32, MAP_LANE)
+    guide_fill(x + 4.0f32, y + 43.0f32, 1.0f32, 2.0f32, MAP_LANE)
+    guide_fill(x + 10.0f32, y + 7.0f32, 1.0f32, 36.0f32, MAP_LANE)
+    guide_fill(x + 10.0f32, y + 7.0f32, 7.0f32, 1.0f32, MAP_LANE)
+    guide_fill(x + 16.0f32, y + 7.0f32, 1.0f32, 36.0f32, MAP_LANE)
+    let colors: [u32; 6] = [MAP_HEDGE, MAP_SOIL, MAP_PLANTED, MAP_HEDGE, MAP_GLASS_PANE, MAP_LANE]
+    let labels: [str; 6] = ["map.edge", "map.bed", "map.vine", "map.tree", "map.glass", "map.walk"]
+    for i in 0u64..6u64 {
+        let py = y + i.to_f32() * 9.0f32
+        guide_fill(x + 68.0f32, py + 1.0f32, 6.0f32, 6.0f32, UI_INK)
+        guide_fill(x + 69.0f32, py + 2.0f32, 4.0f32, 4.0f32, colors[i])
+        guide_clip("guide.legend.$i", guide_caption(book, labels[i]), x + 77.0f32, py, w - 77.0f32, UI_INK)
+    }
+}

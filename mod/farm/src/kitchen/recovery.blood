@@ -1,0 +1,86 @@
+namespace farm
+
+// Rebuild a temporary stock from the actual withdrawals. The same matcher
+// must be able to pay the exact saved bill from these goods alone. A cupboard
+// can have been disconnected since then, so its source ID is historical.
+priv fn validate_paid_batch(r: Recipe, plan: BatchPlan) -> Result<(), str> {
+    if plan.products != batch_products(r, 1)? { return .Err("Saved products differ from the recipe") }
+    let paid = Stock { capacity: std.u32.MAX }
+    let needed = 0u64
+    let choices = Set.new<str>()
+    for input in r.inputs {
+        needed += input.count.to_u64()
+        let _ = choices.insert(input.item.clone())
+        for other in input.substitutes { let _ = choices.insert(other.clone()) }
+    }
+    // One line per item per source, including the main pantry.
+    if plan.withdrawals.len() > choices.len() * 33 { return .Err("Too many ingredient withdrawals") }
+    let sources = Set.new<str>()
+    let _ = sources.insert("pantry")
+    let drawn = Set.new<(str, str)>()
+    for w in plan.withdrawals {
+        let _ = sources.insert(w.source.clone())
+        if w.source.trim().is_empty() || w.source.len() > 128 || sources.len() > 33
+            || !choices.contains(w.item) || !drawn.insert((w.source.clone(), w.item.clone()))
+            || !stock_add(mut paid, w.item, w.count) {
+            return .Err("Invalid ingredient withdrawal")
+        }
+    }
+    if stock_total(paid).to_u64() != needed { return .Err("Wrong quantity of paid ingredients") }
+    let _ = select_inputs(paid, [], r, 1)?
+    .Ok(())
+}
+
+priv fn validate_order(o: KitchenOrder, last_event: u64) -> Result<(), str> {
+    // Historical orders may come from different pack revisions. Check each
+    // against the base container rules without binding it to a newer recipe.
+    let vessels = vanilla_vessels()
+    bind_formula(mut vessels, o.recipe)?
+    check_schedule(o.recipe, o.batches, o.first_due, o.interval)?
+    if o.remaining == 0 || o.remaining > o.batches { return .Err("Invalid batch count") }
+    if o.due < o.first_due || (o.remaining < o.batches && o.due > last_event) {
+        return .Err("Invalid batch due tick")
+    }
+    if o.remaining == o.batches && o.due != o.first_due
+        && (o.interval == 0 || (o.due - o.first_due) % o.interval != 0) {
+        return .Err("Order no longer matches its schedule")
+    }
+    let duration = o.recipe.ticks.to_u64()
+    match o.phase {
+        .Queued => {}
+        .Reserved(plan) => validate_paid_batch(o.recipe, plan)?
+        .Working { started, plan } => {
+            if started < o.due || started > last_event || duration > std.u64.MAX - started {
+                return .Err("Invalid batch start tick")
+            }
+            validate_paid_batch(o.recipe, plan)?
+        }
+        .Ready(goods) => {
+            if last_event < o.due || last_event - o.due < duration { return .Err("Batch finished before it could start") }
+            if goods != batch_products(o.recipe, 1)? { return .Err("Invalid finished goods") }
+        }
+    }
+    .Ok(())
+}
+
+/// Run after decoding, before attaching the saved state. Validation never
+/// requires the current catalog, so even a missing addon can be recovered.
+fn validate_kitchen(kitchen: Kitchen, now: u64 = std.u64.MAX) -> Result<(), str> {
+    if kitchen.version != 1 { return .Err("Unsupported kitchen version ${kitchen.version}") }
+    if kitchen.last_event > now { return .Err("Kitchen is ahead of the plot clock") }
+    if kitchen.next_id == 0 || kitchen.orders.len() > 128 { return .Err("Invalid order board") }
+    check_stores(kitchen.stores)?
+    for store in kitchen.stores {
+        if validate_stock(store.stock) is .Err(why) { return .Err("Store ${store.id} $why") }
+    }
+    let numbers = Set.new<u64>()
+    let active = Set.new<str>()
+    for o in kitchen.orders {
+        if o.id == 0 || o.id >= kitchen.next_id || !numbers.insert(o.id) { return .Err("Invalid order number ${o.id}") }
+        if validate_order(o, kitchen.last_event) is .Err(why) { return .Err("Order ${o.id} $why") }
+        if o.phase is .Working || o.phase is .Ready {
+            if !active.insert(o.recipe.station.clone()) { return .Err("Two active jobs on ${o.recipe.station}") }
+        }
+    }
+    .Ok(())
+}

@@ -1,0 +1,30 @@
+namespace farm_art
+
+// Pixel and model contracts for stage-1 tree bough bud placement and
+// stage-0 canopy curtain UV fitting against pack block overrides.
+
+test "young bough buds and young curtain UVs freeze" {
+    provide { std.sys.Host } {
+        let tmp: str = kit.make_temp_dir("/tmp", "test-farm-art-harden-")?
+        let cat: str = kit.path_join(tmp, "assets/techarium/catalog")
+        kit.ensure_dir(cat)?
+        kit.write_text_file(kit.path_join(cat, "crops.json"), "{\"crops\": [{\"id\": \"techarium:dragonfruit\", \"habit\": \"tree\"}, {\"id\": \"techarium:moon_herb\", \"habit\": \"root\"}, {\"id\": \"techarium:kiwi\", \"habit\": \"canopy\"}]}")?
+        kit.write_text_file(kit.path_join(cat, "recipes.json"), "{\"recipes\": []}")?
+        kit.write_text_file(kit.path_join(cat, "rules.json"), "{}")?
+        // Override the stage-0 canopy block so the young-stage curtain arm
+        // runs against pack art instead of the generated drape.
+        let ov_dir: str = kit.path_join(tmp, "techarium-block-overrides")
+        kit.ensure_dir(ov_dir)?
+        let marker: kit.Rgba = kit.ink("#c84a82")
+        kit.write_png(kit.path_join(ov_dir, "crop_kiwi_0.png"), kit.Image.filled(16u32, 16u32, marker))?
+        build(tmp, true)?
+        // Stage-1 tree bough carries shoot and bud dots on the foliage.
+        let bough: kit.Image = kit.read_png(kit.path_join(tmp, "assets/techarium/textures/block/crop_dragonfruit_1.png"))?
+        assert bough.width == 16u32 && bough.height == 16u32
+        assert kit.sha256_hex(bough.pixels.view_of()) == "04fbfd4dacf9e1c757701c8658b56d66fe03a95e79cac1f8f923fdd9c84e9756"
+        // Stage-0 canopy curtain model fits the young-stage texture height.
+        let curtain_model: str = kit.read_text_file(kit.path_join(tmp, "assets/techarium/models/block/crop_kiwi_0.json"))?
+        assert kit.sha256_hex(std.bytes.of_str(curtain_model)) == "f8ba8193d7e06699490c3afbab86ea0bc6ae76d5a6dcb26dc84c59f38da486b8"
+        kit.remove_tree_if_exists(tmp)?
+    }
+}

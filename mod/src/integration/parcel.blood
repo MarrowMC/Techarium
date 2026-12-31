@@ -1,0 +1,308 @@
+namespace techarium
+
+/// Retain these observations in the provider's placement ledger. A block in
+/// the claim, or a permission to edit it, is never evidence of ownership.
+@derive(std.Json)
+@std.Json(deny_unknown_fields: true)
+pub struct ParcelManifest {
+    pub plot: str
+    pub owner: str
+    pub dim: i32
+    pub y: i32
+    pub area: farm.Bounds
+    /// Exact original and installed block states, including orchard frames.
+    pub fixtures: Vec<farm.Change>
+    /// Original empty state at each farm-owned fruit or planting position.
+    pub planting: Vec<farm.Piece>
+}
+
+// An empty entity mirror can mean that mirroring is unavailable. These
+// observations can veto a transfer. The provider must also check occupancy
+// on the authoritative server while holding its parcel lock.
+priv fn vacant_volume(pid: u32, p: farm.Plot) -> Result<(), str> needs { marrow.WorldRead } {
+    let low = marrow.Vec3d { x: p.area.min_x.to_f64(), y: (p.y - 3).to_f64(), z: p.area.min_z.to_f64() }
+    let high = marrow.Vec3d { x: (p.area.max_x + 1).to_f64(), y: (p.y + 7).to_f64(), z: (p.area.max_z + 1).to_f64() }
+    let entities = [ai.ENTITY_NULL; 1]
+    if marrow.WorldRead.entity_query_box(p.dim, low, high, mut entities) != 0 {
+        return .Err("Move all players, animals, loose items and other entities outside the parcel.")
+    }
+    let players = [0u32; 1024]
+    let count = marrow.WorldRead.player_list(mut players)
+    // Fail closed rather than clamping: vacancy proof must inspect every online player.
+    if count == 0 || count >= 1024 { return .Err("Unable to verify all player positions.") }
+    let present = false
+    for i in 0..count.to_u64() {
+        let id = players[i]
+        if id == 0 { return .Err("Unknown player in the world survey.") }
+        if id == pid { present = true }
+        if marrow.WorldRead.player_dim(id) != p.dim { continue }
+        let pos = marrow.WorldRead.player_pos(id)
+        if pos.x + 0.5 >= low.x && pos.x - 0.5 <= high.x && pos.z + 0.5 >= low.z && pos.z - 0.5 <= high.z
+            && pos.y + 2.0 >= low.y && pos.y <= high.y {
+            return .Err("Step outside the farm before moving it.")
+        }
+    }
+    if !present { return .Err("The authorized owner has left the server.") }
+    .Ok(())
+}
+
+priv fn parcel_volume(
+    pid: u32, p: farm.Plot, book: farm.Almanac, terms: farm.TransferTerms, direction: farm.TransferDirection
+) -> Result<Volume, str> needs { marrow.WorldRead } {
+    let rules: view farm.Rules = book.rules
+    if !rules.allow_miniature || rules.miniature_provider != terms.selected || rules.id != terms.host.rules
+        || !terms.permits(p.owner) { return .Err("The pack and installation must authorize this owner.") }
+    p.custody.validate(p.id, p.owner)?
+    if (direction == .Compress && !p.custody.physical()) || (direction == .Restore && !p.custody.miniature(terms)) {
+        return .Err("The plot is unavailable for this transfer.")
+    }
+    if p.hand.pending() || !p.pending.is_empty() || !p.garden.kitchen.stores.is_empty() {
+        return .Err("Settle all world and inventory changes and disconnect external stores.")
+    }
+    for worker in p.garden.fleet.workers {
+        if worker.order is .Some(order) && order.serial != 0 {
+            return .Err("Reconcile the outstanding Farmer transfer before inspection.")
+        }
+    }
+    if !farm.world_bounds(p.area, p.y)
+        || (p.area.max_x - p.area.min_x).to_u32() >= rules.max_span
+        || (p.area.max_z - p.area.min_z).to_u32() >= rules.max_span {
+        return .Err("The parcel exceeds the supported bounds.")
+    }
+    let .Some(owner) = player_info(pid) else { return .Err("The plot owner must be online.") }
+    if owner.uid != p.owner || owner.dim != p.dim { return .Err("The plot owner must inspect this dimension.") }
+    farm.validate_garden(p.garden, p.area)?
+    let v = observe(p.area, p.y, p.dim)?
+    clear_title(pid, p.dim, p.y, p.area)?
+    vacant_volume(pid, p)?
+    .Ok(move v)
+}
+
+priv fn parcel_cell(p: farm.Plot, spot: farm.Spot, kind: str, vacant: str, installed: str) -> farm.TransferCell {
+    let at = farm.TransferSite {
+        dimension: "${p.dim}", x: spot.at.x, y: p.y + spot.height, z: spot.at.z
+    }
+    farm.TransferCell {
+        key: "$kind/${at.dimension}/${at.x}/${at.y}/${at.z}", plot: p.id.clone(), owner: p.owner.clone(),
+        at: move at, installed: installed.clone(), vacant: vacant.clone()
+    }
+}
+
+priv fn manifest_cells(p: farm.Plot, book: farm.Almanac, m: ParcelManifest) -> Result<Vec<farm.TransferCell>, str> {
+    if m.plot != p.id || m.owner != p.owner || m.dim != p.dim || m.y != p.y || m.area != p.area {
+        return .Err("This placement record belongs to another farm.")
+    }
+    if m.fixtures.len() > farm.TRANSFER_CELL_LIMIT || m.planting.len() > farm.TRANSFER_CELL_LIMIT - m.fixtures.len()
+        || m.planting.len() != p.garden.sites.len() {
+        return .Err("The placement record is incomplete or too large.")
+    }
+    let cells = Vec.with_capacity<farm.TransferCell>(m.fixtures.len() + m.planting.len())
+    for change in m.fixtures {
+        if change.spot.height < -1 || change.spot.height > 6 || !p.area.contains(change.spot.at)
+            || change.before.len() > 512 || change.after.len() > 512 {
+            return .Err("A fixture lies outside the supported survey or has an invalid state.")
+        }
+        cells.push(parcel_cell(p, change.spot, "fixture", change.before, change.after))
+    }
+    let original = Map.new<farm.Spot, str>()
+    for empty in m.planting {
+        if !empty_block(empty.block) || original.lookup(empty.spot).is_some() {
+            return .Err("Missing or repeated planting substrate.")
+        }
+        original.insert(empty.spot, empty.block.clone())
+    }
+    for site in p.garden.sites {
+        let .Some(before) = original.lookup(site.fruit) else { return .Err("Unknown substrate for planting ${site.key}.") }
+        let .Some(i) = farm.crop_index(book.crops, site.plant.crop_id) else { return .Err("Unknown planting ${site.key}.") }
+        let installed = farm.miniature_site(site, book.crops.crops[i])
+        cells.push(parcel_cell(p, site.fruit, "plant", before, installed))
+    }
+    .Ok(move cells)
+}
+
+// Ordinary terrain is never a movable fixture. Only the recorded substrate
+// under a Techarium bed may replace an owned object below walking level.
+priv fn natural_floor(name: str) -> bool {
+    match name {
+        "minecraft:dirt" | "minecraft:coarse_dirt" | "minecraft:grass_block" | "minecraft:podzol"
+            | "minecraft:rooted_dirt" | "minecraft:mud" | "minecraft:stone" | "minecraft:deepslate"
+            | "minecraft:farmland" | "minecraft:dirt_path" => true,
+        _ => false,
+    }
+}
+
+priv fn farm_fixture(name: str, height: i32) -> bool {
+    if name == "techarium:soil_bed" || name == "techarium:water_bed" { return height == -1 || height == 0 }
+    if height < 0 { return false }
+    if !station_name(name).is_empty() { return true }
+    match name {
+        "techarium:hedge" | "techarium:gate" | "techarium:survey_stake" | "techarium:dock"
+            | "techarium:crate" | "techarium:trellis" | "techarium:trellis_beam" | "techarium:channel"
+            | "techarium:sprinkler" | "techarium:greenhouse_glass" | "techarium:grow_light"
+            | "techarium:climate_controller" | "techarium:apiary" | "techarium:fishery" | "techarium:trough"
+            | "techarium:nursery" | "techarium:seed_market" | "techarium:orchard_trunk" | "techarium:orchard_bough" => true,
+        _ => false,
+    }
+}
+
+// Verify canonical states once per distinct type. In particular, a missing
+// block-entity read is insufficient evidence that a state is safe to move.
+priv fn parcel_state(mut known: Map<str, u32>, name: str) -> Result<u32, str> needs { marrow.WorldRead } {
+    if name == "minecraft:air" { return .Ok(0) }
+    if known.lookup_str(name) is .Some(id) { return .Ok(id) }
+    if name.is_empty() || name.len() > 512 { return .Err("Missing or oversized block state.") }
+    let .Some(id) = marrow.WorldRead.block_state_id(name) else { return .Err("Unregistered state $name.") }
+    if block_name(id) != name { return .Err("Supply the exact canonical state of $name.") }
+    let states = [id]
+    let facts = [marrow.block_facts_empty()]
+    let forbidden = marrow.BLOCK_ENTITY | marrow.BLOCK_FLUID_ANY | marrow.BLOCK_FALLS | marrow.BLOCK_INFESTED
+    if marrow.WorldRead.block_facts(states, mut facts) != 1 || (facts[0].flags & marrow.BLOCK_KNOWN) == 0
+        || (facts[0].flags & forbidden) != 0 || facts[0].hardness < 0.0f32 {
+        return .Err("Unknown, fluid, unstable or stateful block $name.")
+    }
+    known.insert(name.clone(), id)
+    .Ok(id)
+}
+
+priv fn retained_land(v: Volume, owned: Set<farm.Spot>, mut known: Map<str, u32>) -> Result<(), str>
+    needs { marrow.WorldRead } {
+    let size = v.area.count()
+    for index in 0..v.states.len() {
+        let state = v.states[index]
+        if state == 0 { continue }
+        let .Some(at) = v.area.tile(index % size) else { return .Err("The survey is incomplete.") }
+        let height = (index / size).to_i32() - 3
+        let spot = farm.Spot { at, height }
+        if owned.contains(spot) { continue }
+        let name = v.block(spot)
+        let base = base_name(name)
+        if !empty_block(base) && !(height < 0 && natural_floor(base))
+            && !(height == 0 && (base == "minecraft:farmland" || base == "minecraft:dirt_path")) {
+            return .Err("Unowned or unsupported $name at (${at.x}, ${v.y + height}, ${at.z}).")
+        }
+        let canonical = parcel_state(mut known, name)?
+        if canonical != state { return .Err("Ambiguous terrain state at (${at.x}, ${at.z}).") }
+    }
+    .Ok(())
+}
+
+priv fn orchard_frames(
+    v: Volume, p: farm.Plot, book: farm.Almanac, field: farm.Field, recorded: u64
+) -> Result<(), str> {
+    let roots = Set.new<farm.Tile>()
+    let expected = Set.new<farm.Spot>()
+    for site in p.garden.sites {
+        let .Some(i) = farm.crop_index(book.crops, site.plant.crop_id) else { return .Err("Unknown orchard variety.") }
+        if book.crops.crops[i].habit != "tree" || !roots.insert(site.root) { continue }
+        let elevation = field.land.at(site.root).elevation
+        for part in farm.tree_frame(site.root) {
+            let spot = farm.Spot { at: part.spot.at, height: part.spot.height + elevation }
+            if !expected.insert(spot) || v.block(spot) != part.block {
+                return .Err("Incomplete or overlapping orchard at (${site.root.x}, ${site.root.z}).")
+            }
+        }
+    }
+    if expected.len() != recorded { return .Err("Unclaimed orchard frame in the placement record.") }
+    .Ok(())
+}
+
+// On restore, overlay only the local snapshot. No world edit or garden
+// mutation occurs. The reconstructed field must match the captured terrain.
+priv fn inspect_parcel(
+    pid: u32, p: farm.Plot, book: farm.Almanac, direction: farm.TransferDirection,
+    mut v: Volume, mut cells: Vec<farm.TransferCell>
+) -> Result<farm.Terrain, str> needs { marrow.WorldRead, marrow.Core } {
+    let restore = direction == .Restore
+    let owned = Set.new<farm.Spot>()
+    let known = Map.new<str, u32>()
+    let plants = Map.new<farm.Spot, u64>()
+    for i in 0..p.garden.sites.len() { plants.insert(p.garden.sites[i].fruit, i) }
+    let frames = 0u64
+    let found = 0u64
+    let meta = [0u8; 512]
+    for i in 0..cells.len() {
+        let cell: view farm.TransferCell = cells[i]
+        let at = cell.at
+        let tile = farm.Tile { x: at.x, z: at.z }
+        if at.dimension != "${p.dim}" || at.y < p.y - 1 || at.y > p.y + 6 || !p.area.contains(tile)
+            || cell.plot != p.id || cell.owner != p.owner || !may_build(pid, p.dim, at.y, tile) {
+            return .Err("Outside the owner's editable parcel at ${cell.key}.")
+        }
+        let spot = farm.Spot { at: tile, height: at.y - p.y }
+        if !owned.insert(spot) { return .Err("Duplicate ownership at ${cell.key}.") }
+        if marrow.WorldRead.block_entity_info(p.dim, at.x, at.y, at.z, mut meta).is_some()
+            || marrow.WorldRead.container_info(p.dim, at.x, at.y, at.z, pid, mut meta).is_some() {
+            return .Err("Disconnect the container or block entity at ${cell.key}.")
+        }
+        let installed = if plants.lookup(spot) is .Some(j) {
+            let site: view farm.Site = p.garden.sites[j]
+            let .Some(k) = farm.crop_index(book.crops, site.plant.crop_id) else { return .Err("Unknown crop at ${cell.key}.") }
+            let crop: view farm.Crop = book.crops.crops[k]
+            if !crop.simulation || !empty_block(cell.vacant) || cell.installed != farm.miniature_site(site, crop)
+                || cell.key != "plant/${at.dimension}/${at.x}/${at.y}/${at.z}" {
+                return .Err("Unverified or physical-only plant at ${cell.key}.")
+            }
+            found += 1
+            site.model(crop)
+        } else {
+            let name = base_name(cell.installed)
+            if !farm_fixture(name, spot.height) || cell.key != "fixture/${at.dimension}/${at.x}/${at.y}/${at.z}"
+                || (spot.height < 0 && !natural_floor(base_name(cell.vacant)))
+                || (spot.height >= 0 && !empty_block(cell.vacant)) {
+                return .Err("Unsupported fixture or substrate at ${cell.key}.")
+            }
+            if name == "techarium:orchard_trunk" || name == "techarium:orchard_bough" { frames += 1 }
+            cell.installed.clone()
+        }
+        let id = parcel_state(mut known, installed)?
+        let _ = parcel_state(mut known, cell.vacant)?
+        let actual = v.block(spot)
+        if (restore && actual != cell.vacant) || (!restore && actual != installed) {
+            return .Err("The observed block at ${cell.key} is $actual. Inspect the parcel again.")
+        }
+        if restore && !v.apply(spot, id, installed) { return .Err("Could not project ${cell.key}.") }
+        cells[i].seen = if restore { .Clear } else { .Owned }
+    }
+    if found != p.garden.sites.len() { return .Err("The parcel omitted a planting position.") }
+    retained_land(v, owned, mut known)?
+    let field = plot_field(v, p, book)?
+    if !field.issue.is_empty() { return .Err(field.issue.clone()) }
+    if field.blocked.len() != 0 { return .Err("Restore all missing plants and their supports.") }
+    orchard_frames(v, p, book, field, frames)?
+    field.terrain.climate = farm.Reading {}
+    .Ok(move field.terrain)
+}
+
+// External provider API surface: a miniature provider compresses a plot through here.
+/// The verifier must independently attest to ownership, complete occupancy
+/// and inventory checks, and external reservations under a writer lock.
+pub fn capture_parcel(
+    pid: u32, plot: farm.Plot, book: farm.Almanac, terms: farm.TransferTerms, manifest: ParcelManifest,
+    verify: (farm.Plot, farm.TransferDirection, farm.MiniatureSurvey) -> Result<(), str>
+) -> Result<farm.MiniatureSurvey, str> from { verify } needs { marrow.WorldRead, marrow.Core } {
+    let v = parcel_volume(pid, plot, book, terms, .Compress)?
+    let cells = manifest_cells(plot, book, manifest)?
+    let terrain = inspect_parcel(pid, plot, book, .Compress, mut v, mut cells)?
+    let survey = farm.MiniatureSurvey { terrain: move terrain, cells: move cells }
+    verify(plot, .Compress, survey)?
+    survey.complete = true
+    .Ok(move survey)
+}
+
+// External provider API surface: a miniature provider restores a plot through here.
+/// Check every original position against the live substrate, then rebuild
+/// the projected field in memory from the current garden.
+pub fn restore_parcel(
+    pid: u32, plot: farm.Plot, book: farm.Almanac, terms: farm.TransferTerms,
+    verify: (farm.Plot, farm.TransferDirection, farm.MiniatureSurvey) -> Result<(), str>
+) -> Result<farm.MiniatureSurvey, str> from { verify } needs { marrow.WorldRead, marrow.Core } {
+    let v = parcel_volume(pid, plot, book, terms, .Restore)?
+    let survey = plot.restore_survey(book, terms)?
+    let actual = inspect_parcel(pid, plot, book, .Restore, mut v, mut survey.cells)?
+    if std.json.encode(actual) != std.json.encode(survey.terrain) {
+        return .Err("The original terrain, supports or equipment changed. Keep the garden stored.")
+    }
+    verify(plot, .Restore, survey)?
+    survey.complete = true
+    .Ok(move survey)
+}

@@ -1,0 +1,299 @@
+namespace farm
+
+/// The same clock and harvest operation serve both hosts. Only visible stage
+/// transitions produce writes. A full pantry is a recoverable stop, not a drop.
+@derive(Eq, std.Json)
+pub struct Change {
+    pub spot: Spot
+    pub before: str
+    pub after: str
+}
+
+fn collect_change(mut changes: Vec<Change>, spot: Spot, before: str, after: str) {
+    if before == after { return }
+    // One spot produces at most one change per tick. Growth and a lethal
+    // kill on the same turn collapse into the final transition.
+    for k in 0..changes.len() {
+        if changes[k].spot == spot {
+            if changes[k].before == after {
+                // The index is in range, but removal still names its failure.
+                match try changes.remove(k) {
+                    .Ok(_) => {},
+                    .Err(_) => {},
+                }
+            } else {
+                changes[k].after = after.clone()
+            }
+            return
+        }
+    }
+    changes.push(Change { spot, before: before.clone(), after: after.clone() })
+}
+
+priv fn advance_growth(mut garden: Garden, field: Field, almanac: Almanac, mut changes: Vec<Change>) {
+    // Take the same reading for every plant in this turn, before any picks.
+    let eligible = almanac.rules.allow_field_upgrades && field.issue.is_empty() && garden.rows.len() >= 2
+    let tier = if eligible { field_upgrade(garden, field, almanac).tier } else { 0u32 }
+    for i in 0..garden.sites.len() {
+        if garden.sites[i].plant.spent || field.blocked.contains(garden.sites[i].key) { continue }
+        let .Some(index) = crop_index(almanac.crops, garden.sites[i].plant.crop_id) else { continue }
+        let crop: view Crop = almanac.crops.crops[index]
+        let bed = field.bed_in(garden.sites[i], garden)
+        if garden.sites[i].plant.ripe && crop.peak_ticks == 0 && bed.overripe_rot_ticks == 0 { continue }
+        let old = crop_stage(garden.sites[i].plant, crop)
+        grow(mut garden.sites[i].plant, crop, bed, 4, tier)
+        let stage = crop_stage(garden.sites[i].plant, crop)
+        if stage != old {
+            collect_change(mut changes, garden.sites[i].fruit, crop_block(crop, old), crop_block(crop, stage))
+            if garden.sites[i].plant.ripe { garden.sites[i].ready_since = garden.tick }
+        }
+    }
+}
+
+priv fn assignments(g: Garden, field: Field, crops: CropCatalog) -> Vec<Target> {
+    let targets = Vec.with_capacity<Target>(g.sites.len())
+    let excluded = Set.new<u64>()
+    for row in g.rows { if row.hand_only { excluded.insert(row.id) } }
+    for s in g.sites {
+        if excluded.contains(s.row) || field.blocked.contains(s.key) { continue }
+        let .Some(i) = crop_index(crops, s.plant.crop_id) else { continue }
+        let c = crops.crops[i]
+        let bed = field.bed_in(s, g)
+        let strain = g.strain_of(c.id)
+        targets.push(Target {
+            key: s.key, revision: s.plant.revision, at: s.root, row: s.row,
+            crop: c.id.clone(), habit: c.habit.clone(), tool: c.harvest_tool.clone(),
+            seed: c.planting_item.clone(), ripe: s.plant.ripe, spent: s.plant.spent,
+            healthy: !s.plant.ripe || growth_issue(c, bed).is_empty(),
+            watered: bed.watered, fertilized: bed.composted, pollinated: bed.pollinated,
+            pollinatable: pollination_bonus_for(c, field.agronomy.botanical_pollination), ready_since: s.ready_since,
+            needs_pollination: c.needs_pollination,
+            capacity_needed: std.num.min(64u32, c.max_yield + strain.extra_max_yield()) + c.seed_return,
+            weedy: s.weeds > 0
+        })
+    }
+    move targets
+}
+
+priv fn unload(mut cargo: Stock, mut destination: Stock) -> Result<u32, str> {
+    let remaining = stock_room(destination)
+    if remaining == 0 { return .Err("Make space in an unlocked crate.") }
+    let goods = Vec.new<Product>()
+    let moved = 0u32
+    for entry in cargo.items {
+        let count = std.num.min(remaining, entry.count - entry.reserved)
+        if count == 0 { continue }
+        goods.push(Product { item: entry.item.clone(), count })
+        moved += count
+        remaining -= count
+        if remaining == 0 { break }
+    }
+    if moved == 0 { return .Err("No unreserved cargo.") }
+    stock_transfer(mut cargo, mut destination, goods.view_of())?
+    .Ok(moved)
+}
+
+priv fn transfer_goods(mut g: Garden, order: Intent) -> Result<str, str> {
+    let id = order.worker
+    if order.action is .Deliver {
+        let count = unload(mut g.fleet.workers[id].cargo, mut g.pantry)?
+        let remaining = stock_total(g.fleet.workers[id].cargo)
+        if remaining != 0 { return .Ok("Delivered $count. Holding $remaining until there is room.") }
+        return .Ok("Delivered $count to the pantry.")
+    }
+    let lines = [Product { item: order.item.clone(), count: order.amount }]
+    // A carrier takes completed kitchen goods back to ingredient storage.
+    if g.fleet.workers[id].job.mode is .Deliver {
+        stock_transfer(mut g.output, mut g.fleet.workers[id].cargo, lines)?
+    } else {
+        stock_transfer(mut g.pantry, mut g.fleet.workers[id].cargo, lines)?
+    }
+    .Ok("Collected ${order.amount} ${order.item}.")
+}
+
+priv fn field_action(mut site: Site, mut cargo: Stock, field: Field, c: Crop, order: Intent, strain: Strain = Strain {}, botanical: bool = false) -> Result<str, str> {
+    if site.key != order.key || site.plant.revision != order.revision || field.blocked.contains(site.key) {
+        return .Err("The planting changed.")
+    }
+    match order.action {
+        .Harvest => {
+            let h = site.harvest(field, c, order.revision, strain, botanical)?
+            if !stock_add(mut cargo, h.produce, h.count) { return .Err("The cargo rack is full.") }
+            if h.seeds > 0 && !stock_add(mut cargo, c.planting_item, h.seeds) { return .Err("No room for seeds.") }
+            return .Ok("Picked ${h.count} ${c.name}.")
+        },
+        .Plant => {
+            if !site.plant.spent || order.item != c.planting_item { return .Err("The bed is occupied.") }
+            let need = plant_space(c.habit, c.spacing, c.headroom, c.root_depth)
+            if field.land.planting(site.root, need) is .Some(problem) { return .Err(problem.hint()) }
+            if !stock_take(mut cargo, c.planting_item, 1) { return .Err("Supply ${c.planting_item}.") }
+            site.plant = sow(c)
+            // A fresh sow means a fresh bed, matching commit_planting and the
+            // wither path. Without this the seedling inherits the previous
+            // occupant's weeds, stress, mulch and stale ready_since.
+            site.clear_transient()
+            return .Ok("Replanted ${c.name}.")
+        },
+        .Fertilize => {
+            if site.composted || !stock_take(mut cargo, "techarium:compost", 1) { return .Err("Check the compost supply.") }
+            site.composted = true
+        },
+        .Water => { site.watered = true },
+        .Pollinate => { site.brushed = true },
+        _ => return .Err("Unknown field action."),
+    }
+    .Ok("Tended ${c.name}.")
+}
+
+priv fn fulfill(mut g: Garden, order: Intent, field: Field, crops: CropCatalog, mut changes: Vec<Change>,
+    permitted: (Spot, str) -> bool) -> Result<str, str> from { permitted } {
+    if !pending_work(g.fleet, order) {
+        return .Err("Work order expired.")
+    }
+    if order.action is .Deliver || order.action is .Load {
+        if !field.crates.contains(order.at) || !permitted(Spot { at: order.at }, "techarium:crate") {
+            return .Err("Replace the crate or check access to it.")
+        }
+        return transfer_goods(mut g, order)
+    }
+    for i in 0..g.sites.len() {
+        if g.sites[i].key != order.key { continue }
+        let .Some(j) = crop_index(crops, g.sites[i].plant.crop_id) else { return .Err("Crop unavailable.") }
+        let c = crops.crops[j]
+        let fruit = g.sites[i].fruit
+        if !permitted(fruit, g.sites[i].model(c)) {
+            return .Err("The fruit changed or access was withdrawn.")
+        }
+        if order.action is .Weed {
+            if field.blocked.contains(g.sites[i].key) || g.sites[i].plant.revision != order.revision {
+                return .Err("The planting changed.")
+            }
+            weed_site(mut g.sites[i])?
+            return .Ok("Weeded ${c.name}.")
+        }
+        if order.action is .Harvest {
+            let strain = g.strain_of(c.id)
+            let botanical = field.agronomy.botanical_pollination
+            let before = g.sites[i].model(c)
+            let preview = preview_pick(g.sites[i].plant, c, order.revision, strain, g.sites[i].weeds, g.sites[i].stress, botanical)?
+            let draft = g.fleet.workers[order.worker].cargo.clone()
+            if !stock_add(mut draft, preview.produce, preview.count) {
+                return .Err("The cargo rack is full.")
+            }
+            if preview.seeds > 0 && !stock_add(mut draft, c.planting_item, preview.seeds) {
+                return .Err("No room for seeds.")
+            }
+            let harvest = harvest_site(mut g, i, field, c, order.revision)?
+            let cargo = g.fleet.workers[order.worker].cargo.clone()
+            if !stock_add(mut cargo, harvest.produce, harvest.count) {
+                return .Err("The cargo rack is full.")
+            }
+            if harvest.seeds > 0 && !stock_add(mut cargo, c.planting_item, harvest.seeds) {
+                return .Err("No room for seeds.")
+            }
+            collect_change(mut changes, fruit, before, g.sites[i].model(c))
+            g.fleet.workers[order.worker].cargo = move cargo
+            return .Ok("Picked ${harvest.count} ${c.name}.")
+        }
+        // A failed action discards both drafts, including any first output.
+        let site = g.sites[i].clone()
+        let cargo = g.fleet.workers[order.worker].cargo.clone()
+        let strain = g.strain_of(c.id)
+        let botanical = field.agronomy.botanical_pollination
+        let text = field_action(mut site, mut cargo, field, c, order, strain, botanical)?
+        if order.action is .Plant {
+            if g.next_key == std.u64.MAX { return .Err("Site identifiers exhausted.") }
+            site.key = g.next_key
+            g.next_key += 1
+        }
+        collect_change(mut changes, site.fruit, g.sites[i].model(c), site.model(c))
+        g.sites[i] = move site
+        g.fleet.workers[order.worker].cargo = move cargo
+        return .Ok(move text)
+    }
+    .Err("Another grower removed this planting.")
+}
+
+priv fn dispatch(mut g: Garden, field: Field, almanac: Almanac, mut changes: Vec<Change>,
+    permitted: (Spot, str) -> bool) from { permitted } {
+    if g.fleet.workers.is_empty() { return }
+    if !almanac.rules.allow_automation || !field.issue.is_empty() {
+        park_fleet(mut g.fleet, if field.issue.is_empty() { "Automation disabled." } else { field.issue.clone() })
+        return
+    }
+    // Wake for orphan route state too: a disabled Parked worker holding an
+    // order, path, retry, or replant from a stale save must still reach
+    // advance and release it instead of wedging the whole dispatch.
+    let active: bool = for worker in g.fleet.workers {
+        if worker.enabled || !(worker.action is .Parked) || worker.order.is_some()
+            || !worker.path.is_empty() || worker.retry != 0 || worker.replant.is_some() { break true }
+    } else { false }
+    if !active { return }
+    let targets = assignments(g, field, almanac.crops)
+    let orders = work_fleet(mut g.fleet, field.land, targets, g.tick)
+    let fuel = almanac.rules.charge_item
+    for order in orders {
+        // Reserve one fuel item before fulfill so a .Load order cannot spend the same unit.
+        let debited = false
+        if !fuel.is_empty() && g.charges == 0 {
+            if !stock_take(mut g.pantry, fuel, 1) {
+                report_work(mut g.fleet, order, false, "Supply $fuel to the crate.")
+                continue
+            }
+            g.charges = almanac.rules.work_per_charge
+            debited = true
+        }
+        match fulfill(mut g, order, field, almanac.crops, mut changes, permitted) {
+            .Ok(done) => {
+                if !fuel.is_empty() { g.charges -= 1 }
+                if order.action is .Deliver { g.last_receipt = done.clone() }
+                report_work(mut g.fleet, order, true, done)
+            },
+            .Err(issue) => {
+                // Refund a freshly opened fuel item on failure so unused charges cannot block Plot.retire.
+                // stock_take succeeded on an unlocked valid pantry and fulfill leaves pantry untouched on Err,
+                // so room >= 1 holds for valid stores; if an over-capacity store refuses, charges stay fail-closed.
+                if debited && g.charges == almanac.rules.work_per_charge && stock_add(mut g.pantry, fuel, 1) {
+                    g.charges = 0
+                }
+                report_work(mut g.fleet, order, false, issue)
+            },
+        }
+    }
+}
+
+/// Exactly one four-tick turn. Only the physical host or an authorized paid
+/// provider calls this function. Time spent unloaded never accumulates.
+pub fn advance(mut g: Garden, field: Field, book: Almanac) -> Vec<Change> {
+    advance_checked(mut g, field, book, { _, _ => true })
+}
+
+/// The physical host rechecks the affected fruit or crate at the moment
+/// of an actual worker operation. Stored gardens use their held parcel.
+pub fn advance_checked(mut g: Garden, field: Field, book: Almanac,
+    permitted: (Spot, str) -> bool) -> Vec<Change> from { permitted } {
+    let changes = Vec.new<Change>()
+    if g.tick > std.u64.MAX - 4 { return [] }
+    g.tick += 4
+    if !g.kitchen.orders.is_empty() {
+        if book.rules.allow_kitchen && field.issue.is_empty() && !g.pantry.locked {
+            pause_stations(mut g.kitchen, field.stations.view_of(), g.tick, 4)
+        } else { pause_stations(mut g.kitchen, [], g.tick, 4) }
+    }
+    advance_growth(mut g, field, book, mut changes)
+    advance_ecology(mut g, field, book, mut changes)
+    dispatch(mut g, field, book, mut changes, permitted)
+    if !field.issue.is_empty() || g.pantry.locked { return move changes }
+    if book.rules.allow_estate && g.tick % 20 == 0 {
+        let news = tend_estate(mut g.estate, mut g.pantry, field.terrain.inputs, g.tick)
+        if !news.is_empty() { g.last_receipt = move news }
+    }
+    if book.rules.allow_kitchen && !g.kitchen.orders.is_empty() {
+        for station in field.stations {
+            let report = work_station_if(mut g.kitchen, mut g.pantry, mut g.output, book.recipes, station, g.tick,
+                { recipe => book.rules.permits_recipe(recipe) })
+            if report.status == "delivered" || report.status == "blocked" { g.last_receipt = report.detail.clone() }
+        }
+    }
+    move changes
+}

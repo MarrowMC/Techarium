@@ -1,0 +1,184 @@
+namespace catalog
+
+// Deferred hardware, estate guide narration, and handbook visibility scope.
+
+pub struct EstateGuide {
+    pub steps: Vec<str>
+    pub supplies: Vec<str>
+}
+
+pub fn deferred_hardware(kitchen: Vec<KitchenDef>, rules: std.json.Value) -> Set<str> {
+    let deferred: Set<str> = Set.new<str>()
+    for s in craft_stations() {
+        if craft_is_block(s) {
+            deferred.insert("techarium:$s")
+        }
+    }
+    for recipe in kitchen {
+        deferred.remove("techarium:${recipe.station}")
+    }
+    if rules_flag(rules, "allow_kitchen", true) {
+        for s in ["counter", "oven", "mill", "press", "vat", "fermenter", "loom", "fryer", "wok", "steamer"] {
+            deferred.remove("techarium:$s")
+        }
+    }
+    if kit.json_opt_str(rules, "season_provider") == "" && kit.json_opt_str(rules, "weather_provider") == "" {
+        deferred.insert("techarium:grow_light")
+        deferred.insert("techarium:climate_controller")
+    }
+    deferred
+}
+
+pub fn estate_links(links: Vec<str>, recipes: Vec<KitchenDef>, supplies: Vec<str>, has_compost: bool) -> Vec<str> {
+    let kept: Vec<str> = []
+    for link in links {
+        if !link.ends_with("#recipe") {
+            kept.push(link.clone())
+        }
+    }
+    let out: Vec<str> = kept
+    if !has_compost {
+        let gated: Vec<str> = []
+        for link in out {
+            if link != "techarium:nursery#craft" {
+                gated.push(link.clone())
+            }
+        }
+        out = move gated
+    }
+    for recipe in recipes {
+        if supplies.contains(recipe.output) {
+            out.push("${recipe.id}#recipe")
+            continue
+        }
+        for product in recipe.byproducts {
+            if supplies.contains(product.item) {
+                out.push("${recipe.id}#recipe")
+                break
+            }
+        }
+    }
+    for item in craft_sorted(supplies) {
+        out.push("$item#craft")
+    }
+    out
+}
+
+pub struct SelectScope {
+    pub automation: bool
+    pub varieties: Map<str, CropDef>
+    pub potatoes: bool
+    pub batches: Set<str>
+    pub hidden: Set<str>
+}
+
+pub fn select_scope(crops: Vec<CropDef>, recipes: Vec<KitchenDef>, rules: std.json.Value, market: Vec<str>) -> SelectScope {
+    let automation: bool = rules_flag(rules, "allow_automation", true)
+    let varieties: Map<str, CropDef> = Map.new<str, CropDef>()
+    for c in crops {
+        if c.enabled {
+            varieties.insert(c.id.clone(), c.clone())
+        }
+    }
+    let potatoes: bool = match varieties.lookup("techarium:potato") {
+        .Some(v) => v.planting_item == "minecraft:potato",
+        .None => false
+    }
+    let batches: Set<str> = Set.new<str>()
+    for r in recipes {
+        batches.insert(r.id.clone())
+    }
+    let hidden: Set<str> = Set.new<str>()
+    if market.len() == 0u64 {
+        hidden.insert("market")
+    }
+    if !rules_flag(rules, "allow_field_upgrades", true) {
+        hidden.insert("diversity")
+    }
+    if !automation {
+        hidden.insert("walk")
+        hidden.insert("idle")
+        hidden.insert("blocked")
+    }
+    if recipes.len() == 0u64 {
+        hidden.insert("kitchen")
+        hidden.insert("cuisines")
+        hidden.insert("diet")
+        hidden.insert("orders")
+        hidden.insert("chain")
+        hidden.insert("containers")
+        hidden.insert("ingredients")
+    }
+    if !rules_flag(rules, "allow_estate", true) {
+        hidden.insert("estate")
+    }
+    if !potatoes {
+        hidden.insert("walk")
+    }
+    SelectScope { automation: automation, varieties: move varieties, potatoes: potatoes, batches: move batches, hidden: move hidden }
+}
+
+pub fn estate_guide(rules: std.json.Value, available: Set<str>, feed_label: str, fish_label: str) -> EstateGuide {
+    let estate: std.json.Value = rules_child(rules, "estate")
+    let steps: Vec<str> = []
+    let supplies: Set<str> = Set.new<str>()
+    estate_pen(estate, rules, available, feed_label, mut steps, mut supplies)
+    estate_fishery(estate, available, fish_label, mut steps, mut supplies)
+    if estate_ticks(rules, "honey_ticks") {
+        steps.push("Supply an Apiary with bees, flowers and a glass bottle for honey.")
+    }
+    estate_nursery(estate, rules, available, mut steps, mut supplies)
+    EstateGuide { steps: move steps, supplies: supplies.items() }
+}
+
+priv fn estate_pen(estate: std.json.Value, rules: std.json.Value, available: Set<str>, feed_label: str, mut steps: Vec<str>, mut supplies: Set<str>) {
+    if available.contains("techarium:trough") {
+        let cost: u64 = rules_count(estate, "feed_per_animal", 1u64)
+        let unit: str = if cost == 1u64 { "ration" } else { "rations" }
+        let pen: Vec<str> = ["Water a Feeding Trough and stock $cost $unit per animal in the pantry."]
+        if available.contains("techarium:animal_feed") {
+            supplies.insert("techarium:animal_feed")
+            pen.push("$feed_label works for every pen.")
+        }
+        if rules_flag(estate, "allow_plain_feed", true) {
+            estate_grazing(rules, mut pen)
+        }
+        if estate_ticks(rules, "milk_ticks") {
+            pen.push("Add an empty bucket for each cow. Milking also returns compost.")
+        }
+        steps.push(craft_join(pen, " "))
+    }
+}
+
+priv fn estate_grazing(rules: std.json.Value, mut pen: Vec<str>) {
+    let grazing: Vec<str> = []
+    if estate_ticks(rules, "milk_ticks") {
+        grazing.push("cows")
+    }
+    if estate_ticks(rules, "wool_ticks") {
+        grazing.push("sheep")
+    }
+    if grazing.len() > 0u64 {
+        pen.push("Use wheat for ${craft_join(grazing, " and ")}.")
+    }
+    if estate_ticks(rules, "egg_ticks") {
+        pen.push("Use wheat seeds for chickens.")
+    }
+}
+
+priv fn estate_fishery(estate: std.json.Value, available: Set<str>, fish_label: str, mut steps: Vec<str>, mut supplies: Set<str>) {
+    if available.contains("techarium:fishery") {
+        supplies.insert("techarium:fish_feed")
+        let count: u64 = rules_count(estate, "feed_per_fish", 1u64)
+        steps.push("Keep water and fish by a Fishery. Store $count × $fish_label per fish.")
+    }
+}
+
+priv fn estate_nursery(estate: std.json.Value, rules: std.json.Value, available: Set<str>, mut steps: Vec<str>, mut supplies: Set<str>) {
+    if available.contains("techarium:nursery") && available.contains("techarium:compost") {
+        supplies.insert("techarium:compost")
+        let bees: str = if rules_flag(estate, "graft_needs_bees", false) { " and a working apiary" } else { "" }
+        let count: u64 = rules_count(estate, "compost_per_graft", 1u64)
+        steps.push("Supply a Plant Nursery with water$bees. For a graft, store one planting item each from two varieties of the same habit and $count compost.")
+    }
+}

@@ -1,0 +1,5 @@
+Package {
+    name: "almanac"
+    caps: [.Stdio, .Fs]
+    deps: [Dep { name: "farm", caps: [] }]
+}

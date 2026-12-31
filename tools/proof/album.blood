@@ -1,0 +1,369 @@
+namespace proof
+
+// Bind a curated photo book to the receipts from one completed Marrow visit.
+// This packaging command never launches Minecraft or decodes image pixels.
+// Each file in the album is a byte-for-byte copy of the original capture.
+
+priv fn png_size(data: [u8]) -> Vec<u64> {
+    let out: Vec<u64> = Vec.new<u64>()
+    if data.len() < 24u64 {
+        return out
+    }
+    if !std.bytes.eq(data[0u64..16u64], b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR") {
+        return out
+    }
+    out.push(std.bytes.load_u32_be(data, 16u64).to_u64())
+    out.push(std.bytes.load_u32_be(data, 20u64).to_u64())
+    if out[0] == 0u64 || out[1] == 0u64 {
+        let empty: Vec<u64> = Vec.new<u64>()
+        return empty
+    }
+    out
+}
+
+priv fn png_trailer_ok(data: [u8]) -> bool {
+    if data.len() < 12u64 {
+        return false
+    }
+    let tail: [u8] = data[data.len() - 12u64..data.len()]
+    let want: [u8] = b"\x00\x00\x00\x00IEND\xaeB\x60\x82"
+    std.bytes.eq(tail, want)
+}
+
+priv struct ShotLog {
+    pub shots: Map<str, str>
+    pub closing: str
+}
+
+priv fn alb_basename(path: str) -> str {
+    let raw: [u8] = std.bytes.of_str(path)
+    let i: u64 = raw.len()
+    while i > 0u64 {
+        i -= 1u64
+        if raw[i] == '/' {
+            return kit.slice_str(path, i + 1u64, raw.len())
+        }
+    }
+    path.clone()
+}
+
+priv fn album_shot_log(drive_path: str) -> ShotLog needs { std.sys.Fs } fails { kit.ToolError } {
+    let text: str = kit.read_text_file(drive_path)?
+    let lines: Vec<str> = kit.str_lines(text)
+    let shots: Map<str, str> = Map.new<str, str>()
+    let pending: Map<str, str> = Map.new<str, str>()
+    let camera: str = "null"
+    let closing: str = "null"
+    let n: u64 = 0u64
+    let li: u64 = 0u64
+    while li < lines.len() {
+        n += 1u64
+        let event: std.json.Value = kit.parse_json_str(lines[li])?
+        match kit.json_obj_get(event, "before_close") {
+            .Some(v) => {
+                closing = std.json.Value.encode(v)
+            },
+            .None => {},
+        }
+        let ok: bool = match kit.json_as_bool(match kit.json_obj_get(event, "ok") {
+            .Some(v) => move v,
+            .None => kit.json_bool(false),
+        }) {
+            .Some(b) => b,
+            .None => false,
+        }
+        if !ok {
+            li += 1u64
+            continue
+        }
+        let verb: str = match kit.json_as_str(match kit.json_obj_get(event, "verb") {
+            .Some(v) => move v,
+            .None => kit.json_str(""),
+        }) {
+            .Some(s) => s.clone(),
+            .None => "",
+        }
+        if verb == "act" {
+            let args: str = match kit.json_as_str(match kit.json_obj_get(event, "args") {
+                .Some(v) => move v,
+                .None => kit.json_str(""),
+            }) {
+                .Some(s) => s.clone(),
+                .None => "",
+            }
+            if std.text.contains(args, "\"teleport\"") {
+                let action: std.json.Value = kit.parse_json_str(args)?
+                match kit.json_as_str(jfield(action, "type")?) {
+                    .Some(t) => {
+                        if t == "teleport" {
+                            let co: std.json.ObjectBuilder = obj_new()
+                            co.push("pos", jfield(action, "pos")?)
+                            co.push("yaw", jfield(action, "yaw")?)
+                            co.push("pitch", jfield(action, "pitch")?)
+                            camera = obj_finish(move co)
+                        }
+                    },
+                    .None => {},
+                }
+            }
+        }
+        if verb == "shot" {
+            let args: str = match kit.json_as_str(match kit.json_obj_get(event, "args") {
+                .Some(v) => move v,
+                .None => kit.json_str(""),
+            }) {
+                .Some(s) => s.clone(),
+                .None => "",
+            }
+            if std.text.starts_with(args, "--stage final --out ") {
+                let name: str = alb_basename(args)
+                let reply: std.json.Value = jfield(event, "reply")?
+                let po: std.json.ObjectBuilder = obj_new()
+                po.push("bytes", jfield(reply, "bytes")?)
+                po.push("shot_line", kit.json_u64(n))
+                po.push("camera", kit.parse_json_str(camera)?)
+                pending.insert(name, obj_finish(move po))
+            }
+        }
+        match kit.json_as_str(match kit.json_obj_get(event, "capture") {
+            .Some(v) => move v,
+            .None => kit.json_str(""),
+        }) {
+            .Some(name) => {
+                if name.len() == 0u64 {
+                    li += 1u64
+                    continue
+                }
+                let entry: str = match pending.lookup(name) {
+                    .Some(v) => v.clone(),
+                    .None => fail kit.tool_err("Inconsistent receipt for $name"),
+                }
+                let _dropped: Option<str> = pending.remove(name)
+                let info: std.json.Value = kit.parse_json_str(entry)?
+                let size: i64 = ji64_field(info, "bytes")?
+                let source: i64 = ji64_field(info, "shot_line")?
+                let view: std.json.Value = jfield(info, "camera")?
+                let bytes: i64 = ji64_field(event, "bytes")?
+                let width: i64 = ji64_field(event, "width")?
+                let height: i64 = ji64_field(event, "height")?
+                if size != bytes {
+                    fail kit.tool_err("Inconsistent receipt for $name")
+                }
+                if shots.contains(name) {
+                    fail kit.tool_err("Inconsistent receipt for $name")
+                }
+                let so: std.json.ObjectBuilder = obj_new()
+                so.push("file", kit.json_str(name))
+                so.push("bytes", kit.json_i64(size))
+                so.push("width", kit.json_i64(width))
+                so.push("height", kit.json_i64(height))
+                so.push("shot_line", kit.json_i64(source))
+                so.push("capture_line", kit.json_u64(n))
+                so.push("last_teleport", view)
+                shots.insert(name, obj_finish(move so))
+            },
+            .None => {},
+        }
+        li += 1u64
+    }
+    ShotLog { shots: shots, closing: closing }
+}
+
+priv fn alb_is_stem(s: str) -> bool {
+    let raw: [u8] = std.bytes.of_str(s)
+    if raw.len() == 0u64 {
+        return false
+    }
+    let i: u64 = 0u64
+    while i < raw.len() {
+        let b: u8 = raw[i]
+        let ok: bool = (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') || b == '-'
+        if !ok {
+            return false
+        }
+        i += 1u64
+    }
+    true
+}
+
+priv fn alb_escape(s: str) -> str {
+    let buf: std.bytes.Bytes = std.bytes.Bytes.with_capacity(s.len() + 16u64)
+    let raw: [u8] = std.bytes.of_str(s)
+    let i: u64 = 0u64
+    while i < raw.len() {
+        let b: u8 = raw[i]
+        if b == '&' {
+            buf.push_str("&amp;")
+        } else if b == '<' {
+            buf.push_str("&lt;")
+        } else if b == '>' {
+            buf.push_str("&gt;")
+        } else if b == '"' {
+            buf.push_str("&quot;")
+        } else if b == '\'' {
+            buf.push_str("&#x27;")
+        } else {
+            buf.push_byte(b)
+        }
+        i += 1u64
+    }
+    buf.into_str_lossy()
+}
+
+priv fn alb_replace(hay: str, needle: str, rep: str) -> str {
+    let out: str = ""
+    let cur: u64 = 0u64
+    loop {
+        let rel: i64 = stl_find(kit.slice_str(hay, cur, hay.len()), needle)
+        if rel < 0i64 {
+            out.push(kit.slice_str(hay, cur, hay.len()))
+            break
+        }
+        out.push(kit.slice_str(hay, cur, cur + rel.to_u64()))
+        out.push(rep)
+        cur = cur + rel.to_u64() + needle.len()
+    }
+    out
+}
+
+priv fn album_publish(out_dir: str, name: str, receipt: str) -> str needs { std.sys.Fs } fails { kit.ToolError } {
+    let info: std.json.Value = kit.parse_json_str(receipt)?
+    let bytes: i64 = ji64_field(info, "bytes")?
+    let width: i64 = ji64_field(info, "width")?
+    let height: i64 = ji64_field(info, "height")?
+    let image: str = kit.path_join(out_dir, name)
+    if kit.is_symlink(image) || !kit.is_file(image) {
+        fail kit.tool_err("Unexpected capture file $name")
+    }
+    let data: Vec<u8> = kit.read_bytes(image)?
+    if data.len() != bytes.to_u64() {
+        fail kit.tool_err("Unexpected capture file $name")
+    }
+    let sizes: Vec<u64> = png_size(data.view_of())
+    if sizes.len() != 2u64 || sizes[0] != width.to_u64() || sizes[1] != height.to_u64() {
+        fail kit.tool_err("Capture header changed for $name")
+    }
+    let so: std.json.ObjectBuilder = obj_new()
+    so.push("file", kit.json_str(name))
+    so.push("bytes", kit.json_i64(bytes))
+    so.push("width", kit.json_i64(width))
+    so.push("height", kit.json_i64(height))
+    so.push("shot_line", jfield(info, "shot_line")?)
+    so.push("capture_line", jfield(info, "capture_line")?)
+    so.push("last_teleport", jfield(info, "last_teleport")?)
+    so.push("sha256", kit.json_str(kit.sha256_hex(data.view_of())))
+    obj_finish(move so)
+}
+
+priv fn proof_catalog(root_dir: str, proof_dir: str) -> Vec<str> needs { std.sys.Fs } fails { kit.ToolError } {
+    let selection: std.json.Value = kit.parse_json_file(kit.path_join(proof_dir, "selection.json"))?
+    let result: std.json.Value = kit.parse_json_file(kit.path_join(proof_dir, "results.json"))?
+    let log: ShotLog = album_shot_log(kit.path_join(proof_dir, "drive.jsonl"))?
+    let photos: Map<str, str> = Map.new<str, str>()
+    let html: Vec<str> = Vec.new<str>()
+    let chapters: Vec<str> = sav_album_keys(selection)?
+    let ci: u64 = 0u64
+    while ci < chapters.len() {
+        let chapter: str = chapters[ci].clone()
+        let esc: str = alb_escape(chapter)
+        html.push("<section><h2>$esc</h2>")
+        let entries: std.json.Value = jfield(selection, chapter)?
+        let n: u64 = jlist_len(entries)
+        let e: u64 = 0u64
+        while e < n {
+            let triple: std.json.Value = jlist_at(entries, e)?
+            let stem: str = jstr_need(jlist_at(triple, 0u64)?)?
+            let title: str = jstr_need(jlist_at(triple, 1u64)?)?
+            let caption: str = jstr_need(jlist_at(triple, 2u64)?)?
+            let name: str = "$stem.png"
+            if !alb_is_stem(stem) || photos.contains(name) {
+                fail kit.tool_err("Missing, duplicate or invalid selection $name")
+            }
+            let receipt: str = match log.shots.lookup(name) {
+                .Some(v) => v.clone(),
+                .None => fail kit.tool_err("Missing, duplicate or invalid selection $name"),
+            }
+            photos.insert(name.clone(), album_publish(proof_dir, name, receipt)?)
+            html.push("<a class=\"shot\" href=\"$name\"><img src=\"$name\" alt=\"\" width=\"1280\" height=\"720\" loading=\"lazy\"><span>${alb_escape(title)}</span><small>${alb_escape(caption)}</small></a>")
+            e += 1u64
+        }
+        html.push("</section>")
+        ci += 1u64
+    }
+    let images: Vec<std.json.Value> = Vec.new<std.json.Value>()
+    let names: Vec<str> = std.Map.keys<str, str>(photos)
+    let ni: u64 = 0u64
+    while ni < names.len() {
+        match photos.lookup(names[ni]) {
+            .Some(text) => images.push(kit.parse_json_str(text)?),
+            .None => {},
+        }
+        ni += 1u64
+    }
+    let manifest: std.json.ObjectBuilder = obj_new()
+    manifest.push("minecraft", jfield(result, "minecraft")?)
+    manifest.push("techarium", jfield(result, "techarium")?)
+    manifest.push("pack_sha256", jfield(result, "pack_sha256")?)
+    manifest.push("stage", kit.json_str("final"))
+    manifest.push("total_captures", kit.json_u64(std.Map.keys<str, str>(log.shots).len()))
+    manifest.push("selected", kit.json_u64(names.len()))
+    manifest.push("before_close", kit.parse_json_str(log.closing)?)
+    manifest.push("images", kit.json_list(move images))
+    let template: str = kit.read_text_file(kit.path_join(root_dir, "tools/proof/album.html"))?
+    let techarium: str = jstr_field(result, "techarium")?
+    let page: str = alb_replace(template, "{{version}}", alb_escape(techarium))
+    let done: str = alb_replace(page, "<!-- photographs -->", std.text.join(html, "\n"))
+    kit.write_text_file(kit.path_join(proof_dir, "index.html"), done)?
+    kit.write_json_pretty(kit.path_join(proof_dir, "captures.json"), manifest.finish())?
+    let files: Vec<str> = Vec.new<str>()
+    let pi: u64 = 0u64
+    while pi < names.len() {
+        files.push(names[pi].clone())
+        pi += 1u64
+    }
+    let records: Vec<str> = ["drive.jsonl", "scenario.json", "mc-driver/report.json", "results.json", "marrow-inspect.json", "session.log"]
+    let ri: u64 = 0u64
+    while ri < records.len() {
+        files.push(records[ri].clone())
+        ri += 1u64
+    }
+    if kit.path_exists(kit.path_join(proof_dir, "continuation.json")) {
+        files.push("continuation.json")
+    }
+    files.push("captures.json")
+    files.push("selection.json")
+    files.push("README.md")
+    files.push("index.html")
+    files
+}
+
+priv fn sav_album_keys(v: std.json.Value) -> Vec<str> fails { kit.ToolError } {
+    match v {
+        .Object { keys, .. } => {
+            let out: Vec<str> = Vec.new<str>()
+            let n: u64 = std.buf.len<str>(keys)
+            let i: u64 = 0u64
+            while i < n {
+                out.push(std.buf.get<str>(keys, i).clone())
+                i += 1u64
+            }
+            out
+        },
+        _ => fail kit.tool_err("selection.json must be an object"),
+    }
+}
+
+pub fn build_album(root_dir: str, proof_dir: str, quiet: bool) needs { std.sys.Fs, std.sys.Stdio } fails { kit.ToolError } {
+    let files: Vec<str> = proof_catalog(root_dir, proof_dir)?
+    if !quiet {
+        let pngs: u64 = 0u64
+        let i: u64 = 0u64
+        while i < files.len() {
+            if std.text.ends_with(files[i], ".png") {
+                pngs += 1u64
+            }
+            i += 1u64
+        }
+        kit.print_line("$pngs original frames in $proof_dir")
+    }
+}

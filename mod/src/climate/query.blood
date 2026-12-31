@@ -1,0 +1,41 @@
+namespace techarium
+
+// The selected token itself is the Marrow service address. Never broadcast,
+// retry under another name, or retain an earlier value if the provider fails.
+priv fn observe_climate(
+    provider: str, dim: i32, at: farm.Tile, y: i32, season: bool, weather: bool
+) -> farm.Reading needs { marrow.Core } {
+    if !climate_token(provider) { return farm.Reading {} }
+    let req = ClimateRequest {
+        version: CLIMATE_VERSION, provider: provider.clone(), dim, x: at.x, y, z: at.z, season, weather
+    }
+    let bytes = std.bytes.of_str(std.json.encode(req))
+    if bytes.len() > 512 {
+        marrow.Core.log(.Warn, "Techarium climate provider $provider rejected an oversize request.")
+        return farm.Reading {}
+    }
+    let response: [u8; 1024] = [0u8; 1024]
+    let n = marrow.Core.service_call(marrow.service_hash(provider), CLIMATE_READ, bytes.view_of(), mut response)
+    if n <= 0 || n > 1024 {
+        marrow.Core.log(.Warn, "Techarium climate provider $provider call failed.")
+        return farm.Reading {}
+    }
+    let .Some(reply) = climate_decode(req, response[0..n.to_u64()]) else {
+        marrow.Core.log(.Warn, "Techarium climate provider $provider returned an invalid payload.")
+        return farm.Reading {}
+    }
+    farm.Reading { season: reply.season.clone(), weather: reply.weather.clone() }
+}
+
+/// Called by the authoritative server when refreshing a plot's observations.
+/// The standalone rules make no service calls. A shared provider sees one
+/// request for both fields, so a season change cannot split the observation.
+pub fn query_climate(rules: farm.Rules, dim: i32, at: farm.Tile, y: i32) -> farm.Reading needs { marrow.Core } {
+    if rules.season_provider == rules.weather_provider {
+        if rules.season_provider.is_empty() { return farm.Reading {} }
+        return observe_climate(rules.season_provider, dim, at, y, true, true)
+    }
+    let season = observe_climate(rules.season_provider, dim, at, y, true, false)
+    let weather = observe_climate(rules.weather_provider, dim, at, y, false, true)
+    farm.Reading { season: season.season.clone(), weather: weather.weather.clone() }
+}

@@ -1,0 +1,151 @@
+namespace techarium
+
+fn station_name(id: str) -> str {
+    if !id.starts_with("techarium:") { return "" }
+    let name = farm.short_name(id)
+    match name {
+        "counter" | "board" | "oven" | "mill" | "press" | "mixer" | "fermenter"
+        | "fryer" | "vat" | "loom" | "dryer" | "brewer" | "wok" | "steamer" => move name,
+        _ => "",
+    }
+}
+
+priv fn flower(id: str) -> bool {
+    match id {
+        "minecraft:poppy" | "minecraft:dandelion" | "minecraft:allium" | "minecraft:blue_orchid"
+        | "minecraft:azure_bluet" | "minecraft:cornflower" | "minecraft:oxeye_daisy"
+        | "minecraft:lily_of_the_valley" | "minecraft:torchflower" | "minecraft:peony"
+        | "minecraft:lilac" | "minecraft:rose_bush" | "minecraft:sunflower" => true,
+        _ => id.ends_with("_tulip"),
+    }
+}
+
+fn soil(id: str) -> bool {
+    id == "techarium:soil_bed" || id == "techarium:water_bed" || id == "minecraft:farmland"
+}
+
+priv fn rootable(id: str) -> bool {
+    soil(id) || id == "minecraft:dirt" || id == "minecraft:coarse_dirt" || id == "minecraft:grass_block"
+        || id == "minecraft:rooted_dirt" || id == "minecraft:podzol" || id == "minecraft:mud"
+}
+
+fn glass(id: str) -> bool {
+    id == "techarium:greenhouse_glass" || id == "minecraft:glass" || id.ends_with("_stained_glass")
+}
+
+fn gate_block(id: str) -> bool { id == "techarium:gate" || id.ends_with("_fence_gate") }
+
+priv fn kind_at(id: str, floor: str, inside: bool) -> farm.LandKind {
+    if gate_block(id) { return if inside { .Door } else { .Gate } }
+    if id.ends_with("_door") { return .Door }
+    if id == "techarium:hedge" || id == "techarium:survey_stake" || id.ends_with("_fence") || id.ends_with("_wall") {
+        return .Boundary
+    }
+    if glass(id) { return .Wall }
+    if flower(id) { return .Flowers }
+    match id {
+        "techarium:dock" => .Dock,
+        "techarium:crate" => .Crate,
+        "techarium:trellis" => .Trellis,
+        "techarium:channel" => .Channel,
+        "techarium:sprinkler" => .Sprinkler,
+        "techarium:apiary" | "minecraft:beehive" | "minecraft:bee_nest" => .Hive,
+        "minecraft:water" => .Water,
+        _ => {
+            if !empty_block(id) && !plant_piece(id) { return .Blocked }
+            if floor == "techarium:water_bed" { return .Water }
+            if soil(floor) { return .Bed }
+            if empty_block(floor) || floor == "minecraft:lava" || floor == "minecraft:water" { return .Blocked }
+            .Lane
+        },
+    }
+}
+
+priv fn survey_column(v: Volume, i: u64, p: farm.Tile, mut counts: farm.EstateInputs) -> farm.Column {
+    let surface = v.layer(i, 0)
+    // A course of raised beds or path blocks can form a one-step terrace.
+    let up = if soil(surface) || surface == "minecraft:dirt_path" { 1i32 } else { 0i32 }
+    let floor = if up == 1 { surface.clone() } else { v.layer(i, -1) }
+    let id = if up == 0 { surface.clone() } else { v.layer(i, up) }
+    let kind = kind_at(id, floor, v.area.inside(p))
+    let cell = farm.LandCell { kind, depth: 0, elevation: up, flooded: kind is .Water, trellis: kind is .Trellis }
+    for depth in 1i32..=3 {
+        if !rootable(v.layer(i, up - depth)) { break }
+        cell.depth += 1
+    }
+    let shade = false
+    let lamp = false
+    for h in 1i32..=6 {
+        let name = v.layer(i, h)
+        if h <= up || empty_block(name) { continue }
+        // Living orchard crowns cast walkable understory shade without lowering headroom.
+        if name == "techarium:orchard_bough" {
+            if h - up >= 2 { shade = true }
+            continue
+        }
+        if plant_piece(name) { continue }
+        if name == "techarium:trellis_beam" {
+            if h - up >= 2 { cell.trellis = true }
+        } else if name != "techarium:trellis" && !name.ends_with("_door") {
+            if glass(name) {
+                if h - up >= 2 { cell.roof = true }
+            } else if name == "techarium:grow_light" { lamp = true }
+            else { shade = true }
+        } else { continue }
+        cell.headroom = std.num.min(cell.headroom, (h - up).to_u8())
+    }
+    if kind is .Blocked { cell.headroom = 0 }
+    if kind is .Water { counts.water += 1 }
+    if kind is .Flowers { counts.flowers += 1 }
+    if kind is .Hive { counts.apiaries += 1 }
+    if id == "techarium:trough" { counts.troughs += 1 }
+    if id == "techarium:fishery" { counts.fisheries += 1 }
+    if id == "techarium:nursery" { counts.nurseries += 1 }
+    farm.Column {
+        ground: cell, soil: move floor, shade, station: station_name(id), market: id == "techarium:seed_market",
+        light: if lamp { .Some(15) } else { .None }
+    }
+}
+
+priv fn animals(v: Volume, mut inputs: farm.EstateInputs) needs { marrow.WorldRead } {
+    if inputs.troughs == 0 && inputs.apiaries == 0 && inputs.fisheries == 0 { return }
+    let a = v.area
+    let low = marrow.Vec3d { x: (a.min_x + 1).to_f64(), y: (v.y - 1).to_f64(), z: (a.min_z + 1).to_f64() }
+    let high = marrow.Vec3d { x: a.max_x.to_f64(), y: (v.y + 5).to_f64(), z: a.max_z.to_f64() }
+    let ids = [ai.ENTITY_NULL; 256]
+    let n = marrow.WorldRead.entity_query_box(v.dim, low, high, mut ids)
+    for j in 0..std.num.min(n, 256u32).to_u64() {
+        let .Some(e) = marrow.WorldRead.entity_get(ids[j]) else { continue }
+        if e.dim != v.dim || e.health <= 0.0 || (e.flags & marrow.ENTITY_FLAG_DEAD) != 0 { continue }
+        if e.pos.x < low.x || e.pos.x >= high.x || e.pos.z < low.z || e.pos.z >= high.z { continue }
+        let h = e.type_hash
+        if h == std.hash.xxh64("minecraft:cow", 0) { inputs.cows += 1 }
+        else if h == std.hash.xxh64("minecraft:sheep", 0) { inputs.sheep += 1 }
+        else if h == std.hash.xxh64("minecraft:chicken", 0) { inputs.chickens += 1 }
+        else if h == std.hash.xxh64("minecraft:bee", 0) { inputs.bees += 1 }
+        else if h == std.hash.xxh64("minecraft:cod", 0) || h == std.hash.xxh64("minecraft:salmon", 0) { inputs.fish += 1 }
+    }
+}
+
+fn terrain_for(v: Volume, gate: farm.Tile, rules: farm.Rules) -> farm.Terrain needs { marrow.WorldRead, marrow.Core } {
+    let inputs = farm.EstateInputs {}
+    let columns = Vec.with_capacity<farm.Column>(v.area.count())
+    let controllers = Vec.new<farm.Tile>()
+    for i in 0..v.area.count() {
+        let .Some(p) = v.area.tile(i) else { continue }
+        let col = survey_column(v, i, p, mut inputs)
+        if v.layer(i, 0) == "techarium:climate_controller" { controllers.push(p) }
+        columns.push(move col)
+    }
+    for p in controllers {
+        for x in std.num.max(p.x - 6, v.area.min_x)..=std.num.min(p.x + 6, v.area.max_x) {
+            for z in std.num.max(p.z - 6, v.area.min_z)..=std.num.min(p.z + 6, v.area.max_z) {
+                let i = (z - v.area.min_z).to_u64() * v.width + (x - v.area.min_x).to_u64()
+                columns[i].controller = true
+            }
+        }
+    }
+    if rules.allow_estate { animals(v, mut inputs) }
+    let climate = query_climate(rules, v.dim, gate, v.y)
+    farm.Terrain { area: v.area, columns: move columns, inputs, climate: move climate }
+}

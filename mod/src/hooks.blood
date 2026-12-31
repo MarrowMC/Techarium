@@ -1,0 +1,232 @@
+namespace techarium
+
+// Hooks own leases. Domain operations finish synchronously on the server,
+// while client hooks receive only visual observations and field reports.
+pub fn on_world_load() needs { marrow.Core, marrow.Save, marrow.Assets } {
+    marrow.state_drop_server<std.Box<Server>>()
+    install_session()
+}
+
+pub fn on_world_save() needs { marrow.Core, marrow.WorldRead, marrow.Save } {
+    let .Some(lease) = session() else { return }
+    defer marrow.state_release(move lease)
+    let state = std.Box.view_of_mut<Server>(mut lease.value)
+    settle_all_pending(mut state[0])
+    let _ = save_session(mut state[0])
+}
+
+priv fn flush_shutdown() needs { marrow.Core, marrow.Save } {
+    let .Some(lease) = session() else { return }
+    defer marrow.state_release(move lease)
+    let state = std.Box.view_of_mut<Server>(mut lease.value)
+    let _ = save_session(mut state[0])
+}
+
+pub fn on_shutdown() needs { marrow.Core, marrow.Ui, marrow.Gpu, marrow.Save } {
+    flush_shutdown()
+    marrow.state_drop_server<std.Box<Server>>()
+    client_close()
+}
+
+pub fn on_server_tick() needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite, marrow.Net, marrow.Save, marrow.Data } {
+    let .Some(lease) = session() else { return }
+    defer marrow.state_release(move lease)
+    let state = std.Box.view_of_mut<Server>(mut lease.value)
+    advance_server(mut state[0])
+    if state[0].fault.is_empty() && !state[0].db.plots.is_empty() && bind_registry(mut state[0]) { visit_installations(mut state[0]) }
+}
+
+pub fn on_player_join() needs { marrow.Core, marrow.WorldRead } {
+    let ev = marrow.Core.event_context()
+    let .Some(who) = player_info(ev.player_id) else { return }
+    let .Some(lease) = session() else { return }
+    defer marrow.state_release(move lease)
+    let state = std.Box.view_of_mut<Server>(mut lease.value)
+    let _ = visitor(mut state[0], who)
+}
+
+pub fn on_player_leave() needs { marrow.Core, marrow.WorldRead, marrow.Save } {
+    let ev = marrow.Core.event_context()
+    let .Some(lease) = session() else { return }
+    defer marrow.state_release(move lease)
+    let state = std.Box.view_of_mut<Server>(mut lease.value)
+    state[0].visitors.retain { v => v.pid != ev.player_id }
+    settle_all_pending(mut state[0])
+    let _ = save_session(mut state[0])
+}
+
+priv fn changed_block(mut s: Server, breaking: bool) needs { marrow.Core, marrow.WorldRead } {
+    let ev = marrow.Core.event_context()
+    let at = farm.Tile { x: ev.x, z: ev.z }
+    let .Some(i) = s.db.locate(ev.dim, at) else { return }
+    if ev.y < s.db.plots[i].y - 1 || ev.y > s.db.plots[i].y + 6 { return }
+    invalidate(mut s, ev.dim, at)
+    if ev.player_id == 0 || (ev.flags & marrow.EV_FLAG_COMMITTED) != 0 { return }
+    let uid = player_key(ev.player_id) ?? ""
+    if !s.db.plots[i].permits(uid) || !s.db.plots[i].custody.physical() {
+        marrow.Core.cancel_event()
+        return
+    }
+    if breaking {
+        let id = base_name(block_name(marrow.WorldRead.get_block(ev.dim, ev.x, ev.y, ev.z)))
+        if plant_piece(id) {
+            marrow.Core.cancel_event()
+            marrow.Core.suppress_vanilla_drops()
+        }
+    }
+}
+
+pub fn on_block_place() needs { marrow.Core, marrow.WorldRead } {
+    let .Some(lease) = session() else { return }
+    defer marrow.state_release(move lease)
+    let state = std.Box.view_of_mut<Server>(mut lease.value)
+    changed_block(mut state[0], false)
+}
+
+pub fn on_block_break() needs { marrow.Core, marrow.WorldRead } {
+    let .Some(lease) = session() else { return }
+    defer marrow.state_release(move lease)
+    let state = std.Box.view_of_mut<Server>(mut lease.value)
+    changed_block(mut state[0], true)
+}
+
+priv fn finish_action(mut s: Server, viewer: u64, result: Result<str, str>, command: bool)
+    needs { marrow.Core, marrow.WorldWrite, marrow.Save } {
+    match result {
+        .Err(message) => reply(mut s, viewer, message, command),
+        .Ok(message) => {
+            // Host contract (M1): Marrow accepts set_player_slot into its ring synchronously before
+            // returning, so HandJournal persists here immediately after the action completes.
+            // Eliminating the narrow ring-to-save SIGKILL window requires host-atomic commit.
+            if s.dirty && !save_session(mut s) {
+                reply(mut s, viewer, "The host could not publish the save. Work is paused.", true)
+                return
+            }
+            if !message.is_empty() { reply(mut s, viewer, message, command) }
+        },
+    }
+}
+
+priv fn block_use(mut s: Server, e: marrow.EventContext) needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite, marrow.Save, marrow.Data } {
+    let at = farm.Tile { x: e.x, z: e.z }
+    let guide = e.item_hash == std.hash.xxh64("techarium:field_guide", 0)
+    if !guide && e.block_hash != std.hash.xxh64("techarium:survey_stake", 0)
+        && e.item_hash != std.hash.xxh64("techarium:surveyor", 0) && s.db.locate(e.dim, at).is_none() { return }
+    let .Some(who) = player_info(e.player_id) else { return }
+    if who.dim != e.dim { return }
+    let block = base_name(block_name(marrow.WorldRead.get_block(e.dim, e.x, e.y, e.z)))
+    if !bind_registry(mut s) {
+        let player = visitor(mut s, who)
+        reply(mut s, player, "Waiting for the Minecraft item registry.", false)
+        return
+    }
+    let item = match held_item(who.pid, s.items) {
+        .Ok(held) => held,
+        .Err(reason) => {
+            let player = visitor(mut s, who)
+            reply(mut s, player, reason, false)
+            return
+        },
+    }
+    if (e.item_hash == 0) != item.is_empty() { return }
+    if !item.is_empty() && e.item_hash != std.hash.xxh64(item, 0) { return }
+    let touch = Touch { at, y: e.y, block: move block, item: move item, sneak: (e.flags & 1) != 0 }
+    if !handles(s, e.dim, touch) { return }
+    marrow.Core.cancel_event()
+    if !s.fault.is_empty() { return }
+    let player = visitor(mut s, who)
+    if e.item_hash != 0 {
+        let slot = marrow.WorldRead.player_selected_slot(who.pid.to_u64())
+        if slot > marrow.PLAYER_MAX_HOTBAR_SLOT { return }
+        let latest = marrow.WorldRead.player_slot_get(who.pid, slot.to_u16())
+        if latest.aux_val != e.meta_id.to_u64() {
+            reply(mut s, player, "Wait for your held item to finish changing.", false)
+            return
+        }
+    }
+    let result = tap(mut s, who, player, touch)
+    finish_action(mut s, player, result, false)
+}
+
+pub fn on_block_interact() needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite, marrow.Save, marrow.Data } {
+    let e = marrow.Core.event_context()
+    if e.hand != marrow.HAND_MAIN || e.player_id == 0 { return }
+    let .Some(lease) = session() else { return }
+    defer marrow.state_release(move lease)
+    let state = std.Box.view_of_mut<Server>(mut lease.value)
+    block_use(mut state[0], e)
+}
+
+pub fn on_item_action() needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite, marrow.Save, marrow.Data } {
+    let e = marrow.Core.event_context()
+    if e.player_id == 0 { return }
+    if (e.flags & marrow.EV_FLAG_ITEM_FINISH_USE) != 0u32 {
+        let .Some(lease) = session() else { return }
+        defer marrow.state_release(move lease)
+        let state = std.Box.view_of_mut<Server>(mut lease.value)
+        handle_eat_finish(mut state[0], e)
+        return
+    }
+    if e.hand != marrow.HAND_MAIN { return }
+    if !marrow.event_is_plain_item_use(e) { return }
+    // Marrow gives a sneaking player's held tool the block hit directly.
+    // Ordinary block use arrives via BlockInteract instead.
+    if e.item_hash == std.hash.xxh64("techarium:pruning_shears", 0) && (e.flags & 1) != 0 && e.face <= 5 {
+        on_block_interact()
+        return
+    }
+    if e.item_hash != std.hash.xxh64("techarium:field_guide", 0) { return }
+    let .Some(who) = player_info(e.player_id) else { return }
+    let .Some(lease) = session() else { return }
+    defer marrow.state_release(move lease)
+    let state = std.Box.view_of_mut<Server>(mut lease.value)
+    let i = visitor(mut state[0], who)
+    let _ = request_guide(mut state[0].visitors[i])
+    marrow.Core.cancel_event()
+}
+
+priv fn do_command(mut s: Server, who: Player, args: [str]) needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite, marrow.Save, marrow.Data } {
+    let i = visitor(mut s, who)
+    if !s.fault.is_empty() { reply(mut s, i, "Farm save unavailable. Actions are paused.", true); return }
+    if !bind_registry(mut s) { reply(mut s, i, "Waiting for the Minecraft item registry.", true); return }
+    let result = run_command(mut s, who, i, args)
+    if result.is_ok() && !args.is_empty() {
+        match args[0] {
+            "help" | "guide" | "plan" | "preview" | "outline" | "status" | "clear" | "recipe" | "stock" | "orders" | "progress" | "strain" | "diet" => {},
+            "retire" => { if args.len() == 2 { s.dirty = true } },
+            "receipt" => { if args.len() >= 2 && args[1] == "confirm" { s.dirty = true } },
+            "worker" => { if args.len() >= 3 && args[1] != "crates" { s.dirty = true } },
+            // These operations own their save flags, including a two-click survey.
+            "example" | "use" | "desk" => {},
+            _ => { s.dirty = true },
+        }
+    }
+    finish_action(mut s, i, result, true)
+}
+
+pub fn on_craft_eval() needs { marrow.Core, marrow.WorldWrite, marrow.Data } {
+    let .Some(lease) = session() else { return }
+    defer marrow.state_release(move lease)
+    let state = std.Box.view_of_mut<Server>(mut lease.value)
+    eval_custom_sandwich(mut state[0])
+}
+
+pub fn on_command_exec() needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite, marrow.Save, marrow.Data } {
+    let event = marrow.current_command_event()
+    let raw = event.text.trim().clone()
+    let body = if raw.starts_with("/") { raw[1..raw.len()].clone() } else { raw }
+    let words = body.split(" ")
+    if words.is_empty() || (words[0] != "techarium" && words[0] != "farm") { return }
+    marrow.Core.cancel_event()
+    let .Some(who) = player_info(event.sender_id) else {
+        marrow.Core.log(.Warn, "Techarium needs an in-world player for this command.")
+        return
+    }
+    let .Some(lease) = session() else {
+        let _ = marrow.WorldWrite.send_player_message(who.pid, marrow.MSG_KIND_SYSTEM, "The farm is not ready.")
+        return
+    }
+    defer marrow.state_release(move lease)
+    let state = std.Box.view_of_mut<Server>(mut lease.value)
+    do_command(mut state[0], who, words[1..words.len()])
+}

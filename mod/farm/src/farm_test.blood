@@ -1,0 +1,238 @@
+namespace farm
+
+// Shared test fixtures and core invariants for the pure-Blood farm engine.
+// Domain suites live in crops_test.blood, layout_plot_test.blood,
+// kitchen_fleet_test.blood, and transfer_miniature_test.blood.
+
+fn test_square_terrain(size: i32) -> Terrain {
+    let area: Bounds = Bounds { min_x: 0, min_z: 0, max_x: size, max_z: size }
+    let n: u64 = area.count()
+    let cols: Vec<Column> = Vec.with_capacity<Column>(n)
+    for i in 0..n {
+        let p: Tile = area.tile_at(i)
+        let border: bool = !area.inside(p)
+        let kind: LandKind = if p.x == size / 2 && p.z == 0 {
+            .Gate
+        } else if border {
+            .Boundary
+        } else {
+            .Lane
+        }
+        cols.push(Column { ground: LandCell { kind, headroom: 6, depth: 3 } })
+    }
+    Terrain { area, columns: move cols }
+}
+
+fn test_rules(charge_item: str = "minecraft:coal", work_per_charge: u32 = 16) -> Rules {
+    Rules {
+        id: "test:rules",
+        max_plots_per_owner: 4,
+        max_span: 48,
+        storage_per_crate: 256,
+        workers_per_plot: 8,
+        require_rows: false,
+        require_harvest_tool: false,
+        allow_automation: true,
+        allow_kitchen: true,
+        allow_estate: true,
+        charge_item: charge_item.clone(),
+        work_per_charge,
+        season_provider: "",
+        weather_provider: "",
+        allow_miniature: false,
+        miniature_provider: "",
+        estate: EstateRules {},
+    }
+}
+
+fn test_set_cell(mut terrain: Terrain, p: Tile, cell: LandCell) {
+    if terrain.area.index_at(p) is .Some(idx) {
+        terrain.columns[idx].ground = cell
+    }
+}
+
+fn test_wheat() -> Crop {
+    Crop {
+        id: "test:wheat", habit: "field", planting_item: "minecraft:wheat_seeds",
+        produce: "minecraft:wheat", name: "Wheat", seed_return: 2,
+    }
+}
+
+test "validate_garden rejects malformed clocks, rows and duplicate fruit spots" {
+    let area: Bounds = Bounds { min_x: 0, min_z: 0, max_x: 6, max_z: 6 }
+    let ok_garden: Garden = Garden {}
+    assert validate_garden(ok_garden, area).is_ok()
+
+    let bad_tick: Garden = Garden { tick: 3 }
+    assert validate_garden(bad_tick, area).is_err()
+
+    let diag_row: Garden = Garden {
+        next_row: 2,
+        rows: [Row { id: 1, cells: [Tile { x: 1, z: 1 }, Tile { x: 2, z: 2 }] }],
+    }
+    assert validate_garden(diag_row, area).is_err()
+
+    let gap_row: Garden = Garden {
+        next_row: 2,
+        rows: [Row { id: 1, cells: [Tile { x: 1, z: 1 }, Tile { x: 3, z: 1 }] }],
+    }
+    assert validate_garden(gap_row, area).is_err()
+
+    let c: Crop = Crop {
+        id: "test:wheat", habit: "field", planting_item: "minecraft:wheat_seeds",
+        produce: "minecraft:wheat", name: "Wheat",
+    }
+    let p: Plant = sow(c)
+    let spot: Spot = Spot { at: Tile { x: 2, z: 2 }, height: 0 }
+    let dup_fruit: Garden = Garden {
+        next_key: 3,
+        sites: [
+            Site { key: 1, row: 0, root: Tile { x: 2, z: 2 }, fruit: spot, plant: p.clone() },
+            Site { key: 2, row: 0, root: Tile { x: 2, z: 2 }, fruit: spot, plant: move p },
+        ],
+    }
+    assert validate_garden(dup_fruit, area).is_err()
+}
+
+test "plan_planting applies graft head-start uniformly across multi-site orchard trees" {
+    let terrain: Terrain = test_square_terrain(10)
+    let root: Tile = Tile { x: 5, z: 5 }
+    if terrain.area.index_at(root) is .Some(idx) {
+        terrain.columns[idx].ground = LandCell { kind: .Bed, headroom: 6, depth: 3 }
+    }
+    let tree: Crop = Crop {
+        id: "test:apple", habit: "tree", planting_item: "test:apple_sapling",
+        produce: "minecraft:apple", name: "Apple", sites: 4, headroom: 6, spacing: 1, root_depth: 2,
+        growth_ticks: 2400, min_yield: 2, max_yield: 4,
+    }
+    let catalog: CropCatalog = CropCatalog { crops: [tree.clone()] }
+    let garden: Garden = Garden {
+        tick: 12,
+        estate: Estate {
+            grafted: .Some(8u64),
+            nursery: .Some(Graft {
+                root: "test:apple",
+                donor: "test:pear",
+                planting_item: "test:apple_sapling",
+                habit: "tree",
+                donor_ticks: 1600,
+                donor_yield: 5,
+            }),
+        },
+    }
+    let field: Field = match survey_field(terrain, garden, catalog, Tile { x: 5, z: 0 }) {
+        .Ok(f) => move f,
+        .Err(_) => assert false,
+    }
+    let rules: Rules = Rules {
+        id: "test:rules",
+        max_plots_per_owner: 4,
+        max_span: 48,
+        storage_per_crate: 256,
+        workers_per_plot: 8,
+        require_rows: false,
+        require_harvest_tool: false,
+        allow_automation: true,
+        allow_kitchen: true,
+        allow_estate: true,
+        charge_item: "minecraft:coal",
+        work_per_charge: 16,
+        season_provider: "",
+        weather_provider: "",
+        allow_miniature: false,
+        miniature_provider: "",
+        estate: EstateRules {},
+    }
+    let plan: Planting = match plan_planting(garden, field, rules, root, tree, true) {
+        .Ok(p) => move p,
+        .Err(_) => assert false,
+    }
+    assert plan.grafted
+    assert plan.sites.len() == 4u64
+    let first_plant: Plant = plan.sites[0].plant.clone()
+    assert first_plant.progress > 0u32
+    for s in plan.sites {
+        assert s.plant == first_plant
+    }
+    commit_planting(mut garden, plan)
+    assert garden.estate.nursery.is_none()
+    assert garden.sites.len() == 4u64
+    // Overlapping second plant at the same root must be rejected.
+    assert plan_planting(garden, field, rules, root, tree, false).is_err()
+}
+
+test "traffic_map BFS propagates equal-step taught preference to downstream lanes" {
+    let area: Bounds = Bounds { min_x: 0, min_z: 0, max_x: 6, max_z: 6 }
+    let land: Layout = Layout.new(area)
+    for i in 0..area.count() {
+        let p: Tile = area.tile_at(i)
+        let border: bool = !area.inside(p)
+        let kind: LandKind = if border { .Boundary } else { .Lane }
+        land.put(p, LandCell { kind, headroom: 4 })
+    }
+    // Two equal-length 2-step routes from (1,1) to junction (2,2):
+    // north-first via (2,1) (untaught) vs west/south via (1,2) (taught).
+    // (1,2) is discovered AFTER (2,1) in [N,W,E,S] order; downstream (3,2)
+    // must still inherit the taught predecessor through (2,2).
+    let taught_cell: LandCell = land.at(Tile { x: 1, z: 2 })
+    taught_cell.taught = true
+    land.put(Tile { x: 1, z: 2 }, taught_cell)
+
+    let reach: Reach = match land.reach(Tile { x: 1, z: 1 }) {
+        .Ok(r) => move r,
+        .Err(_) => assert false,
+    }
+    let path: Vec<Tile> = match reach.path(Tile { x: 3, z: 2 }) {
+        .Ok(p) => move p,
+        .Err(_) => assert false,
+    }
+    assert path.len() == 3u64
+    assert path[0] == Tile { x: 1, z: 2 }
+    assert path[1] == Tile { x: 2, z: 2 }
+    assert path[2] == Tile { x: 3, z: 2 }
+}
+
+test "validate_hand and Custody enforce anti-duplication and slot invariants" {
+    let ok: HandJournal = HandJournal {
+        actor: "grower-1",
+        writes: [
+            HandWrite { slot: 0, item: "minecraft:wheat", before: 8, after: 4 },
+            HandWrite { slot: 1, item: "techarium:tomato_seeds", before: 0, after: 2 },
+        ],
+    }
+    assert validate_hand(ok).is_ok()
+
+    // Payment and delivered goods cannot be the same item.
+    let same_item: HandJournal = HandJournal {
+        actor: "grower-1",
+        writes: [
+            HandWrite { slot: 0, item: "minecraft:wheat", before: 8, after: 4 },
+            HandWrite { slot: 1, item: "minecraft:wheat", before: 0, after: 2 },
+        ],
+    }
+    assert validate_hand(same_item).is_err()
+
+    // Duplicate slot or out-of-range slot must be rejected.
+    let dup_slot: HandJournal = HandJournal {
+        actor: "grower-1",
+        writes: [
+            HandWrite { slot: 2, item: "minecraft:wheat", before: 0, after: 1 },
+            HandWrite { slot: 2, item: "minecraft:carrot", before: 0, after: 1 },
+        ],
+    }
+    assert validate_hand(dup_slot).is_err()
+
+    let bad_slot: HandJournal = HandJournal {
+        actor: "grower-1",
+        writes: [HandWrite { slot: 36, item: "minecraft:wheat", before: 0, after: 1 }],
+    }
+    assert validate_hand(bad_slot).is_err()
+
+    assert Custody.new("", "grower-1").is_err()
+    let c: Custody = match Custody.new("plot-1", "grower-1") {
+        .Ok(v) => move v,
+        .Err(_) => assert false,
+    }
+    assert c.physical()
+    assert c.plot() == "plot-1"
+}

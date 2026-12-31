@@ -1,0 +1,426 @@
+{
+  "observations": {
+    "guide": {
+      "opened_with": "G",
+      "chapters": [
+        "Field",
+        "Crops",
+        "Recipes",
+        "Farmer",
+        "Repairs",
+        "Craft"
+      ],
+      "craft_selection": "First field kit",
+      "captures": [
+        "guide.png",
+        "craft.png",
+        "shopping-list.png"
+      ]
+    },
+    "sunfield": {
+      "built": "Techarium player 1 · Building Sunfield at (8, -60, 0). 16 rows and 95 harvest sites.",
+      "ready": "Techarium player 1 · Sunfield is ready. Sunfield · 16 rows · 59/95 ripe · 0 stored · 0 prepared · 1 Farmer",
+      "verified_blocks": 22,
+      "greenhouse_crop": "techarium:crop_blueberry_3",
+      "field_crop": "techarium:crop_wheat_3"
+    },
+    "landscape": {
+      "vanilla_tree_requests": 48,
+      "path": "minecraft:packed_mud"
+    },
+    "photos": {
+      "captures": [
+        "sunfield.png",
+        "evening.png",
+        "gate.png",
+        "rows.png",
+        "kiwi.png",
+        "orchard.png",
+        "pear-tree.png",
+        "glasshouse.png",
+        "dock.png",
+        "farmer-at-rest.png",
+        "workbench.png",
+        "stall.png",
+        "stall-front.png",
+        "field-apron.png",
+        "vineyard.png"
+      ]
+    },
+    "desk": {
+      "opened_with": "K",
+      "tabs": [
+        "Map",
+        "Rows",
+        "Farmers",
+        "Pantry",
+        "Kitchen",
+        "Orders",
+        "Market"
+      ],
+      "farmer": "1 Farmer, Harvest+sow",
+      "controls": [
+        "Locate",
+        "Locate",
+        "Start",
+        "Start",
+        "Skip sow",
+        "Skip sow"
+      ],
+      "recipes": [
+        "1 × Baked Potato",
+        "1 × Garden Fruit Plate",
+        "1 × Herb and Cheese Potato",
+        "1 × Farmhouse Bread",
+        "3 × Preserving Jars"
+      ]
+    },
+    "roots": {
+      "item": "minecraft:potato",
+      "row": 3,
+      "picked": 3,
+      "before": 0,
+      "after": 3,
+      "blocks": [
+        "techarium:crop_potato_3",
+        "minecraft:air"
+      ]
+    },
+    "physical": {
+      "interaction": "use-on-block",
+      "site": "6,-60,4",
+      "picked": 3,
+      "item": "minecraft:potato"
+    },
+    "canopy": {
+      "item": "techarium:kiwi",
+      "row": 4,
+      "picked": 2,
+      "before": 0,
+      "after": 2,
+      "blocks": [
+        "techarium:crop_kiwi_3",
+        "techarium:crop_kiwi_0"
+      ],
+      "second_touch": "Techarium player 1 · Kiwi · 0% grown · row 4 · watered · pollinated"
+    },
+    "vine": {
+      "item": "techarium:tomato",
+      "row": 10,
+      "picked": 2,
+      "before": 0,
+      "after": 2,
+      "blocks": [
+        "techarium:crop_tomato_3",
+        "techarium:crop_tomato_0"
+      ]
+    },
+    "orchard-apple": {
+      "harvest": {
+        "item": "minecraft:apple",
+        "row": 11,
+        "picked": 1,
+        "before": 0,
+        "after": 1,
+        "blocks": [
+          "techarium:crop_apple_3",
+          "techarium:crop_apple_0"
+        ]
+      },
+      "standing": "16,-60,8=techarium:orchard_trunk, 16,-57,8=techarium:orchard_bough"
+    },
+    "orchard-pear": {
+      "harvest": {
+        "item": "techarium:pear",
+        "row": 12,
+        "picked": 1,
+        "before": 0,
+        "after": 1,
+        "blocks": [
+          "techarium:crop_pear_3",
+          "techarium:crop_pear_0"
+        ]
+      },
+      "standing": "16,-60,13=techarium:orchard_trunk"
+    },
+    "worker": {
+      "site": "4,-60,13",
+      "replanted": true,
+      "start_tick": 699,
+      "replanted_tick": 748,
+      "delivery": 2,
+      "item": "minecraft:potato",
+      "worker": "Techarium player 1 · Worker 1 · Farmer · harvest rows 2 · replant · priority 0. At (2, 14), dock (1, 15), crate (2, 15). Cargo 0/128. Paused"
+    },
+    "tomato-slices": {
+      "item": "techarium:tomato_slices",
+      "before": 0,
+      "after": 2
+    },
+    "oven": {
+      "served": {
+        "item": "minecraft:baked_potato",
+        "before": 0,
+        "after": 1
+      },
+      "order": "Techarium player 1 · Order #1 · Baked Potato × 1 at the oven.",
+      "diet": "Techarium player 1 · Grain 50 Protein 50 Vegetable 50 Fruit 50 DairyOil 50 SpiceFerment 50 Balanced 6/6 Tier 3 Tasted 0/637 dishes",
+      "diet_chinese": "Techarium player 1 · Grain 50 Protein 50 Vegetable 50 Fruit 50 DairyOil 50 SpiceFerment 50 Balanced 6/6 Tier 3 Tasted 0/71 chinese"
+    },
+    "kitchen-screens": [
+      "orders.png",
+      "pantry.png",
+      "market-browse.png"
+    ],
+    "culinary": {
+      "steamer": {
+        "item": "techarium:mantou",
+        "before": 0,
+        "after": 2
+      },
+      "wok": {
+        "item": "techarium:tomato_egg_stir_fry",
+        "before": 0,
+        "after": 1
+      },
+      "custom_sandwich": "techarium:custom_sandwich",
+      "remainder": "minecraft:glass_bottle",
+      "diet_after": "Techarium player 1 · Grain 62 Protein 90 Vegetable 90 Fruit 34 DairyOil 34 SpiceFerment 62 Balanced 4/6 Tier 1 Tasted 1/637 dishes",
+      "diet_chinese_after": "Techarium player 1 · Grain 62 Protein 90 Vegetable 90 Fruit 34 DairyOil 34 SpiceFerment 62 Balanced 4/6 Tier 1 Tasted 1/71 chinese",
+      "strain_select": "Techarium player 1 · Selected Selected Vigorous Potato · spent 4 minecraft:potato.",
+      "strain_report": "Techarium player 1 · Selected Vigorous Potato · yield 1, hardiness 1, weed 2, efficiency 1 · next 8 minecraft:potato",
+      "captures": [
+        "world-kitchen.png",
+        "custom-sandwich.png"
+      ]
+    },
+    "starter": {
+      "mode": "survival",
+      "rows": 1,
+      "sites": 1,
+      "ripe": 0,
+      "seed": "minecraft:potato",
+      "planting_tick": 1685,
+      "before": 2,
+      "after": 1,
+      "crop": "techarium:crop_potato_0",
+      "gate": "[-9,-60,0]",
+      "capture": "survival-plot.png",
+      "inventory_before": "surveyor=1 marker=1 potato=2"
+    },
+    "growth": {
+      "preview": "Techarium player 1 · Row 1 · Plant 1 × potato · 2–5 × potato · harvest by hand · Open lane at (-10, 1)",
+      "growth": [
+        {
+          "block": "techarium:crop_potato_1",
+          "tick": 2085
+        },
+        {
+          "block": "techarium:crop_potato_2",
+          "tick": 2484
+        },
+        {
+          "block": "techarium:crop_potato_3",
+          "tick": 2888
+        }
+      ],
+      "harvest": {
+        "item": "minecraft:potato",
+        "row": 1,
+        "picked": 2,
+        "before": 1,
+        "after": 3,
+        "blocks": [
+          "techarium:crop_potato_3",
+          "minecraft:air"
+        ]
+      }
+    },
+    "order": {
+      "collected_in_survival": "minecraft:baked_potato",
+      "count": 1
+    },
+    "market": {
+      "without_stall": "Techarium player 1 · Place a Seed Market inside this plot.",
+      "restricted": "Techarium player 1 · No enabled crop named techarium:cocoa.",
+      "right_click": {
+        "item": "Beetroot, 2 × beetroot seeds",
+        "before": "minecraft:emerald=1, minecraft:potato=3, minecraft:wheat=8, techarium:row_marker=1",
+        "after": "minecraft:beetroot_seeds=2, minecraft:emerald=1, minecraft:potato=3, minecraft:wheat=4, techarium:row_marker=1"
+      },
+      "orders": [
+        {
+          "receipt": "Techarium player 1 · Bought 2 × rice seeds for 4 wheat.",
+          "before": "minecraft:beetroot_seeds=2, minecraft:emerald=1, minecraft:potato=3, minecraft:wheat=4, techarium:row_marker=1",
+          "after": "minecraft:beetroot_seeds=2, minecraft:emerald=1, minecraft:potato=3, techarium:rice_seeds=2, techarium:row_marker=1"
+        },
+        {
+          "receipt": "Techarium player 1 · Bought 2 × blueberry cutting for 1 emerald.",
+          "before": "minecraft:beetroot_seeds=2, minecraft:emerald=1, minecraft:potato=3, techarium:rice_seeds=2, techarium:row_marker=1",
+          "after": "minecraft:beetroot_seeds=2, minecraft:potato=3, techarium:blueberry_cutting=2, techarium:rice_seeds=2, techarium:row_marker=1"
+        }
+      ],
+      "placement": "[-10,-60,5]"
+    },
+    "mixed": {
+      "progress": [
+        "Techarium player 1 · Open field · 2 varieties, 1 planted row, plant a second marked row",
+        "Techarium player 1 · Mixed garden (+25% growth) · 3 varieties, 2 planted rows, grow four varieties",
+        "Techarium player 1 · Mixed garden (+25% growth) · 4 varieties, 3 planted rows, shelter a crop or pollinate it with a hive",
+        "Techarium player 1 · Thriving farm (+50% growth) · 4 varieties, 3 planted rows, extra care builds fuller harvests"
+      ],
+      "open_ticks": 1203,
+      "open_potatoes": 2,
+      "thriving_ticks": 802,
+      "thriving_potatoes": 4,
+      "bed": "-10,-61,3",
+      "planting_tick": 3187,
+      "ripe_tick": 3989,
+      "harvest": {
+        "item": "minecraft:potato",
+        "row": 1,
+        "picked": 4,
+        "before": 1,
+        "after": 5,
+        "blocks": [
+          "techarium:crop_potato_3",
+          "minecraft:air"
+        ]
+      }
+    },
+    "tour": [
+      "lane-00.png",
+      "lane-01.png",
+      "lane-02.png",
+      "lane-03.png",
+      "lane-04.png",
+      "lane-05.png",
+      "lane-06.png",
+      "lane-07.png",
+      "lane-08.png",
+      "lane-09.png",
+      "lane-10.png",
+      "lane-11.png",
+      "lane-12.png",
+      "lane-13.png",
+      "lane-14.png",
+      "lane-15.png",
+      "roots-00.png",
+      "roots-01.png",
+      "roots-02.png",
+      "roots-03.png",
+      "roots-04.png",
+      "roots-05.png",
+      "roots-06.png",
+      "roots-07.png",
+      "roots-08.png",
+      "roots-09.png",
+      "roots-10.png",
+      "roots-11.png",
+      "roots-12.png",
+      "roots-13.png",
+      "roots-14.png",
+      "roots-15.png",
+      "canopy-00.png",
+      "canopy-01.png",
+      "canopy-02.png",
+      "canopy-03.png",
+      "canopy-04.png",
+      "canopy-05.png",
+      "canopy-06.png",
+      "canopy-07.png",
+      "canopy-08.png",
+      "canopy-09.png",
+      "canopy-10.png",
+      "canopy-11.png",
+      "canopy-12.png",
+      "canopy-13.png",
+      "canopy-14.png",
+      "canopy-15.png",
+      "canopy-16.png",
+      "canopy-17.png",
+      "canopy-18.png",
+      "canopy-19.png",
+      "canopy-20.png",
+      "canopy-21.png",
+      "canopy-22.png",
+      "canopy-23.png",
+      "canopy-24.png",
+      "canopy-25.png",
+      "canopy-26.png",
+      "canopy-27.png",
+      "canopy-28.png",
+      "canopy-29.png",
+      "canopy-30.png",
+      "canopy-31.png",
+      "canopy-32.png",
+      "canopy-33.png",
+      "canopy-34.png",
+      "canopy-35.png",
+      "shop.png",
+      "merchant.png",
+      "aisle.png",
+      "berries.png",
+      "apple-tree.png",
+      "starter-lane.png",
+      "starter-bed.png",
+      "sunrise.png",
+      "dawn.png",
+      "market-overview.png",
+      "first-light.png",
+      "shop-lantern.png",
+      "golden-hour.png"
+    ],
+    "inventory": {
+      "runtime": {
+        "tick": 4684,
+        "frame": 14141,
+        "active_mods": 13,
+        "trap_count": 0,
+        "quarantined_count": 0,
+        "dropped_commands": 0
+      },
+      "inventory": "minecraft:beetroot_seeds=1, minecraft:potato=5, techarium:blueberry_cutting=1, techarium:rice_seeds=1, techarium:row_marker=1"
+    }
+  },
+  "errors": {},
+  "minecraft": "26.4.1",
+  "techarium": "0.2.0",
+  "pack_sha256": "b31b0560b0c0f07473f8aabbdcbcd6d950a3bbb54735d70cf813ca60d595befe",
+  "clean_exit": true,
+  "runtime": {
+    "tick": 4684,
+    "frame": 14141,
+    "active_mods": 13,
+    "trap_count": 0,
+    "quarantined_count": 0,
+    "dropped_commands": 0
+  },
+  "saved": {
+    "verified": "MSAV1 / MWSV1 / MSRG / active garden pages",
+    "schema": 1,
+    "diets": 1,
+    "plots": [
+      {
+        "name": "Sunfield",
+        "rows": 16,
+        "sites": 95,
+        "active_ticks": 4580,
+        "workers": 1,
+        "pending": 0,
+        "worker_wear": [
+          5
+        ]
+      },
+      {
+        "name": "Plot 2",
+        "rows": 3,
+        "sites": 5,
+        "active_ticks": 3004,
+        "workers": 0,
+        "pending": 0,
+        "worker_wear": []
+      }
+    ]
+  }
+}

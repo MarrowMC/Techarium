@@ -1,0 +1,171 @@
+namespace techarium
+
+priv fn paint_color(text: str) -> Result<u32, str> {
+    let digits = if text.starts_with("#") { text[1..text.len()] } else { text }
+    if digits.len() != 6 { return .Err("Give six hexadecimal digits, such as F6CD75.") }
+    let rgb = 0u32
+    for c in digits.chars() {
+        let d = if c >= '0' && c <= '9' { c - '0' }
+            else if c >= 'a' && c <= 'f' { c - 'a' + 10 }
+            else if c >= 'A' && c <= 'F' { c - 'A' + 10 }
+            else { return .Err("Use only 0–9 and A–F for the color.") }
+        rgb = rgb * 16 + d
+    }
+    .Ok(rgb)
+}
+
+fn worker_report(w: farm.Worker, n: u64) -> str {
+    let mode = match w.job.mode {
+        .Harvest => "harvest", .Plant => "plant", .Water => "water", .Fertilize => "fertilize",
+        .Pollinate => "pollinate", .Weed => "weed", .Deliver => "carrier", _ => "unassigned",
+    }
+    let details = ""
+    if w.job.mode is .Deliver {
+        details = " ${w.job.amount} × ${w.job.supply}"
+    } else {
+        if w.job.rows.is_empty() { details = " all rows" }
+        else {
+            let ids = Vec.new<str>()
+            for i in 0..std.num.min(w.job.rows.len(), 4u64) { ids.push("${w.job.rows[i]}") }
+            if w.job.rows.len() > 4 { ids.push("…") }
+            let rows = std.text.join(ids, ",")
+            details = " rows $rows"
+        }
+        if !w.job.crop.is_empty() { details.push(" · ${w.job.crop}") }
+        if !w.job.tool.is_empty() { details.push(" · ${w.job.tool}") }
+        if w.job.replant { details.push(" · replant") }
+    }
+    let state = if w.enabled { w.status.clone() } else { "Paused" }
+    let held = farm.stock_total(w.cargo)
+    "Worker $n · ${w.name} · $mode$details · priority ${w.job.priority}. At (${w.at.x}, ${w.at.z}), dock (${w.dock.x}, ${w.dock.z}), crate (${w.crate_at.x}, ${w.crate_at.z}). Cargo $held/${w.cargo.capacity}. $state"
+}
+
+priv fn worker_filter(mut fleet: farm.Fleet, id: u64, almanac: farm.Almanac, setting: str, value: str) -> Result<str, str> {
+    let job = fleet.workers[id].job.clone()
+    if setting == "priority" {
+        let priority = command_number(value, "priority", true)?
+        if priority > 15 { return .Err("Choose priority 0 through 15.") }
+        job.priority = priority.to_u32()
+    } else {
+        if job.mode is .Deliver { return .Err("Select a field job before applying a crop or tool filter.") }
+        if setting == "crop" {
+            if value == "all" { job.crop = "" }
+            else {
+                let index = command_crop(almanac, value)?
+                job.crop = almanac.crops.crops[index].id.clone()
+            }
+        } else {
+            if value != "all" && value != "dig" && value != "reap" && value != "pick"
+                && value != "reach" && value != "tap" {
+                return .Err("Choose dig, reap, pick, reach, tap or all.")
+            }
+            job.tool = if value == "all" { "" } else { value.clone() }
+        }
+        if !job.crop.is_empty() && !job.tool.is_empty() {
+            let index = command_crop(almanac, job.crop)?
+            if almanac.crops.crops[index].harvest_tool != job.tool {
+                return .Err("The crop and tool filters conflict. Set one to all first.")
+            }
+        }
+    }
+    farm.assign_work(mut fleet, id, job)?
+    .Ok("Worker ${id + 1} now uses $setting $value.")
+}
+
+priv fn worker_control(mut fleet: farm.Fleet, field: farm.Field, almanac: farm.Almanac, id: u64, args: [str]) -> Result<str, str> {
+    let n = id + 1
+    let action = args[2]
+    if action == "pause" || action == "start" {
+        if args.len() != 3 { return .Err("Use /techarium worker <number> start or pause.") }
+        let job = fleet.workers[id].job.clone()
+        if action == "start" {
+            if !(field.land.at(fleet.workers[id].dock).kind is .Dock) { return .Err("Restore this Farmer's dock.") }
+            if !(field.land.at(fleet.workers[id].crate_at).kind is .Crate) { return .Err("Replace the receiving crate.") }
+        }
+        farm.assign_work(mut fleet, id, job)?
+        fleet.workers[id].enabled = action == "start"
+        if action == "pause" {
+            fleet.workers[id].action = .Parked
+            fleet.workers[id].status = "Paused"
+            return .Ok("Worker $n paused. Its load stays in the pack.")
+        }
+        return .Ok("Worker $n started.")
+    }
+    if action == "name" && args.len() > 3 {
+        let name = std.text.join(args[3..args.len()].to_vec(), " ")
+        if !valid_plain_name(name, 48) { return .Err("Use a plain-text name of 1 to 48 UTF-8 bytes.") }
+        fleet.workers[id].name = name.clone()
+        return .Ok("Worker $n is now named $name.")
+    }
+    if args.len() == 4 {
+        let value = args[3]
+        if action == "color" {
+            let color = paint_color(value)?
+            fleet.workers[id].color = color
+            return .Ok("Worker $n painted $value.")
+        }
+        if action == "crate" {
+            let .Ok(reach) = field.land.reach(fleet.workers[id].dock) else { return .Err("Restore the dock and its lane.") }
+            let p = worker_crate(field, value, reach)?
+            let job = fleet.workers[id].job.clone()
+            if job.pickup == .Some(p) { return .Err("Keep the receiving crate separate from the pickup crate.") }
+            farm.assign_work(mut fleet, id, job)?
+            fleet.workers[id].crate_at = p
+            return .Ok("Worker $n now delivers to crate $value at (${p.x}, ${p.z}).")
+        }
+        if action == "priority" || action == "tool" || action == "crop" {
+            return worker_filter(mut fleet, id, almanac, action, value)
+        }
+    }
+    .Err("Choose start, pause, name, color, crate, tool, crop or priority.")
+}
+
+// Stage the exact contents and one chassis in the bounded gate store. Only
+// remove the worker after every deposit can succeed. Removal can still refuse
+// when another dock has a pending transfer, in which case the draft is dropped.
+priv fn recover_farmer(mut g: farm.Garden, id: u64) -> Result<str, str> {
+    let dock = g.fleet.workers[id].dock
+    let cargo: view farm.Stock = g.fleet.workers[id].cargo
+    farm.validate_stock(cargo)?
+    let count = farm.stock_total(cargo)
+    if farm.stock_room(g.recovery) <= count { return .Err("Make room at the gate for the Farmer and its entire load.") }
+    let store = g.recovery.clone()
+    for slot in cargo.items {
+        if cargo.locked || slot.reserved != 0 { return .Err("Release locked or reserved cargo first.") }
+        if !farm.stock_add(mut store, slot.item, slot.count) { return .Err("Cannot transfer the entire load.") }
+    }
+    if !farm.stock_add(mut store, "techarium:farmer", 1) { return .Err("Cannot store the Farmer.") }
+    let _ = farm.recover_worker(mut g.fleet, dock)?
+    g.recovery = move store
+    .Ok("One Farmer and $count cargo units await collection at the gate. Check worker numbers again.")
+}
+
+/// The host has already authorized the player and resolved the current plot.
+pub fn dispatch_job(mut g: farm.Garden, field: farm.Field, book: farm.Almanac, args: [str]) -> Result<str, str> {
+    if args.len() < 2 { return .Err("Choose a worker, row ID or lane position.") }
+    let command = args[0]
+    if command == "worker" && args[1] == "crates" {
+        if args.len() > 3 { return .Err("Use /techarium worker crates [page].") }
+        return list_crates(field, if args.len() == 3 { args[2].clone() } else { "1" })
+    }
+    if command == "row" || command == "teach" {
+        if !book.rules.allow_automation { return .Err("Farmers are disabled in this pack.") }
+        if !field.issue.is_empty() { return .Err(field.issue.clone()) }
+        if command == "row" { return flip_row(mut g, args) }
+        return teach_lane(mut g, field.land, args)
+    }
+    let id = command_index(args[1], "worker", g.fleet.workers.len())?
+    if command == "recover" {
+        if args.len() != 2 { return .Err("Use /techarium recover <worker>.") }
+        return recover_farmer(mut g, id)
+    }
+    if command == "worker" && args.len() == 2 { return .Ok(worker_report(g.fleet.workers[id], id + 1)) }
+    if args.len() < 3 { return .Err("Use /techarium job <worker> <job> [row] [replant].") }
+    if !(command == "worker" && args[2] == "pause") {
+        if !book.rules.allow_automation { return .Err("Farmers are disabled in this pack.") }
+        if !field.issue.is_empty() { return .Err(field.issue.clone()) }
+    }
+    if command == "job" { return configure_job(mut g, field, book, id, args) }
+    if command == "worker" { return worker_control(mut g.fleet, field, book, id, args) }
+    .Err("Unknown Farmer command.")
+}

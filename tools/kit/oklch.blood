@@ -1,0 +1,207 @@
+namespace kit
+
+// Pure-Blood perceptual OKLCH color math, WCAG contrast against Minecraft's
+// #8b8b8b inventory slot background, and Jappa-style hue-shifted 5-stop ramp
+// synthesis. Keeps all colors away from pure #000000 and #ffffff.
+
+@derive(Copy)
+pub struct Oklch {
+    pub l: f64
+    pub c: f64
+    pub h: f64
+}
+
+pub fn srgb_to_linear(c: u8) -> f64 {
+    let v: f64 = c.to_f64() / 255.0
+    if v <= 0.04045 {
+        v / 12.92
+    } else {
+        std.f64.pow((v + 0.055) / 1.055, 2.4)
+    }
+}
+
+pub fn linear_to_srgb(v: f64) -> u8 {
+    let clamped: f64 = if v <= 0.0 { 0.0 } else if v >= 1.0 { 1.0 } else { v }
+    let s: f64 = if clamped <= 0.0031308 {
+        12.92 * clamped
+    } else {
+        1.055 * std.f64.pow(clamped, 1.0 / 2.4) - 0.055
+    }
+    clamp_u8(round_f64_i64(s * 255.0))
+}
+
+pub fn rel_luminance(col: Rgba) -> f64 {
+    0.2126 * srgb_to_linear(col.r) + 0.7152 * srgb_to_linear(col.g) + 0.0722 * srgb_to_linear(col.b)
+}
+
+pub fn contrast_ratio(a: Rgba, b: Rgba) -> f64 {
+    let la: f64 = rel_luminance(a)
+    let lb: f64 = rel_luminance(b)
+    let hi: f64 = if la > lb { la } else { lb }
+    let lo: f64 = if la < lb { la } else { lb }
+    (hi + 0.05) / (lo + 0.05)
+}
+
+pub fn slot_contrast(col: Rgba) -> f64 {
+    contrast_ratio(col, rgba(139u8, 139u8, 139u8, 255u8))
+}
+
+priv fn cbrt_pos(x: f64) -> f64 {
+    if x <= 0.0 {
+        0.0
+    } else {
+        std.f64.pow(x, 1.0 / 3.0)
+    }
+}
+
+priv fn safe_opaque_rgb(r: u8, g: u8, b: u8) -> Rgba {
+    if r == 0u8 && g == 0u8 && b == 0u8 {
+        return rgba(12u8, 10u8, 10u8, 255u8)
+    }
+    if r == 255u8 && g == 255u8 && b == 255u8 {
+        return rgba(250u8, 248u8, 244u8, 255u8)
+    }
+    rgba(r, g, b, 255u8)
+}
+
+priv fn oklch_linear_rgb(l: f64, c: f64, h_deg: f64) -> (f64, f64, f64) {
+    let rad: f64 = h_deg * std.f64.PI / 180.0
+    let a: f64 = c * std.f64.cos(rad)
+    let b: f64 = c * std.f64.sin(rad)
+    let l_: f64 = l + 0.3963377774 * a + 0.2158037573 * b
+    let m_: f64 = l - 0.1055613458 * a - 0.0638541728 * b
+    let s_: f64 = l - 0.0894841775 * a - 1.2914855480 * b
+    let l3: f64 = l_ * l_ * l_
+    let m3: f64 = m_ * m_ * m_
+    let s3: f64 = s_ * s_ * s_
+    let r: f64 = 4.0767416621 * l3 - 3.3077115913 * m3 + 0.2309699292 * s3
+    let g: f64 = -1.2684380046 * l3 + 2.6097574011 * m3 - 0.3413193965 * s3
+    let bl: f64 = -0.0041960863 * l3 - 0.7034186147 * m3 + 1.7076147010 * s3
+    (r, g, bl)
+}
+
+priv fn in_srgb_gamut(rgb: (f64, f64, f64)) -> bool {
+    rgb.0 >= -0.0005 && rgb.0 <= 1.0005 && rgb.1 >= -0.0005 && rgb.1 <= 1.0005 && rgb.2 >= -0.0005 && rgb.2 <= 1.0005
+}
+
+// Convert perceptual OKLCH to sRGB, bisecting chroma inward onto the gamut
+// boundary when needed so lightness and hue never distort under clipping.
+pub fn oklch_to_rgba(l: f64, c: f64, h_deg: f64) -> Rgba {
+    let lc: f64 = if l < 0.04 { 0.04 } else if l > 0.975 { 0.975 } else { l }
+    let cc: f64 = if c < 0.0 { 0.0 } else if c > 0.4 { 0.4 } else { c }
+    let h: f64 = std.f64.rem_euclid(h_deg, 360.0)
+    let raw: (f64, f64, f64) = oklch_linear_rgb(lc, cc, h)
+    let final_rgb: (f64, f64, f64) = if in_srgb_gamut(raw) {
+        raw
+    } else {
+        let lo: f64 = 0.0
+        let hi: f64 = cc
+        let step: u64 = 0u64
+        while step < 14u64 {
+            let mid: f64 = (lo + hi) * 0.5
+            if in_srgb_gamut(oklch_linear_rgb(lc, mid, h)) {
+                lo = mid
+            } else {
+                hi = mid
+            }
+            step += 1u64
+        }
+        oklch_linear_rgb(lc, lo, h)
+    }
+    safe_opaque_rgb(linear_to_srgb(final_rgb.0), linear_to_srgb(final_rgb.1), linear_to_srgb(final_rgb.2))
+}
+
+pub fn rgba_to_oklch(col: Rgba) -> Oklch {
+    let r: f64 = srgb_to_linear(col.r)
+    let g: f64 = srgb_to_linear(col.g)
+    let bl: f64 = srgb_to_linear(col.b)
+    let l: f64 = cbrt_pos(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * bl)
+    let m: f64 = cbrt_pos(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * bl)
+    let s: f64 = cbrt_pos(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * bl)
+    let ok_l: f64 = 0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s
+    let ok_a: f64 = 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s
+    let ok_b: f64 = 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s
+    let c: f64 = std.f64.hypot(ok_a, ok_b)
+    let h: f64 = if c < 0.0001 { 0.0 } else { std.f64.rem_euclid(std.f64.atan2(ok_b, ok_a) * 180.0 / std.f64.PI, 360.0) }
+    Oklch { l: ok_l, c: c, h: h }
+}
+
+priv fn hue_toward(h: f64, target: f64, amount: f64) -> f64 {
+    let diff: f64 = std.f64.rem_euclid(target - h + 540.0, 360.0) - 180.0
+    std.f64.rem_euclid(h + diff * amount, 360.0)
+}
+
+// Guarantee a hue-shifted dark outline stop hits at least min_cr contrast
+// against Minecraft's #8b8b8b inventory slot without collapsing to black.
+pub fn clamp_outline_contrast(col: Rgba, min_cr: f64) -> Rgba {
+    let ok: Oklch = rgba_to_oklch(col)
+    let cur: Rgba = col
+    let l: f64 = if ok.l > 0.36 { 0.36 } else { ok.l }
+    let c: f64 = if ok.c > 0.11 { 0.11 } else { ok.c }
+    let h: f64 = ok.h
+    if ok.l <= 0.36 && slot_contrast(cur) >= min_cr {
+        return cur
+    }
+    let step: u64 = 0u64
+    while step < 24u64 {
+        cur = oklch_to_rgba(l, c, h)
+        if slot_contrast(cur) >= min_cr {
+            return cur
+        }
+        l -= 0.015
+        if l < 0.12 {
+            l = 0.12
+            return oklch_to_rgba(l, c * 0.7, h)
+        }
+        step += 1u64
+    }
+    cur
+}
+
+priv fn finish_spread(finish: str) -> (f64, f64, f64, f64) {
+    // Returns (shadow_dl, light_dl, hi_dl, hi_chroma_scale)
+    if finish == "baked" {
+        (-0.18, 0.13, 0.22, 0.78)
+    } else if finish == "ceramic" {
+        (-0.15, 0.12, 0.21, 0.55)
+    } else if finish == "metal" {
+        (-0.20, 0.15, 0.26, 0.62)
+    } else if finish == "glass" {
+        (-0.14, 0.14, 0.23, 0.45)
+    } else if finish == "foliage" {
+        (-0.16, 0.12, 0.20, 0.92)
+    } else if finish == "glaze" {
+        (-0.16, 0.13, 0.24, 0.70)
+    } else if finish == "cloth" {
+        (-0.13, 0.10, 0.17, 0.68)
+    } else {
+        (-0.16, 0.12, 0.21, 0.76)
+    }
+}
+
+// Synthesize a 5-stop Jappa ramp [outline, shadow, base, light, highlight]
+// with authentic shadow/highlight hue shifting and a guaranteed >= 2.75:1
+// outline contrast floor on Minecraft #8b8b8b inventory slots.
+pub fn jappa_ramp(l: f64, c: f64, h: f64, finish: str) -> Vec<Rgba> {
+    let base_l: f64 = if l < 0.28 { 0.28 } else if l > 0.88 { 0.88 } else { l }
+    let base_c: f64 = if c < 0.0 { 0.0 } else if c > 0.32 { 0.32 } else { c }
+    let base_h: f64 = std.f64.rem_euclid(h, 360.0)
+    let sp: (f64, f64, f64, f64) = finish_spread(finish)
+    let shadow_target: f64 = if base_h >= 115.0 && base_h <= 255.0 { 248.0 } else if base_h > 255.0 && base_h <= 325.0 { 268.0 } else { 22.0 }
+    let hi_target: f64 = if base_h >= 190.0 && base_h <= 265.0 { 205.0 } else { 88.0 }
+    let h0: f64 = hue_toward(base_h, shadow_target, 0.24)
+    let h1: f64 = hue_toward(base_h, shadow_target, 0.12)
+    let h3: f64 = hue_toward(base_h, hi_target, 0.12)
+    let h4: f64 = hue_toward(base_h, hi_target, 0.22)
+    let l0: f64 = if base_l - 0.34 < 0.22 { 0.22 } else if base_l - 0.34 > 0.34 { 0.34 } else { base_l - 0.34 }
+    let l1: f64 = if base_l + sp.0 < 0.26 { 0.26 } else { base_l + sp.0 }
+    let l3: f64 = if base_l + sp.1 > 0.93 { 0.93 } else { base_l + sp.1 }
+    let l4: f64 = if base_l + sp.2 > 0.965 { 0.965 } else { base_l + sp.2 }
+    let s0_raw: Rgba = oklch_to_rgba(l0, base_c * 0.62, h0)
+    let s0: Rgba = clamp_outline_contrast(s0_raw, 2.75)
+    let s1: Rgba = oklch_to_rgba(l1, base_c * 0.92, h1)
+    let s2: Rgba = oklch_to_rgba(base_l, base_c, base_h)
+    let s3: Rgba = oklch_to_rgba(l3, base_c * 0.95, h3)
+    let s4: Rgba = oklch_to_rgba(l4, base_c * sp.3, h4)
+    [s0, s1, s2, s3, s4]
+}

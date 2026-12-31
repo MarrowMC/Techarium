@@ -1,0 +1,735 @@
+{
+  "potato": {
+    "greens": "shoot",
+    "crop": "tuber",
+    "bloom": "lilac",
+    "shape": "round"
+  },
+  "carrot": {
+    "greens": "lime",
+    "crop": "orange",
+    "bloom": "white",
+    "shape": "frond"
+  },
+  "beetroot": {
+    "greens": "sage",
+    "crop": "crop_beetroot",
+    "bloom": "pink",
+    "shape": "heart"
+  },
+  "onion": {
+    "greens": "teal",
+    "crop": "cream",
+    "bloom": "white",
+    "shape": "blade"
+  },
+  "peanut": {
+    "greens": "moss",
+    "crop": "tuber",
+    "bloom": "gold",
+    "shape": "oval"
+  },
+  "water_chestnut": {
+    "greens": "blue_leaf",
+    "crop": "seed",
+    "bloom": "white",
+    "shape": "blade",
+    "bed_stages": "onion",
+    "wet_habit": "root"
+  },
+  "apple": {
+    "greens": "holly",
+    "crop": "ruby",
+    "bloom": "pink",
+    "shape": "oval",
+    "fruit_stamp": "apple",
+    "blossom": [
+      "pink",
+      3,
+      "pink",
+      4,
+      "gold",
+      3
+    ]
+  },
+  "pear": {
+    "greens": "shoot",
+    "crop": "crop_pear",
+    "bloom": "white",
+    "shape": "round",
+    "fruit_stamp": "pear",
+    "blossom": [
+      "white",
+      3,
+      "white",
+      4,
+      "gold",
+      3
+    ]
+  },
+  "peach": {
+    "greens": "teal",
+    "crop": "crop_peach",
+    "bloom": "pink",
+    "shape": "spear",
+    "fruit_stamp": "peach",
+    "bough_green": "lime",
+    "blossom": [
+      "pink",
+      2,
+      "pink",
+      3,
+      "gold",
+      2
+    ]
+  },
+  "olive": {
+    "greens": "sage",
+    "crop": "crop_olive",
+    "bloom": "gold",
+    "shape": "slim",
+    "fruit_stamp": "olive",
+    "blossom": [
+      "gold",
+      3,
+      "gold",
+      4,
+      "gold",
+      2
+    ]
+  },
+  "orange": {
+    "greens": "teal",
+    "crop": "orange",
+    "bloom": "white",
+    "shape": "oval",
+    "fruit_stamp": "orange",
+    "blossom": [
+      "white",
+      3,
+      "white",
+      4,
+      "gold",
+      3
+    ]
+  },
+  "lemon": {
+    "greens": "holly",
+    "crop": "gold",
+    "bloom": "white",
+    "shape": "spear",
+    "fruit_stamp": "lemon",
+    "bough_green": "teal",
+    "blossom": [
+      "white",
+      3,
+      "white",
+      4,
+      "gold",
+      3
+    ]
+  },
+  "cherry": {
+    "greens": "moss",
+    "crop": "currant",
+    "bloom": "pink",
+    "shape": "round",
+    "fruit_stamp": "cherry",
+    "blossom": [
+      "currant",
+      3,
+      "currant",
+      4,
+      "gold",
+      3
+    ]
+  },
+  "redcurrant": {
+    "greens": "shoot",
+    "crop": "currant",
+    "bloom": "white",
+    "shape": "lobe"
+  },
+  "blueberry": {
+    "greens": "blue_leaf",
+    "crop": "navy",
+    "bloom": "pink",
+    "shape": "oval"
+  },
+  "strawberry": {
+    "greens": "holly",
+    "crop": "ruby",
+    "bloom": "white",
+    "shape": "round"
+  },
+  "cranberry": {
+    "greens": "teal",
+    "crop": "currant",
+    "bloom": "pink",
+    "shape": "bud",
+    "wet_habit": "bush"
+  },
+  "tea": {
+    "greens": "teal",
+    "crop": "lime",
+    "bloom": "white",
+    "shape": "spear"
+  },
+  "coffee": {
+    "greens": "holly",
+    "crop": "ruby",
+    "bloom": "white",
+    "shape": "oval"
+  },
+  "cotton": {
+    "greens": "sage",
+    "crop": "white",
+    "bloom": "pink",
+    "shape": "lobe"
+  },
+  "herbs": {
+    "greens": "sage",
+    "crop": "teal",
+    "bloom": "lilac",
+    "shape": "slim"
+  },
+  "kiwi": {
+    "greens": "shoot",
+    "crop": "crop_kiwi",
+    "bloom": "white",
+    "shape": "heart",
+    "curtain_fruit_tex": "kiwi_fruit"
+  },
+  "passion_fruit": {
+    "greens": "teal",
+    "crop": "violet",
+    "bloom": "lilac",
+    "shape": "lobe",
+    "fruit_stamp": "passion_curtain"
+  },
+  "gourd": {
+    "greens": "lime",
+    "crop": "crop_gourd",
+    "bloom": "gold",
+    "shape": "lobe",
+    "fruit_stamp": "gourd_fruit",
+    "curtain_leaves": "lobe"
+  },
+  "grape": {
+    "greens": "moss",
+    "crop": "violet",
+    "bloom": "white",
+    "shape": "lobe",
+    "fruit_stamp": "grape_cluster",
+    "curtain_leaves": "lobe"
+  },
+  "bean": {
+    "greens": "holly",
+    "crop": "lime",
+    "bloom": "lilac",
+    "shape": "heart"
+  },
+  "tomato": {
+    "greens": "shoot",
+    "crop": "ruby",
+    "bloom": "gold",
+    "shape": "frond"
+  },
+  "pepper": {
+    "greens": "holly",
+    "crop": "orange",
+    "bloom": "white",
+    "shape": "spear"
+  },
+  "wheat": {
+    "greens": "reed",
+    "crop": "hay",
+    "bloom": "cream",
+    "shape": "blade"
+  },
+  "corn": {
+    "greens": "shoot",
+    "crop": "gold",
+    "bloom": "hay",
+    "shape": "blade"
+  },
+  "barley": {
+    "greens": "moss",
+    "crop": "crop_barley",
+    "bloom": "hay",
+    "shape": "blade"
+  },
+  "rice": {
+    "greens": "reed",
+    "crop": "cream",
+    "bloom": "white",
+    "shape": "blade"
+  },
+  "soybean": {
+    "greens": "lime",
+    "crop": "hay",
+    "bloom": "lilac",
+    "shape": "round"
+  },
+  "flax": {
+    "greens": "teal",
+    "crop": "tuber",
+    "bloom": "sky",
+    "shape": "slim"
+  },
+  "hemp": {
+    "greens": "holly",
+    "crop": "reed",
+    "bloom": "lime",
+    "shape": "split"
+  },
+  "sunflower": {
+    "greens": "shoot",
+    "crop": "seed",
+    "bloom": "gold",
+    "shape": "heart",
+    "cross_crop": true
+  },
+  "sugar_cane": {
+    "greens": "lime",
+    "crop": "reed",
+    "bloom": "white",
+    "shape": "blade"
+  },
+  "bamboo": {
+    "greens": "moss",
+    "crop": "shoot",
+    "bloom": "hay",
+    "shape": "slim",
+    "bed_stages": "sugar_cane"
+  },
+  "brown_mushroom": {
+    "greens": "cream",
+    "crop": "crop_brown_mushroom",
+    "bloom": "white",
+    "shape": "oval"
+  },
+  "red_mushroom": {
+    "greens": "white",
+    "crop": "ruby",
+    "bloom": "white",
+    "shape": "oval"
+  },
+  "truffle": {
+    "greens": "sage",
+    "crop": "crop_truffle",
+    "bloom": "white",
+    "shape": "oval"
+  },
+  "cocoa": {
+    "greens": "holly",
+    "crop": "crop_cocoa",
+    "bloom": "pink",
+    "shape": "spear"
+  },
+  "vanilla": {
+    "greens": "teal",
+    "crop": "seed",
+    "bloom": "cream",
+    "shape": "oval"
+  },
+  "rubber": {
+    "greens": "sage",
+    "crop": "white",
+    "bloom": "gold",
+    "shape": "spear"
+  },
+  "copper_fern": {
+    "greens": "patina",
+    "crop": "copper",
+    "bloom": "gold",
+    "shape": "fern"
+  },
+  "ginger": {
+    "greens": "lime",
+    "crop": "crop_ginger",
+    "bloom": "white",
+    "shape": "spear"
+  },
+  "garlic": {
+    "greens": "teal",
+    "crop": "crop_garlic",
+    "bloom": "white",
+    "shape": "blade"
+  },
+  "scallion": {
+    "greens": "teal",
+    "crop": "cream",
+    "bloom": "white",
+    "shape": "blade"
+  },
+  "turmeric": {
+    "greens": "holly",
+    "crop": "orange",
+    "bloom": "pink",
+    "shape": "heart"
+  },
+  "daikon": {
+    "greens": "lime",
+    "crop": "cream",
+    "bloom": "white",
+    "shape": "lobe"
+  },
+  "sweet_potato": {
+    "greens": "moss",
+    "crop": "tuber",
+    "bloom": "lilac",
+    "shape": "heart"
+  },
+  "taro": {
+    "greens": "blue_leaf",
+    "crop": "seed",
+    "bloom": "white",
+    "shape": "heart"
+  },
+  "cassava": {
+    "greens": "moss",
+    "crop": "crop_cassava",
+    "bloom": "white",
+    "shape": "split"
+  },
+  "saffron": {
+    "greens": "reed",
+    "crop": "crop_saffron",
+    "bloom": "violet",
+    "shape": "blade"
+  },
+  "sesame": {
+    "greens": "sage",
+    "crop": "gold",
+    "bloom": "pink",
+    "shape": "spear"
+  },
+  "mustard": {
+    "greens": "lime",
+    "crop": "seed",
+    "bloom": "gold",
+    "shape": "lobe"
+  },
+  "chickpea": {
+    "greens": "sage",
+    "crop": "gold",
+    "bloom": "white",
+    "shape": "frond"
+  },
+  "lentil": {
+    "greens": "moss",
+    "crop": "orange",
+    "bloom": "lilac",
+    "shape": "oval"
+  },
+  "urad": {
+    "greens": "moss",
+    "crop": "navy",
+    "bloom": "gold",
+    "shape": "oval"
+  },
+  "mung_bean": {
+    "greens": "shoot",
+    "crop": "teal",
+    "bloom": "gold",
+    "shape": "oval"
+  },
+  "black_bean": {
+    "greens": "holly",
+    "crop": "crop_black_bean",
+    "bloom": "white",
+    "shape": "heart"
+  },
+  "azuki": {
+    "greens": "moss",
+    "crop": "ruby",
+    "bloom": "gold",
+    "shape": "oval"
+  },
+  "buckwheat": {
+    "greens": "moss",
+    "crop": "tuber",
+    "bloom": "white",
+    "shape": "heart"
+  },
+  "cumin": {
+    "greens": "sage",
+    "crop": "crop_cumin",
+    "bloom": "white",
+    "shape": "frond"
+  },
+  "bok_choy": {
+    "greens": "teal",
+    "crop": "cream",
+    "bloom": "gold",
+    "shape": "oval"
+  },
+  "cabbage": {
+    "greens": "sage",
+    "crop": "crop_cabbage",
+    "bloom": "gold",
+    "shape": "round"
+  },
+  "spinach": {
+    "greens": "holly",
+    "crop": "moss",
+    "bloom": "white",
+    "shape": "heart"
+  },
+  "cauliflower": {
+    "greens": "sage",
+    "crop": "cream",
+    "bloom": "white",
+    "shape": "lobe"
+  },
+  "lettuce": {
+    "greens": "lime",
+    "crop": "moss",
+    "bloom": "gold",
+    "shape": "round"
+  },
+  "celery": {
+    "greens": "reed",
+    "crop": "cream",
+    "bloom": "white",
+    "shape": "frond"
+  },
+  "lemongrass": {
+    "greens": "reed",
+    "crop": "reed",
+    "bloom": "white",
+    "shape": "blade"
+  },
+  "chili_pepper": {
+    "greens": "holly",
+    "crop": "ruby",
+    "bloom": "white",
+    "shape": "spear"
+  },
+  "black_pepper": {
+    "greens": "holly",
+    "crop": "crop_black_pepper",
+    "bloom": "white",
+    "shape": "heart"
+  },
+  "cucumber": {
+    "greens": "moss",
+    "crop": "teal",
+    "bloom": "gold",
+    "shape": "lobe"
+  },
+  "pea": {
+    "greens": "lime",
+    "crop": "lime",
+    "bloom": "lilac",
+    "shape": "oval"
+  },
+  "zucchini": {
+    "greens": "holly",
+    "crop": "crop_zucchini",
+    "bloom": "orange",
+    "shape": "lobe"
+  },
+  "tomatillo": {
+    "greens": "shoot",
+    "crop": "crop_tomatillo",
+    "bloom": "gold",
+    "shape": "round"
+  },
+  "cilantro": {
+    "greens": "moss",
+    "crop": "lime",
+    "bloom": "white",
+    "shape": "frond"
+  },
+  "mint": {
+    "greens": "teal",
+    "crop": "teal",
+    "bloom": "lilac",
+    "shape": "oval"
+  },
+  "basil": {
+    "greens": "holly",
+    "crop": "holly",
+    "bloom": "white",
+    "shape": "round"
+  },
+  "oregano": {
+    "greens": "sage",
+    "crop": "sage",
+    "bloom": "pink",
+    "shape": "oval"
+  },
+  "eggplant": {
+    "greens": "sage",
+    "crop": "violet",
+    "bloom": "violet",
+    "shape": "oval"
+  },
+  "okra": {
+    "greens": "moss",
+    "crop": "lime",
+    "bloom": "gold",
+    "shape": "lobe"
+  },
+  "sichuan_pepper": {
+    "greens": "holly",
+    "crop": "currant",
+    "bloom": "white",
+    "shape": "split"
+  },
+  "cardamom": {
+    "greens": "teal",
+    "crop": "gold",
+    "bloom": "lilac",
+    "shape": "spear"
+  },
+  "fenugreek": {
+    "greens": "moss",
+    "crop": "crop_fenugreek",
+    "bloom": "white",
+    "shape": "oval"
+  },
+  "pineapple": {
+    "greens": "blue_leaf",
+    "crop": "gold",
+    "bloom": "pink",
+    "shape": "spear"
+  },
+  "raspberry": {
+    "greens": "sage",
+    "crop": "currant",
+    "bloom": "white",
+    "shape": "lobe"
+  },
+  "lime": {
+    "greens": "holly",
+    "crop": "lime",
+    "bloom": "white",
+    "shape": "oval",
+    "fruit_stamp": "lime"
+  },
+  "mango": {
+    "greens": "teal",
+    "crop": "orange",
+    "bloom": "white",
+    "shape": "spear",
+    "fruit_stamp": "mango"
+  },
+  "coconut": {
+    "greens": "lime",
+    "crop": "crop_coconut",
+    "bloom": "white",
+    "shape": "frond",
+    "fruit_stamp": "coconut"
+  },
+  "avocado": {
+    "greens": "holly",
+    "crop": "crop_avocado",
+    "bloom": "lime",
+    "shape": "oval",
+    "fruit_stamp": "avocado"
+  },
+  "plantain": {
+    "greens": "lime",
+    "crop": "crop_plantain",
+    "bloom": "white",
+    "shape": "spear",
+    "fruit_stamp": "plantain"
+  },
+  "tamarind": {
+    "greens": "sage",
+    "crop": "tuber",
+    "bloom": "gold",
+    "shape": "frond",
+    "fruit_stamp": "tamarind"
+  },
+  "cinnamon": {
+    "greens": "teal",
+    "crop": "crop_cinnamon",
+    "bloom": "gold",
+    "shape": "oval",
+    "fruit_stamp": "cinnamon"
+  },
+  "star_anise": {
+    "greens": "holly",
+    "crop": "crop_star_anise",
+    "bloom": "pink",
+    "shape": "split",
+    "fruit_stamp": "star_anise"
+  },
+  "clove": {
+    "greens": "holly",
+    "crop": "currant",
+    "bloom": "white",
+    "shape": "bud",
+    "fruit_stamp": "clove"
+  },
+  "curry_leaf": {
+    "greens": "holly",
+    "crop": "teal",
+    "bloom": "white",
+    "shape": "frond",
+    "fruit_stamp": "curry_leaf"
+  },
+  "pomegranate": {
+    "greens": "lime",
+    "crop": "ruby",
+    "bloom": "currant",
+    "shape": "spear",
+    "fruit_stamp": "pomegranate"
+  },
+  "date": {
+    "greens": "blue_leaf",
+    "crop": "gold",
+    "bloom": "gold",
+    "shape": "frond",
+    "fruit_stamp": "date"
+  },
+  "fig": {
+    "greens": "holly",
+    "crop": "violet",
+    "bloom": "white",
+    "shape": "lobe",
+    "fruit_stamp": "fig"
+  },
+  "pistachio": {
+    "greens": "sage",
+    "crop": "crop_pistachio",
+    "bloom": "gold",
+    "shape": "split",
+    "fruit_stamp": "pistachio"
+  },
+  "almond": {
+    "greens": "sage",
+    "crop": "tuber",
+    "bloom": "pink",
+    "shape": "oval",
+    "fruit_stamp": "almond"
+  },
+  "lotus_root": {
+    "greens": "blue_leaf",
+    "crop": "white",
+    "bloom": "pink",
+    "shape": "round"
+  },
+  "wasabi": {
+    "greens": "teal",
+    "crop": "lime",
+    "bloom": "white",
+    "shape": "heart"
+  },
+  "shiitake": {
+    "greens": "cream",
+    "crop": "crop_brown_mushroom",
+    "bloom": "white",
+    "shape": "oval"
+  },
+  "oyster_mushroom": {
+    "greens": "white",
+    "crop": "crop_oyster_mushroom",
+    "bloom": "white",
+    "shape": "split"
+  }
+}

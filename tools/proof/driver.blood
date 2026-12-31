@@ -1,0 +1,409 @@
+namespace proof
+
+// Synchronous controls for an existing Marrow game. The caller owns its process.
+// Each drive invocation appends a small receipt to drive.jsonl. An acknowledged
+// command means Marrow accepted it. The scenario must still observe its effect.
+
+
+priv struct Live {
+    pub executable: str
+    pub game_dir: str
+    pub out_dir: str
+    pub manifest: str
+    priv deadline_ns: u64
+    priv last_frame: u64
+}
+
+
+// --- Live construction and receipt log ---
+
+priv fn live_new(sdk: str, game: str, out: str) -> Live needs { std.sys.Fs } fails { kit.ToolError } {
+    kit.ensure_dir(out)?
+    Live {
+        executable: kit.path_join(sdk, "dist/marrow"),
+        game_dir: game.clone(),
+        out_dir: out.clone(),
+        manifest: kit.path_join(out, "drive.jsonl"),
+        deadline_ns: 0u64,
+        last_frame: 0u64,
+    }
+}
+
+priv fn live_record(mut live: Live, entry: std.json.Value) needs { std.sys.Fs } fails { kit.ToolError } {
+    let line: str = std.json.Value.encode(entry)
+    line.push("\n")
+    kit.append_text_file(live.manifest, line)?
+}
+
+priv fn drv_receipt() -> std.json.ObjectBuilder {
+    obj_new()
+}
+
+priv fn live_note_json(mut live: Live, reason: str, ok: bool, detail: str) -> bool needs { std.sys.Fs } fails { kit.ToolError } {
+    let o: std.json.ObjectBuilder = drv_receipt()
+    o.push("observed", kit.json_str(reason))
+    o.push("ok", kit.json_bool(ok))
+    if detail.len() > 0u64 {
+        o.push("detail", kit.json_str(detail))
+    }
+    live_record(mut live, o.finish())?
+    ok
+}
+
+priv fn live_until_begin(mut live: Live, timeout_s: u64) needs { std.sys.Clock } {
+    live.deadline_ns = std.sys.Clock.now() + timeout_s * 1_000_000_000u64
+}
+
+priv fn live_until_end(mut live: Live) {
+    live.deadline_ns = 0u64
+}
+
+priv fn drv_args_text(args: Vec<str>) -> str {
+    let joined: str = std.text.join(args, " ")
+    if joined.len() > 320u64 {
+        kit.slice_str(joined, 0u64, 320u64)
+    } else {
+        joined
+    }
+}
+
+priv fn live_drive_raw(mut live: Live, verb: str, args: Vec<str>, timeout_ms: u64) -> std.json.Value needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { kit.ToolError } {
+    let start_ns: u64 = std.sys.Clock.now()
+    if live.deadline_ns != 0u64 {
+        if verb != "state" && verb != "logs" && verb != "tree" {
+            fail drv_bad("until() accepts observations only")
+        }
+    }
+    let limit_ms: u64 = timeout_ms
+    if live.deadline_ns != 0u64 {
+        let now: u64 = std.sys.Clock.now()
+        if now < live.deadline_ns {
+            let left_ms: u64 = (live.deadline_ns - now) / 1_000_000u64
+            if left_ms < limit_ms {
+                limit_ms = if left_ms > 0u64 { left_ms } else { 1u64 }
+            }
+        } else {
+            limit_ms = 1u64
+        }
+    }
+    let full: Vec<str> = Vec.new<str>()
+    full.push("drive")
+    full.push(verb.clone())
+    let i: u64 = 0u64
+    while i < args.len() {
+        full.push(args[i].clone())
+        i += 1u64
+    }
+    full.push("--game-dir")
+    full.push(live.game_dir.clone())
+    full.push("--timeout-ms")
+    let ms_text: str = ""
+    ms_text.push_u64(limit_ms)
+    full.push(ms_text)
+    full.push("--json")
+    let out: std.sys.Output = kit.run_capture(live.executable, full, "", limit_ms + 4000u64)?
+    let ms: u64 = (std.sys.Clock.now() - start_ns) / 1_000_000u64
+    let o: std.json.ObjectBuilder = drv_receipt()
+    o.push("verb", kit.json_str(verb))
+    o.push("args", kit.json_str(drv_args_text(args)))
+    o.push("exit", kit.json_u64(kit.exit_code(out.status).to_u64()))
+    if out.timed_out {
+        o.push("error", kit.json_str("drive $verb timed out after ${limit_ms}ms"))
+        o.push("ok", kit.json_bool(false))
+        o.push("ms", kit.json_u64(ms))
+        live_record(mut live, o.finish())?
+        fail drv_bad("drive $verb ${drv_args_text(args)}: no response")
+    }
+    if kit.exit_code(out.status) != 0u8 {
+        let detail: str = std.text.trim(out.stdout)
+        if detail.len() == 0u64 {
+            detail = std.text.trim(out.stderr)
+        }
+        if detail.len() == 0u64 {
+            detail = "no response"
+        }
+        o.push("error", kit.json_str(kit.slice_str(detail, 0u64, 320u64)))
+        o.push("ok", kit.json_bool(false))
+        o.push("ms", kit.json_u64(ms))
+        live_record(mut live, o.finish())?
+        fail drv_bad("drive $verb ${drv_args_text(args)}: ${kit.slice_str(detail, 0u64, 320u64)}")
+    }
+    let reply: std.json.Value = match try kit.parse_json_str(out.stdout) {
+        .Ok { value } => move value,
+        .Err { error } => {
+            o.push("error", kit.json_str("invalid drive JSON"))
+            o.push("ok", kit.json_bool(false))
+            o.push("ms", kit.json_u64(ms))
+            live_record(mut live, o.finish())?
+            fail error
+        }
+    }
+    drv_check_reply(mut live, verb, reply, o, ms)?
+}
+
+priv fn live_state(mut live: Live) -> std.json.Value needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { kit.ToolError } {
+    live_drive_raw(mut live, "state", Vec.new<str>(), 20000u64)?
+}
+
+priv fn live_tree(mut live: Live) -> Map<str, str> needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { kit.ToolError } {
+    let reply: std.json.Value = live_drive_raw(mut live, "tree", Vec.new<str>(), 20000u64)?
+    let nodes: std.json.Value = jfield(reply, "nodes")?
+    let labels: Map<str, str> = Map.new<str, str>()
+    let n: u64 = jlist_len(nodes)
+    let i: u64 = 0u64
+    while i < n {
+        let node: std.json.Value = jlist_at(nodes, i)?
+        let id: str = jstr_field(node, "id")?
+        let label: str = match kit.json_as_str(match kit.json_obj_get(node, "label") {
+            .Some(v) => move v,
+            .None => kit.json_str(""),
+        }) {
+            .Some(s) => s.clone(),
+            .None => "",
+        }
+        let slash: str = drv_short_key(id)
+        if std.text.starts_with(slash, "guide.") || std.text.starts_with(slash, "desk.") {
+            labels.insert(slash, label)
+        }
+        i += 1u64
+    }
+    labels
+}
+
+priv fn live_logs(mut live: Live, since: u64) -> std.json.Value needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { kit.ToolError } {
+    let args: Vec<str> = Vec.new<str>()
+    args.push("--since")
+    let s: str = ""
+    s.push_u64(since)
+    args.push(s)
+    args.push("--all")
+    live_drive_raw(mut live, "logs", args, 20000u64)?
+}
+
+priv fn live_wait_ticks(mut live: Live, ticks: i64) -> std.json.Value needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { kit.ToolError } {
+    if ticks < 0i64 {
+        fail drv_bad("ticks must be nonnegative")
+    }
+    let seconds: u64 = 5u64 + (ticks.to_u64() / 4u64)
+    if seconds < 20u64 {
+        seconds = 20u64
+    }
+    if seconds > 600u64 {
+        seconds = 600u64
+    }
+    let payload: str = "{\"ticks\": $ticks, \"timeout_ms\": ${seconds * 1000u64}}"
+    let args: Vec<str> = Vec.new<str>()
+    args.push(payload)
+    live_drive_raw(mut live, "wait", args, seconds * 1000u64)?
+}
+
+priv fn live_wait_frames(mut live: Live, count: i64) -> std.json.Value needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { kit.ToolError } {
+    if count < 1i64 {
+        fail drv_bad("A positive frame count is required")
+    }
+    let args: Vec<str> = Vec.new<str>()
+    args.push("--frames")
+    let s: str = ""
+    s.push_i64(count)
+    args.push(s)
+    live_drive_raw(mut live, "wait", args, 20000u64)?
+}
+
+priv fn live_finish(mut live: Live, reply: std.json.Value) -> std.json.Value needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { kit.ToolError } {
+    match kit.json_obj_get(reply, "job_id") {
+        .Some(job) => {
+            match kit.json_as_i64(job) {
+                .Some(id) => {
+                    let args: Vec<str> = Vec.new<str>()
+                    args.push("--job")
+                    let s: str = ""
+                    s.push_i64(id)
+                    args.push(s)
+                    let done: std.json.Value = live_drive_raw(mut live, "wait", args, 60000u64)?
+                    match kit.json_as_i64(jfield(done, "job_id")?) {
+                        .Some(got) => {
+                            if got != id {
+                                fail drv_bad("missing terminal job result")
+                            }
+                        },
+                        .None => fail drv_bad("missing terminal job result"),
+                    }
+                    match kit.json_as_str(jfield(done, "state")?) {
+                        .Some(st) => {
+                            if st != "succeeded" {
+                                fail drv_bad("missing terminal job result: $st")
+                            }
+                        },
+                        .None => fail drv_bad("missing terminal job result"),
+                    }
+                    return done
+                },
+                .None => fail drv_bad("drive job_id is not an integer"),
+            }
+        },
+        .None => reply.clone(),
+    }
+}
+
+priv fn live_act(mut live: Live, payload: str) -> std.json.Value needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { kit.ToolError } {
+    let args: Vec<str> = Vec.new<str>()
+    args.push(payload.clone())
+    let reply: std.json.Value = live_drive_raw(mut live, "act", args, 20000u64)?
+    live_finish(mut live, reply)?
+}
+
+priv fn live_cmd(mut live: Live, text: str) -> std.json.Value needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { kit.ToolError } {
+    let full: str = if std.text.starts_with(text, "/") { text.clone() } else { "/$text" }
+    let args: Vec<str> = Vec.new<str>()
+    args.push(full)
+    let reply: std.json.Value = live_drive_raw(mut live, "cmd", args, 20000u64)?
+    live_wait_ticks(mut live, 1i64)?
+    reply
+}
+
+priv fn live_teleport(mut live: Live, x: f64, y: f64, z: f64, yaw: f64, pitch: f64) -> std.json.Value needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { kit.ToolError } {
+    let payload: str = "{\"type\": \"teleport\", \"pos\": [${kit.format_f64_clean(x)}, ${kit.format_f64_clean(y)}, ${kit.format_f64_clean(z)}], \"dim\": 0, \"yaw\": ${kit.format_f64_clean(yaw)}, \"pitch\": ${kit.format_f64_clean(pitch)}, \"wait\": true, \"timeout_ms\": 15000}"
+    let done: std.json.Value = live_act(mut live, payload)?
+    live_wait_ticks(mut live, 2i64)?
+    done
+}
+
+priv fn live_interact(mut live: Live, x: i64, y: i64, z: i64, face: str) -> std.json.Value needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { kit.ToolError } {
+    let args: Vec<str> = Vec.new<str>()
+    let s: str = ""
+    s.push_i64(x)
+    args.push(s)
+    s = ""
+    s.push_i64(y)
+    args.push(s)
+    s = ""
+    s.push_i64(z)
+    args.push(s)
+    args.push(drv_lower(face))
+    let accepted: std.json.Value = live_drive_raw(mut live, "interact", args, 20000u64)?
+    let done: std.json.Value = live_finish(mut live, accepted)?
+    live_wait_ticks(mut live, 2i64)?
+    done
+}
+
+priv fn live_key(mut live: Live, key: str) -> std.json.Value needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { kit.ToolError } {
+    let payload: str = "{\"type\": \"key\", \"key\": \"${drv_lower(key)}\", \"action\": \"tap\", \"hold_ticks\": 2}"
+    let done: std.json.Value = live_act(mut live, payload)?
+    live_wait_frames(mut live, 8i64)?
+    let deadline: u64 = poll_deadline(10u64)
+    loop {
+        let state: std.json.Value = live_state(mut live)?
+        let empty: bool = match kit.json_obj_get(state, "client") {
+            .Some(client) => match kit.json_obj_get(client, "synth_queue_len") {
+                .Some(n) => match kit.json_as_i64(n) {
+                    .Some(q) => q == 0i64,
+                    .None => false,
+                },
+                .None => false,
+            },
+            .None => false,
+        }
+        if empty {
+            break
+        }
+        if poll_expired(deadline) {
+            fail drv_bad("Client finished the $key tap: timed out")
+        }
+        poll_tick()
+    }
+    let done2: std.json.Value = done
+    live_note_json(mut live, "Client finished the $key tap", true, "")?
+    done2
+}
+
+priv fn live_slot(mut live: Live, index: i64) -> std.json.Value needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { kit.ToolError } {
+    if index < 0i64 || index > 7i64 {
+        fail drv_bad("Use hotbar indices 0 through 7. Slot 8 ends the visit.")
+    }
+    let payload: str = "{\"type\": \"select_hotbar\", \"slot\": $index}"
+    let done: std.json.Value = live_act(mut live, payload)?
+    live_wait_ticks(mut live, 3i64)?
+    done
+}
+
+priv fn live_save_world(mut live: Live) -> std.json.Value needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { kit.ToolError } {
+    let done: std.json.Value = live_act(mut live, "{\"type\": \"save_world\", \"flush\": true}")?
+    live_wait_ticks(mut live, 2i64)?
+    done
+}
+
+priv fn live_shot(mut live: Live, name: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { kit.ToolError } {
+    if name.len() == 0u64 || kit.path_name(name) != name {
+        fail drv_bad("shot name must be a filename")
+    }
+    let target_name: str = if std.text.ends_with(name, ".png") { name.clone() } else { "${name}.png" }
+    let target: str = kit.path_join(live.out_dir, target_name)
+    let folder: str = kit.make_temp_dir(kit.path_join(live.out_dir, "tmp"), "shot")?
+    let image: str = kit.path_join(folder, target_name)
+    let deadline: u64 = poll_deadline(35u64)
+    let reply: std.json.Value = loop {
+        let attempt: std.json.Value = match try live_shot_once(mut live, image) {
+            .Ok { value } => move value,
+            .Err { error } => {
+                let msg: str = error.message.clone()
+                if !std.text.contains(msg, "503") || poll_expired(deadline) {
+                    fail error
+                }
+                live_wait_frames(mut live, 6i64)?
+                continue
+            }
+        }
+        break attempt
+    }
+    let got_path: str = jstr_field(reply, "path")?
+    let got_bytes: i64 = ji64_field(reply, "bytes")?
+    if got_path != image {
+        fail drv_bad("capture receipt disagrees with $target_name")
+    }
+    let data: Vec<u8> = kit.read_bytes(image)?
+    if data.len() != got_bytes.to_u64() {
+        fail drv_bad("capture receipt disagrees with $target_name")
+    }
+    let sizes: Vec<u64> = png_size(data.view_of())
+    if sizes.len() != 2u64 {
+        fail drv_bad("invalid PNG header for $target_name")
+    }
+    if !png_trailer_ok(data.view_of()) {
+        fail drv_bad("empty or truncated capture for $target_name")
+    }
+    kit.copy_file_ensure(image, target)?
+    kit.remove_file_if_exists(image)?
+    let o: std.json.ObjectBuilder = obj_new()
+    o.push("capture", kit.json_str(target_name))
+    o.push("ok", kit.json_bool(true))
+    o.push("width", kit.json_u64(sizes[0]))
+    o.push("height", kit.json_u64(sizes[1]))
+    o.push("bytes", kit.json_i64(got_bytes))
+    live_record(mut live, o.finish())?
+    target
+}
+
+priv fn live_shot_once(mut live: Live, image: str) -> std.json.Value needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { kit.ToolError } {
+    let args: Vec<str> = Vec.new<str>()
+    args.push("--stage")
+    args.push("final")
+    args.push("--out")
+    args.push(image.clone())
+    live_drive_raw(mut live, "shot", args, 15000u64)?
+}
+
+// Match Visit.command: retry only on the two explicit pre-dispatch busy
+// refusals. Never replay a timeout or a paid action.
+priv fn live_screen_open(mut live: Live) -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { kit.ToolError } {
+    let state: std.json.Value = live_state(mut live)?
+    match kit.json_obj_get(state, "client") {
+        .Some(client) => match kit.json_obj_get(client, "marrow_screen_open") {
+            .Some(v) => match kit.json_as_bool(v) {
+                .Some(b) => b,
+                .None => false,
+            },
+            .None => false,
+        },
+        .None => false,
+    }
+}

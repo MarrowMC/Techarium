@@ -1,0 +1,252 @@
+namespace techarium
+
+// An open book owns one immutable Echo publication. Offsets and row numbers
+// live only as long as that publication. Every cross-page jump uses a Ref.
+priv struct GuidePlace {
+    chapter: u64 = 0
+    row: u64 = 0
+    query: str = ""
+    link: u64 = 0
+    offset: f32 = 0.0f32
+}
+
+@derive(Copy)
+priv enum GuideSearch { Idle, Requested, Editing }
+
+priv struct GuideBook {
+    library: GuideLibrary
+    place: GuidePlace = GuidePlace {}
+    history: Vec<GuidePlace> = []
+    links: Vec<echo.Ref> = []
+    search: GuideSearch = .Idle
+    ignore_enter: bool = false
+    accept_clicks: bool = false
+    report: str = ""
+    text: str = ""
+    lines: GuideLines = GuideLines {}
+    restore_scroll: bool = true
+    page_height: f32 = 0.0f32
+    notebook: GuideNotebook = .Closed
+    edit: GuideEdit = .Idle
+}
+
+priv enum GuideAction {
+    Idle
+    Close
+    ToggleHud
+    Notes
+    Report
+    Back
+    Chapter { index: u64 }
+    Select { index: u64 }
+    Search { query: str }
+    Cycle { forward: bool }
+    Follow
+    Scroll { down: bool }
+}
+
+priv fn guide_caption(book: GuideBook, key: str) -> str {
+    guide_label(book.library.labels, key)
+}
+
+priv fn guide_count(book: GuideBook) -> u64 {
+    if !book.place.query.is_empty() { return book.library.reader.count() }
+    book.library.chapters[book.place.chapter].entries.len()
+}
+
+priv fn guide_row(book: GuideBook, index: u64) -> Option<view echo.Page> from { book } {
+    if !book.place.query.is_empty() { return book.library.reader.result(index) }
+    let entries = book.library.chapters[book.place.chapter].entries.view_of()
+    if index >= entries.len() { return .None }
+    book.library.reader.page(entries[index])
+}
+
+priv fn guide_locate(library: GuideLibrary, target: echo.Ref) -> Option<GuidePlace> {
+    for chapter in 0..library.chapters.len() {
+        let entries = library.chapters[chapter].entries.view_of()
+        for i in 0..entries.len() {
+            if entries[i] == target { return .Some(GuidePlace { chapter, row: i }) }
+        }
+    }
+    .None
+}
+
+// Echo's related chooser includes backlinks, validates the entire contract
+// and removes duplicates. Project it into the narrow ribbon under the text,
+// then return the reader to the same article, preserving the active search.
+priv fn guide_connections(mut reader: echo.Reader) -> Vec<echo.Ref> {
+    let rows = Vec.new<echo.Ref>()
+    match reader.open_related() {
+        .NoMatch => return move rows,
+        .Opened => {
+            if reader.current() is .Some(page) { rows.push(page.anchor.clone()) }
+        },
+        .Choices => {
+            for i in 0..reader.count() {
+                if reader.result(i) is .Some(page) { rows.push(page.anchor.clone()) }
+            }
+        },
+    }
+    let _ = reader.back()
+    move rows
+}
+
+// The network hook supplies plain English. A cue can suggest a page, never
+// establish a diagnosis or fabricate a world reading. Specific phrases win.
+priv fn guide_suggestion(library: GuideLibrary, status: str) -> Option<echo.Ref> {
+    let lower = std.text.lower(status)
+    let best: Option<echo.Ref> = .None
+    let length = 0u64
+    for cue in library.cues {
+        for term in cue.terms {
+            if term.len() > length && lower.contains(term) {
+                length = term.len()
+                best = .Some(cue.target.clone())
+            }
+        }
+    }
+    if best.is_some() { return move best }
+    let words = lower.replace(":", " ").replace("_", " ").replace(".", " ").replace(",", " ").replace("!", " ")
+    let padded = " $words "
+    for chapter in library.chapters {
+        for entry in chapter.entries {
+            if entry.kind == "techarium:article" { continue }
+            let .Some(page) = library.reader.page(entry) else { continue }
+            if page.title.len() > length && padded.contains(" ${std.text.lower(page.title)} ") {
+                length = page.title.len()
+                best = .Some(entry.clone())
+            }
+        }
+    }
+    move best
+}
+
+priv fn guide_refresh(mut book: GuideBook) {
+    book.links.clear()
+    book.restore_scroll = true
+    let .Some(page) = book.library.reader.current() else {
+        book.text = guide_caption(book, "no_matches")
+        return
+    }
+    book.text = page.summary.clone()
+    if page.anchor.id == "techarium:guide/report" && !book.report.is_empty() {
+        book.text = book.report.clone()
+        if guide_suggestion(book.library, book.report) is .Some(key) && book.library.reader.page(key) is .Some(tip) {
+            let suggested = "\n\n${guide_caption(book, "suggestion")}  ${tip.title}\n${tip.summary}"
+            book.text.push(suggested)
+            book.links.push(move key)
+        }
+    }
+    let related = guide_connections(mut book.library.reader)
+    for entry in move related {
+        if !book.links.is_empty() && entry == book.links[0] { continue }
+        book.links.push(move entry)
+    }
+    if book.place.link >= book.links.len() { book.place.link = 0 }
+}
+
+priv fn guide_report(mut book: GuideBook, status: str) {
+    if book.report == status { return }
+    book.report = status.clone()
+    if book.library.reader.current() is .Some(page) && page.anchor.id == "techarium:guide/report" {
+        book.place.offset = 0.0f32
+        book.place.link = 0
+        book.accept_clicks = false
+        guide_refresh(mut book)
+    }
+}
+
+priv fn guide_visit(mut book: GuideBook, move place: GuidePlace, remember: bool) {
+    let previous = std.mem.replace(mut book.place, move place)
+    if remember {
+        if book.history.len() == 32 { let _ = try book.history.remove(0) }
+        book.history.push(move previous)
+    }
+    if book.library.reader.current().is_some() { let _ = book.library.reader.back() }
+    book.library.reader.search(book.place.query)
+    if guide_row(book, book.place.row) is .Some(page) {
+        let anchor = page.anchor.clone()
+        let _ = book.library.reader.open_exact(anchor)
+    }
+    guide_refresh(mut book)
+}
+
+priv fn guide_open_book() -> Result<GuideBook, str> needs { marrow.Assets } {
+    let library = guide_load()?
+    let book = GuideBook { library: move library }
+    guide_visit(mut book, GuidePlace {}, false)
+    .Ok(move book)
+}
+
+priv fn guide_target(mut book: GuideBook, target: echo.Ref) {
+    if guide_locate(book.library, target) is .Some(place) {
+        if book.place.query.is_empty() && book.place.chapter == place.chapter && book.place.row == place.row { return }
+        guide_visit(mut book, move place, true)
+    }
+}
+
+priv fn guide_blur(mut book: GuideBook) needs { marrow.Ui } {
+    if !(book.search is .Idle) { marrow.Ui.set_focus(0) }
+    book.search = .Idle
+}
+
+priv const GUIDE_HUD_KEY: str = "client.field_card"
+
+// Clicks and keyboard commands share the same transitions. A search spans
+// the whole book, and clearing it restores the chapter where it began.
+priv fn guide_apply(mut book: GuideBook, move action: GuideAction, mut hud: bool) needs { marrow.Ui, marrow.Save } {
+    if action is .Idle { return }
+    if !(action is .Search(_)) { guide_blur(mut book) }
+    match move action {
+        .Idle | .Close => (),
+        .ToggleHud => {
+            hud = !hud
+            marrow.Save.cfg_set(GUIDE_HUD_KEY, if hud { "on" } else { "off" })
+        },
+        .Notes => { book.notebook = .Opening },
+        .Report => guide_target(mut book, guide_subject("report")),
+        .Back => {
+            if (try book.history.pop()) is .Ok(place) { guide_visit(mut book, move place, false) }
+        },
+        .Chapter(index) => {
+            if index < book.library.chapters.len() {
+                let changed = index != book.place.chapter || !book.place.query.is_empty() || book.place.row != 0
+                if changed { guide_visit(mut book, GuidePlace { chapter: index }, true) }
+            }
+        },
+        .Select(index) => {
+            if index < guide_count(book) && index != book.place.row {
+                let place = GuidePlace { chapter: book.place.chapter, row: index, query: book.place.query.clone() }
+                guide_visit(mut book, move place, false)
+            }
+        },
+        .Search(query) => {
+            let first = book.place.query.is_empty()
+            if query.is_empty() && !first && (try book.history.pop()) is .Ok(old) {
+                guide_visit(mut book, move old, false)
+            } else if query != book.place.query {
+                let place = GuidePlace { chapter: book.place.chapter, query: move query }
+                guide_visit(mut book, move place, first)
+            }
+        },
+        .Cycle(forward) => {
+            let n = book.links.len()
+            if n > 1 {
+                let step = if forward { 1u64 } else { n - 1 }
+                book.place.link = (book.place.link + step) % n
+            }
+        },
+        .Follow => {
+            if book.place.link < book.links.len() {
+                let target = book.links[book.place.link].clone()
+                guide_target(mut book, target)
+            }
+        },
+        .Scroll(down) => {
+            let delta = std.num.max(12.0f32, book.page_height - 12.0f32)
+            if down { book.place.offset += delta }
+            else { book.place.offset = std.num.max(0.0f32, book.place.offset - delta) }
+            book.restore_scroll = true
+        },
+    }
+}

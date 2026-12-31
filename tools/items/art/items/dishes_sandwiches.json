@@ -1,0 +1,390 @@
+{
+  "aloo_masala_sandwich": {
+    "mats": [
+      "dough_gold",
+      "dough_gold",
+      "fern_green",
+      "cream_warm"
+    ],
+    "preset": "sandwich_cut"
+  },
+  "bacon_cheeseburger": {
+    "mats": [
+      "dough_gold",
+      "ruby_berry",
+      "cream_warm",
+      "cream_warm"
+    ],
+    "preset": "burger"
+  },
+  "blt_sandwich": {
+    "mats": [
+      "dough_gold",
+      "tomato_red",
+      "fern_green",
+      "cream_warm"
+    ],
+    "preset": "sandwich_cut"
+  },
+  "bombay_masala_toast": {
+    "mats": [
+      "dough_gold",
+      "fern_green",
+      "tomato_red",
+      "lemon_yellow"
+    ],
+    "preset": "toast_slice"
+  },
+  "breakfast_brioche": {
+    "mats": [
+      "brioche_honey",
+      "lemon_yellow",
+      "cream_warm",
+      "cream_warm"
+    ],
+    "preset": "burger"
+  },
+  "bunny_chow": {
+    "mats": [
+      "dough_gold",
+      "burlap_sack",
+      "tomato_red",
+      "cream_warm"
+    ],
+    "preset": "sandwich_cut"
+  },
+  "caprese_panini": {
+    "mats": [
+      "dough_gold",
+      "tomato_red",
+      "fern_green",
+      "milk_white"
+    ],
+    "preset": "panini"
+  },
+  "chicken_kati_roll": {
+    "mats": [
+      "cream_warm",
+      "tomato_red",
+      "fern_green"
+    ],
+    "preset": "wrap_roll"
+  },
+  "chicken_pesto_panini": {
+    "mats": [
+      "bamboo_wood",
+      "bamboo_wood",
+      "fern_green",
+      "milk_white"
+    ],
+    "preset": "panini"
+  },
+  "chutney_cheese_melt": {
+    "mats": [
+      "dough_gold",
+      "fern_green",
+      "cream_warm",
+      "cream_warm"
+    ],
+    "preset": "panini"
+  },
+  "crispy_chicken_burger": {
+    "mats": [
+      "dough_gold",
+      "bamboo_wood",
+      "fern_green",
+      "cream_warm"
+    ],
+    "preset": "burger"
+  },
+  "crispy_paneer_burger": {
+    "mats": [
+      "dough_gold",
+      "milk_white",
+      "fern_green",
+      "cream_warm"
+    ],
+    "preset": "burger"
+  },
+  "crispy_tofu_bao": {
+    "mats": [
+      "milk_white",
+      "lemon_yellow",
+      "fern_green",
+      "brioche_honey"
+    ],
+    "preset": "burger"
+  },
+  "croque_monsieur": {
+    "mats": [
+      "dough_gold",
+      "tomato_red",
+      "cream_warm",
+      "cream_warm"
+    ],
+    "preset": "panini"
+  },
+  "cubano_sandwich": {
+    "mats": [
+      "lemon_yellow",
+      "tomato_red",
+      "lime_bright",
+      "lemon_yellow"
+    ],
+    "preset": "panini"
+  },
+  "curried_egg_sandwich": {
+    "mats": [
+      "dough_gold",
+      "lemon_yellow",
+      "bamboo_wood",
+      "cream_warm"
+    ],
+    "preset": "sandwich_cut"
+  },
+  "dabeli": {
+    "mats": [
+      "dough_gold",
+      "copper_ware",
+      "peach_blush",
+      "lemon_yellow"
+    ],
+    "preset": "burger"
+  },
+  "egg_bhurji_pav": {
+    "mats": [
+      "dough_gold",
+      "lemon_yellow",
+      "tomato_red",
+      "lemon_yellow"
+    ],
+    "preset": "burger"
+  },
+  "egg_salad_sandwich": {
+    "mats": [
+      "dough_gold",
+      "lemon_yellow",
+      "fern_green",
+      "cream_warm"
+    ],
+    "preset": "sandwich_cut"
+  },
+  "eggplant_parm_sub": {
+    "mats": [
+      "lemon_yellow",
+      "violet_ube",
+      "tomato_red",
+      "lemon_yellow"
+    ],
+    "preset": "sub_roll"
+  },
+  "falafel_wrap": {
+    "mats": [
+      "pita_tan",
+      "cocoa_rich",
+      "herb_leaf"
+    ],
+    "preset": "wrap_roll"
+  },
+  "fish_fillet_sandwich": {
+    "mats": [
+      "dough_gold",
+      "cream_warm",
+      "fern_green",
+      "cream_warm"
+    ],
+    "preset": "sandwich_cut"
+  },
+  "garlic_cheese_toast": {
+    "mats": [
+      "dough_gold",
+      "cream_warm",
+      "cream_warm",
+      "fern_green"
+    ],
+    "preset": "toast_slice"
+  },
+  "grilled_cheese": {
+    "mats": [
+      "dough_gold",
+      "cream_warm",
+      "cream_warm",
+      "lemon_yellow"
+    ],
+    "preset": "panini"
+  },
+  "gua_bao": {
+    "mats": [
+      "milk_white",
+      "tomato_red",
+      "sage_soft",
+      "brioche_honey"
+    ],
+    "preset": "burger"
+  },
+  "gyro_pita": {
+    "mats": [
+      "pita_tan",
+      "tomato_red",
+      "milk_white"
+    ],
+    "preset": "pita_pocket"
+  },
+  "hummus_veg_wrap": {
+    "mats": [
+      "cream_warm",
+      "milk_white",
+      "tomato_red"
+    ],
+    "preset": "wrap_roll"
+  },
+  "jianbing": {
+    "mats": [
+      "bamboo_wood",
+      "lemon_yellow",
+      "tomato_red"
+    ],
+    "preset": "flatbread"
+  },
+  "meatball_sub": {
+    "mats": [
+      "lemon_yellow",
+      "cocoa_rich",
+      "tomato_red",
+      "cream_warm"
+    ],
+    "preset": "sub_roll"
+  },
+  "mexican_torta": {
+    "mats": [
+      "dough_gold",
+      "cocoa_rich",
+      "fern_green",
+      "tomato_red"
+    ],
+    "preset": "sub_roll"
+  },
+  "monte_cristo": {
+    "mats": [
+      "bamboo_wood",
+      "bamboo_wood",
+      "ruby_berry",
+      "cream_warm"
+    ],
+    "preset": "sandwich_cut"
+  },
+  "mushroom_swiss_burger": {
+    "mats": [
+      "dough_gold",
+      "milk_white",
+      "sage_soft",
+      "cream_warm"
+    ],
+    "preset": "burger"
+  },
+  "orchard_chutney_melt": {
+    "mats": [
+      "dough_gold",
+      "cream_warm",
+      "curry_orange",
+      "cream_warm"
+    ],
+    "preset": "panini"
+  },
+  "paneer_kati_roll": {
+    "mats": [
+      "cream_warm",
+      "milk_white",
+      "fern_green"
+    ],
+    "preset": "wrap_roll"
+  },
+  "peanut_banana_toast": {
+    "mats": [
+      "peanut_tan",
+      "dough_gold",
+      "cream_warm",
+      "brioche_honey"
+    ],
+    "preset": "toast_slice"
+  },
+  "philly_steak_sub": {
+    "mats": [
+      "lemon_yellow",
+      "cocoa_rich",
+      "fern_green",
+      "lemon_yellow"
+    ],
+    "preset": "sub_roll"
+  },
+  "pulled_pork_bun": {
+    "mats": [
+      "ceramic_cream",
+      "tomato_red",
+      "sage_soft",
+      "ruby_berry"
+    ],
+    "preset": "burger"
+  },
+  "reuben_sandwich": {
+    "mats": [
+      "violet_ube",
+      "cocoa_rich",
+      "cream_warm",
+      "peach_blush"
+    ],
+    "preset": "sandwich_cut"
+  },
+  "roujiamo": {
+    "mats": [
+      "ceramic_cream",
+      "tomato_red",
+      "fern_green",
+      "tomato_red"
+    ],
+    "preset": "burger"
+  },
+  "salmon_cream_cheese_toast": {
+    "mats": [
+      "dough_gold",
+      "cream_warm",
+      "salmon_pink",
+      "fern_green"
+    ],
+    "preset": "toast_slice"
+  },
+  "scallion_shaobing": {
+    "mats": [
+      "dough_gold",
+      "bamboo_wood",
+      "fern_green"
+    ],
+    "preset": "flatbread"
+  },
+  "shawarma_wrap": {
+    "mats": [
+      "cream_warm",
+      "bamboo_wood",
+      "cream_warm"
+    ],
+    "preset": "wrap_roll"
+  },
+  "tofu_banh_mi": {
+    "mats": [
+      "lemon_yellow",
+      "milk_white",
+      "fern_green",
+      "tomato_red"
+    ],
+    "preset": "sub_roll"
+  },
+  "vada_pav": {
+    "mats": [
+      "dough_gold",
+      "lemon_yellow",
+      "fern_green",
+      "cream_warm"
+    ],
+    "preset": "burger"
+  }
+}

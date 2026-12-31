@@ -1,0 +1,5 @@
+Package {
+    name: "miniature"
+    caps: []
+    deps: [Dep { name: "farm", caps: [] }]
+}

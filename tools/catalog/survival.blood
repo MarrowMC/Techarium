@@ -1,0 +1,387 @@
+namespace catalog
+
+// Survival domain: disabled hardware, active kitchen recipes, vessel
+// recovery, estate supplies, pond feed, restricted stock, the reachability
+// fixpoint and the full survival route computation.
+
+pub fn disabled_items(rules: std.json.Value) -> Set<str> {
+    let blocked: Set<str> = Set.new<str>()
+    if !rules_flag(rules, "allow_automation", true) {
+        blocked.insert("farmer")
+        blocked.insert("dock")
+    }
+    if !rules_flag(rules, "allow_kitchen", true) {
+        for s in craft_stations() {
+            blocked.insert(s.clone())
+        }
+    }
+    if !rules_flag(rules, "allow_seed_market", true) {
+        blocked.insert("seed_market")
+    }
+    let enabled: bool = rules_flag(rules, "allow_estate", true)
+    if !enabled || !(estate_ticks(rules, "milk_ticks") || estate_ticks(rules, "wool_ticks") || estate_ticks(rules, "egg_ticks")) {
+        blocked.insert("trough")
+        blocked.insert("animal_feed")
+    }
+    if !enabled || !estate_ticks(rules, "catch_ticks") {
+        blocked.insert("fishery")
+        blocked.insert("fish_feed")
+    }
+    if !enabled || !estate_ticks(rules, "graft_ticks") {
+        blocked.insert("nursery")
+    }
+    if !enabled {
+        blocked.insert("apiary")
+    }
+    let out: Set<str> = Set.new<str>()
+    for b in blocked.items_view() {
+        out.insert("techarium:$b")
+    }
+    out
+}
+
+pub fn active_recipes(kitchen: Vec<KitchenDef>, rules: std.json.Value) -> Vec<KitchenDef> {
+    if !rules_flag(rules, "allow_kitchen", true) {
+        return []
+    }
+    let blocked: Set<str> = disabled_items(rules)
+    let out: Vec<KitchenDef> = []
+    for recipe in kitchen {
+        if !blocked.contains(recipe.output.clone()) {
+            out.push(recipe.clone())
+        }
+    }
+    out
+}
+
+pub fn recipe_products(recipe: KitchenDef) -> Vec<str> {
+    let out: Vec<str> = [recipe.output.clone()]
+    for extra in recipe.byproducts {
+        out.push(extra.item.clone())
+    }
+    out
+}
+
+pub fn station_products(kitchen: Vec<KitchenDef>) -> Set<str> {
+    let out: Set<str> = Set.new<str>()
+    for recipe in kitchen {
+        for item in recipe_products(recipe) {
+            out.insert(item.clone())
+        }
+    }
+    out
+}
+
+pub fn vessels(recipe: KitchenDef) -> Vec<VesselGain> {
+    let reused: u64 = recipe.count
+    let returned: Vec<VesselGain> = []
+    for row in recipe.inputs {
+        match row.returns.clone() {
+            .Some(vessel) => {
+                let refill: u64 = if vessel == recipe.container { if reused < row.count { reused } else { row.count } } else { 0u64 }
+                let left: u64 = reused - refill
+                if row.count > refill {
+                    vessel_gain(mut returned, vessel, row.count - refill)
+                }
+                reused = left
+            },
+            .None => {}
+        }
+    }
+    returned
+}
+
+priv fn vessel_gain(mut returned: Vec<VesselGain>, vessel: str, gain: u64) {
+    let i: u64 = 0u64
+    while i < returned.len() {
+        if returned[i].vessel == vessel {
+            returned[i].count += gain
+            return
+        }
+        i += 1u64
+    }
+    returned.push(VesselGain { vessel: vessel.clone(), count: gain })
+}
+
+priv fn no_rules(rules: std.json.Value) -> bool {
+    match rules {
+        .Null => true,
+        .Object { keys, values } => std.buf.len(keys) == 0u64,
+        _ => false
+    }
+}
+
+pub fn cow_compost(rules: std.json.Value, available: Set<str>) -> bool {
+    if no_rules(rules) || !rules_flag(rules, "allow_estate", true) {
+        return false
+    }
+    if !available.contains("techarium:trough") {
+        return false
+    }
+    let estate: std.json.Value = rules_child(rules, "estate")
+    let feed: bool = rules_flag(estate, "allow_plain_feed", true) || available.contains("techarium:animal_feed")
+    feed && estate_ticks(rules, "milk_ticks")
+}
+
+priv fn pond_ids(recipes: Vec<KitchenDef>, item: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for r in recipes {
+        for p in recipe_products(r) {
+            if p == item {
+                out.push(r.id.clone())
+                break
+            }
+        }
+    }
+    out
+}
+
+pub fn pond_feed(crops: Vec<CropDef>, kitchen: Vec<KitchenDef>, external: Set<str>, rules: std.json.Value, base_recipes: Vec<KitchenDef>) -> bool {
+    let item: str = "techarium:fish_feed"
+    if no_rules(rules) || rules_flag(rules, "allow_kitchen", true) || disabled_items(rules).contains(item.clone()) || external.contains(item.clone()) {
+        return false
+    }
+    for c in crops {
+        if c.enabled && c.produce == item {
+            return false
+        }
+    }
+    let stock: Vec<str> = pond_ids(base_recipes, item)
+    if stock.len() == 0u64 {
+        return false
+    }
+    pond_same(stock, pond_ids(kitchen, item))
+}
+
+priv fn pond_same(stock: Vec<str>, current: Vec<str>) -> bool {
+    let a: Vec<str> = stock.clone()
+    a.sort()
+    let b: Vec<str> = current.clone()
+    b.sort()
+    if a.len() != b.len() {
+        return false
+    }
+    let i: u64 = 0u64
+    while i < a.len() {
+        if a[i] != b[i] {
+            return false
+        }
+        i += 1u64
+    }
+    true
+}
+
+pub fn restricted_stock(crops: Vec<CropDef>, base_crops: Vec<CropDef>) -> Set<str> {
+    let dormant: Set<str> = Set.new<str>()
+    for c in base_crops {
+        if !c.enabled {
+            dormant.insert(c.id.clone())
+        }
+    }
+    let reserved: Set<str> = Set.new<str>()
+    for c in base_crops {
+        if dormant.contains(c.id.clone()) {
+            reserved.insert(c.planting_item.clone())
+        }
+    }
+    let specialties: Set<str> = Set.new<str>()
+    for c in base_crops {
+        if c.habit == "specialty" {
+            specialties.insert("${c.id}|${c.planting_item}")
+        }
+    }
+    for crop in crops {
+        if !crop.enabled {
+            continue
+        }
+        let seed: str = crop.planting_item.clone()
+        if dormant.contains(crop.id.clone()) || (crop.habit == "specialty" && !specialties.contains("${crop.id}|$seed")) {
+            reserved.insert(seed)
+        }
+    }
+    reserved
+}
+
+priv fn reach_crafts(table: std.OrderedMap<str, CraftRec>, blocked: Set<str>, mut available: Set<str>) {
+    for recipe in table.values() {
+        let ok: bool = for item in craft_ingredients(recipe) {
+            if blocked.contains(item) || (!item.starts_with("minecraft:") && !item.starts_with("#minecraft:") && !available.contains(item)) {
+                break false
+            }
+        } else {
+            true
+        }
+        if ok {
+            let _ = available.insert(craft_result_id(recipe))
+        }
+    }
+}
+
+priv fn reach_crops(crops: Vec<CropDef>, blocked: Set<str>, mut available: Set<str>) {
+    for crop in crops {
+        if crop.enabled {
+            let seed: str = crop.planting_item.clone()
+            if !blocked.contains(seed.clone()) && (seed.starts_with("minecraft:") || seed.starts_with("#minecraft:") || available.contains(seed.clone())) {
+                available.insert(crop.produce.clone())
+            }
+        }
+    }
+}
+
+priv fn reach_cow(rules: std.json.Value, mut available: Set<str>) {
+    if cow_compost(rules, available) {
+        let _ = available.insert("techarium:compost")
+    }
+}
+
+priv fn reach_kitchen(active: Vec<KitchenDef>, blocked: Set<str>, mut available: Set<str>) {
+    for recipe in active {
+        reach_recipe(recipe, blocked, mut available)
+    }
+}
+
+priv fn reach_item(item: str, blocked: Set<str>, available: Set<str>) -> bool {
+    !blocked.contains(item.clone()) && (item.starts_with("minecraft:") || item.starts_with("#minecraft:") || available.contains(item.clone()))
+}
+
+priv fn reach_recipe(recipe: KitchenDef, blocked: Set<str>, mut available: Set<str>) {
+    let station: str = "techarium:${recipe.station}"
+    if blocked.contains(station.clone()) || (!station.starts_with("minecraft:") && !station.starts_with("#minecraft:") && !available.contains(station.clone())) {
+        return
+    }
+    for row in recipe.inputs {
+        if !reach_row(row, blocked, available) {
+            return
+        }
+    }
+    available.insert(recipe.output.clone())
+    for bp in recipe.byproducts {
+        available.insert(bp.item.clone())
+    }
+    for g in vessels(recipe) {
+        available.insert(g.vessel.clone())
+    }
+}
+
+priv fn reach_row(row: IngredientSlot, blocked: Set<str>, available: Set<str>) -> bool {
+    if reach_item(row.item, blocked, available) {
+        return true
+    }
+    for s in row.substitutes {
+        if reach_item(s, blocked, available) {
+            return true
+        }
+    }
+    false
+}
+
+pub fn reachable(crops: Vec<CropDef>, active: Vec<KitchenDef>, table: std.OrderedMap<str, CraftRec>, external: Set<str>, rules: std.json.Value) -> Set<str> {
+    let blocked: Set<str> = disabled_items(rules)
+    let available: Set<str> = Set.new<str>()
+    for e in external.items_view() {
+        if !blocked.contains(e.clone()) {
+            available.insert(e.clone())
+        }
+    }
+    loop {
+        let before: u64 = available.len()
+        reach_crafts(table, blocked, mut available)
+        reach_crops(crops, blocked, mut available)
+        reach_cow(rules, mut available)
+        reach_kitchen(active, blocked, mut available)
+        for b in blocked.items_view() {
+            available.remove(b.clone())
+        }
+        if available.len() == before {
+            break
+        }
+    }
+    if rules_flag(rules, "allow_kitchen", true) {
+        available.insert("techarium:custom_sandwich")
+    }
+    available
+}
+
+pub struct SurvivalRoutes {
+    pub table: std.OrderedMap<str, CraftRec>
+    pub active: Vec<KitchenDef>
+    pub available: Set<str>
+}
+
+priv fn survival_owners(crops: Vec<CropDef>) fails { kit.ToolError } {
+    let owners: Map<str, str> = Map.new<str, str>()
+    for crop in crops {
+        if crop.enabled {
+            let seed: str = crop.planting_item.clone()
+            match owners.lookup(seed.clone()) {
+                .Some(prior) => fail kit.tool_err("${crop.id} and $prior share planting_item $seed. Give each enabled crop a distinct planting item or disable one variety."),
+                .None => owners.insert(seed, crop.id.clone())
+            }
+        }
+    }
+}
+
+priv fn survival_vessels(mut products: Set<str>, kitchen: Vec<KitchenDef>) {
+    for recipe in kitchen {
+        for g in vessels(recipe) {
+            products.insert(g.vessel.clone())
+        }
+    }
+}
+
+priv fn survival_estate(available: Set<str>, rules: std.json.Value) fails { kit.ToolError } {
+    if no_rules(rules) || !rules_flag(rules, "allow_estate", true) {
+        return
+    }
+    let estate: std.json.Value = rules_child(rules, "estate")
+    if available.contains("techarium:fishery") && !available.contains("techarium:fish_feed") {
+        fail kit.tool_err("rules.estate.catch_ticks requires an acquisition route for techarium:fish_feed. Supply pond feed, declare external_inputs or set catch_ticks to 0.")
+    }
+    if available.contains("techarium:trough") && !rules_flag(estate, "allow_plain_feed", true) && !available.contains("techarium:animal_feed") {
+        fail kit.tool_err("rules.estate.allow_plain_feed is false but active pens cannot obtain techarium:animal_feed. Supply feed, declare external_inputs, allow plain feed or set milk_ticks, wool_ticks and egg_ticks to 0.")
+    }
+}
+
+priv fn survival_prune(full: std.OrderedMap<str, CraftRec>, available: Set<str>) -> std.OrderedMap<str, CraftRec> {
+    let table: std.OrderedMap<str, CraftRec> = std.OrderedMap.new<str, CraftRec>()
+    for e in full.entries() {
+        if craft_keep(e.1, available) {
+            table.insert(e.0.clone(), e.1.clone())
+        }
+    }
+    table
+}
+
+priv fn craft_keep(rec: CraftRec, available: Set<str>) -> bool {
+    for item in craft_ingredients(rec) {
+        if !item.starts_with("minecraft:") && !item.starts_with("#minecraft:") && !available.contains(item.clone()) {
+            return false
+        }
+    }
+    true
+}
+
+pub fn survival_routes(crops: Vec<CropDef>, kitchen: Vec<KitchenDef>, external: Set<str>, rules: std.json.Value, base_crops: Vec<CropDef>, base_recipes: Vec<KitchenDef>) -> SurvivalRoutes fails { kit.ToolError } {
+    survival_owners(crops)?
+    let products: Set<str> = station_products(kitchen)
+    survival_vessels(mut products, kitchen)
+    let active: Vec<KitchenDef> = active_recipes(kitchen, rules)
+    let stations: Set<str> = Set.new<str>()
+    for r in active {
+        stations.insert(r.station.clone())
+    }
+    if rules_flag(rules, "allow_kitchen", true) {
+        for s in ["counter", "oven", "mill", "press", "vat", "fermenter", "loom", "fryer", "wok", "steamer"] {
+            stations.insert(s.clone())
+        }
+    }
+    let climate: bool = kit.json_opt_str(rules, "season_provider") != "" || kit.json_opt_str(rules, "weather_provider") != ""
+    let reserved: Set<str> = restricted_stock(crops, base_crops)
+    let pond: bool = pond_feed(crops, kitchen, external, rules, base_recipes)
+    let flags: CraftFlags = CraftFlags { pond: pond, check_stations: true, climate: climate }
+    let full: std.OrderedMap<str, CraftRec> = craft_all(crops, products, external, rules, reserved, stations, flags)?
+    let available: Set<str> = reachable(crops, active, full, external, rules)
+    survival_estate(available, rules)?
+    let table: std.OrderedMap<str, CraftRec> = survival_prune(full, available)
+    SurvivalRoutes { table: move table, active: move active, available: move available }
+}

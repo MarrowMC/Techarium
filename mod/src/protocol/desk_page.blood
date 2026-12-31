@@ -1,0 +1,141 @@
+namespace techarium
+
+// The same snapshot supports an operator standing at a gate, dock or counter.
+// Only page-local indices return from the client. The commands behind the
+// buttons stay with the server and are checked again for every action.
+const DESK_MAP: u8 = 0
+const DESK_ROWS: u8 = 1
+const DESK_WORKERS: u8 = 2
+const DESK_PANTRY: u8 = 3
+const DESK_COOK: u8 = 4
+const DESK_ORDERS: u8 = 5
+const DESK_MARKET: u8 = 6
+const DESK_TABS: u8 = 7
+const DESK_LINES: u64 = 5
+const DESK_SPAN: u64 = 22
+
+// Bitflags packed into DeskMap.care (one ASCII symbol per cell, shifted by 48 ('0')).
+priv const MAP_WET: u8 = 1
+priv const MAP_SEALED: u8 = 2
+priv const MAP_BEES: u8 = 4
+priv const MAP_LEAK: u8 = 8
+priv const MAP_RIPE: u8 = 16
+priv const MAP_FARMER: u8 = 32
+
+@derive(std.Json)
+struct DeskChoice {
+    label: str
+    command: str
+}
+
+@derive(std.Json)
+struct DeskEntry {
+    title: str
+    detail: str = ""
+    icon: str = ""
+    key: str
+    choices: Vec<DeskChoice> = []
+}
+
+// Map cells and care are row-major ASCII with exactly w*h symbols each.
+// The frame is at most DESK_SPAN square. North points to the top.
+@derive(std.Json)
+struct DeskMap {
+    x: i32 = 0
+    z: i32 = 0
+    w: u64 = 0
+    h: u64 = 0
+    cells: str = ""
+    care: str = ""
+    player: farm.Tile = farm.Tile {}
+    captions: Vec<str> = []
+}
+
+@derive(std.Json)
+struct DeskPage {
+    dim: i32
+    serial: u64
+    title: str
+    tick: u64
+    opening: bool = true
+    held: str = ""
+    tab: u8
+    // Nonzero only while the grower is choosing a Farmer for one row.
+    // The row comes from the server's last offer, never from a client ID.
+    assign_row: u64 = 0
+    page: u64 = 0
+    pages: u64 = 1
+    summary: str = ""
+    message: str = ""
+    map: DeskMap = DeskMap {}
+    entries: Vec<DeskEntry> = []
+}
+
+struct DeskOffer {
+    plot: str = ""
+    serial: u64 = 0
+    shown: Option<DeskPage> = .None
+    pending: bool = false
+}
+
+// Count characters, never split a UTF-8 sequence. Shorten display text cleanly
+// without leaving a dangling trailing comma or space before the ellipsis.
+fn desk_caption(text: str, limit: u64 = 56) -> str {
+    if text.len() <= limit { return text.clone() }
+    if limit == 0 { return "" }
+    let cut = 0u64
+    let n = 0u64
+    for (at, _) in text.char_indices() {
+        if n == limit {
+            let end = cut
+            while end > 0 && (text.byte(end - 1) == ' ' || text.byte(end - 1) == ',') { end -= 1 }
+            let prefix = text[0..end]
+            return "$prefix…"
+        }
+        cut = at
+        n += 1
+    }
+    text.clone()
+}
+
+priv fn map_index(map: DeskMap, p: farm.Tile) -> Option<u64> {
+    let x = p.x.to_i64() - map.x.to_i64()
+    let z = p.z.to_i64() - map.z.to_i64()
+    if x < 0 || z < 0 || x >= map.w.to_i64() || z >= map.h.to_i64() { return .None }
+    .Some(z.to_u64() * map.w + x.to_u64())
+}
+
+/// Check dimensions before multiplication, byte alphabets before indexing
+/// and the far edge before converting a pointer position to world coordinates.
+fn valid_desk_map(map: DeskMap) -> bool {
+    if map.w == 0 || map.h == 0 || map.w > DESK_SPAN || map.h > DESK_SPAN { return false }
+    if map.x.to_i64() + map.w.to_i64() - 1 > std.i32.MAX.to_i64()
+        || map.z.to_i64() + map.h.to_i64() - 1 > std.i32.MAX.to_i64() { return false }
+    if map.cells.len() != map.w * map.h || map.cells.len() > 484
+        || map.care.len() != map.cells.len() || map.captions.len() != 4 {
+        return false
+    }
+    for line in map.captions {
+        if line.is_empty() || line.len() > 48 { return false }
+        for b in line.chars() { if b < 32 || b > 126 { return false } }
+    }
+    for i in 0..map.cells.len() {
+        let group = map.cells.byte(i)
+        let care = map.care.byte(i)
+        if group < 'A' || group > 'V' || care < '0' || care > 'o' { return false }
+    }
+    true
+}
+
+fn desk_slice(mut sheet: DeskPage, count: u64) -> (u64, u64) {
+    sheet.pages = std.num.max(1u64, (count + DESK_LINES - 1) / DESK_LINES)
+    sheet.page = std.num.min(sheet.page, sheet.pages - 1)
+    let start = sheet.page * DESK_LINES
+    (start, std.num.min(count, start + DESK_LINES))
+}
+
+fn offer(mut entry: DeskEntry, label: str, command: str) {
+    if entry.choices.len() < 3 {
+        entry.choices.push(DeskChoice { label: label.clone(), command: command.clone() })
+    }
+}

@@ -1,0 +1,20 @@
+namespace addon
+
+pub fn register(mut catalog: farm.CropCatalog) -> Result<(), str> {
+    let early = farm.register_crop(
+        mut catalog, "cultivar:early_tomato", "vine", "techarium:early_tomato_seeds", "techarium:tomato"
+    )?
+    catalog.crops[early].name = "Early Tomato"
+    catalog.crops[early].growth_ticks = 1400
+    catalog.crops[early].regrow_ticks = 700
+    catalog.crops[early].max_yield = 2
+    let late = farm.register_crop(
+        mut catalog, "cultivar:late_tomato", "vine", "techarium:late_tomato_seeds", "techarium:tomato"
+    )?
+    catalog.crops[late].name = "Late Tomato"
+    catalog.crops[late].growth_ticks = 2300
+    catalog.crops[late].regrow_ticks = 1100
+    catalog.crops[late].min_yield = 2
+    catalog.crops[late].max_yield = 4
+    .Ok(())
+}

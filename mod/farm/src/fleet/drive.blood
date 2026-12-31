@@ -1,0 +1,237 @@
+namespace farm
+
+priv fn direction(at: Tile, target: Tile) -> u8 {
+    if target.x > at.x { return 1 }
+    if target.z > at.z { return 2 }
+    if target.x < at.x { return 3 }
+    0
+}
+
+priv fn Worker.stop(mut w: Worker, state: WorkKind, message: str) {
+    if state == w.action && w.order is .None && w.replant is .None && message == w.status { return }
+    w.release()
+    w.action = state
+    w.active_tool = ""
+    w.status = message.clone()
+}
+
+/// Call instead of stepping a disconnected or unavailable plot. Outstanding
+/// commands remain frozen until the host has reconciled the original report.
+/// Every other worker stops at its last confirmed tile and releases its claim.
+pub fn park_fleet(mut fleet: Fleet, message: str) {
+    for i in 0..fleet.workers.len() {
+        if fleet.workers[i].pending() { continue }
+        fleet.workers[i].stop(.Parked, message)
+        fleet.workers[i].retry = 0
+    }
+}
+
+// Wait 1, 2, 4, 8, then at most 16 turns. Release the target immediately so
+// another dock can attend it, and leave every item in the same physical pack.
+priv fn Worker.blocked(mut w: Worker, message: str) {
+    w.stop(.Wait, message)
+    w.retry = match w.failures {
+        0 => 1u8,
+        1 => 2u8,
+        2 => 4u8,
+        3 => 8u8,
+        _ => 16u8,
+    }
+    if w.failures < 4 { w.failures += 1 }
+}
+
+priv fn Worker.travel(mut w: Worker, id: u64, land: Layout, traffic: [Footprint]) {
+    let step = w.path[w.cursor]
+    if !land.can_move(w.at, step) || in_traffic(traffic, id, step) {
+        w.blocked("Waiting for the lane to clear")
+        return
+    }
+    w.action = .Move
+    w.facing = direction(w.at, step)
+    if w.progress == 0 {
+        w.next = step
+        w.progress = 50
+    } else {
+        if w.next != step {
+            w.blocked("Route changed")
+            return
+        }
+        w.at = step
+        w.progress = 0
+        w.cursor += 1
+        if w.steps < std.u32.MAX { w.steps += 1 }
+    }
+}
+
+// Wind up on the first turn at the stop. Only the next turn may request an
+// operation, after checking the same target revision and actual reach again.
+priv fn Worker.arrive(mut w: Worker, id: u64, land: Layout, order: Intent, serial: u64) -> Option<Intent> {
+    if order.action is .Charge {
+        if w.at == w.dock {
+            w.stop(.Charge, "Charging at the dock")
+            w.steps = 0
+        } else {
+            w.blocked("Return route changed")
+        }
+        return .None
+    }
+    if !land.can_reach(w.at, order.at) {
+        w.blocked("Work position is obstructed")
+        return .None
+    }
+    w.facing = direction(w.at, order.at)
+    if w.action != order.action {
+        w.action = order.action
+        w.status = "Working"
+        return .None
+    }
+    if serial == std.u64.MAX {
+        w.stop(.Parked, "No transfer identifiers left")
+        return .None
+    }
+    let command = order.clone()
+    command.worker = id
+    command.serial = serial + 1
+    w.order = .Some(command.clone())
+    .Some(move command)
+}
+
+priv fn Worker.advance(
+    mut w: Worker, id: u64, land: Layout, targets: [Target],
+    traffic: [Footprint], mut searches: u8, serial: u64
+) -> Option<Intent> {
+    // A pending order never survives its own tick: dispatch fulfills and
+    // reports every command synchronously. Pending at turn start is a stale
+    // save or a crash between plan and report, so fail it with backoff
+    // instead of wedging in AwaitingCommit forever.
+    if w.pending() {
+        w.blocked("Work order expired")
+        return .None
+    }
+    if !w.enabled || !(land.at(w.dock).kind is .Dock) {
+        w.stop(.Parked, if w.enabled { "Restore the dock or recover this Farmer" } else { "Paused" })
+        return .None
+    }
+    if !(land.at(w.crate_at).kind is .Crate) {
+        w.stop(.Parked, "Restore the receiving crate")
+        return .None
+    }
+    if w.retry > 0 {
+        w.retry -= 1
+        return .None
+    }
+    if w.order is .None {
+        if !w.job.valid(w.crate_at) {
+            w.stop(.Parked, "Check the assignment")
+            return .None
+        }
+        if w.at == w.dock && w.steps > 0 && stock_total(w.cargo) == 0 {
+            w.stop(.Charge, "Charging at the dock")
+            w.steps = 0
+            return .None
+        }
+        if !w.has_assignment(id, land, targets, traffic) {
+            w.stop(.Idle, "Waiting for crops")
+            return .None
+        }
+        if searches == 0 {
+            if w.deferred < 32 { w.deferred += 1 }
+            w.action = .Wait
+            w.status = "Waiting to plan a route"
+            return .None
+        }
+        searches -= 1
+        w.deferred = 0
+        if w.plan(id, land, targets, traffic) is .Err(message) {
+            w.blocked(message)
+            return .None
+        }
+    }
+    let .Some(order) = w.order else { return .None }
+    if !w.current(order, land, targets) {
+        w.stop(.Wait, "A plant or destination changed")
+        return .None
+    }
+    if w.cursor < w.path.len() {
+        w.travel(id, land, traffic)
+        return .None
+    }
+    let arrival = order.clone()
+    w.arrive(id, land, arrival, serial)
+}
+
+priv fn Worker.rank(w: Worker) -> u32 {
+    std.num.min(w.job.priority, 15u32) + std.num.min(w.deferred, 32u32)
+}
+
+// Stable insertion into a rotating order keeps equal priorities fair. Each
+// deferred search earns one turn of precedence even against a priority job.
+priv fn dispatch_order(fleet: Fleet) -> Vec<u64> {
+    let n = fleet.workers.len()
+    let ids = Vec.with_capacity<u64>(n)
+    for i in 0..n {
+        let id = (fleet.first % n + i) % n
+        ids.push(id)
+        let j = i
+        while j > 0 && fleet.workers[id].rank() > fleet.workers[ids[j - 1]].rank() {
+            ids.swap(j - 1, j)
+            j -= 1
+        }
+    }
+    move ids
+}
+
+/// One turn per four active ticks, with no offline catch-up. All workers may
+/// advance, but at most two new grid searches can start in the same turn.
+/// Apply each returned command synchronously and call report_work exactly once.
+fn work_fleet(mut fleet: Fleet, land: Layout, targets: Vec<Target>, now: u64) -> Vec<Intent> {
+    let n = fleet.workers.len()
+    if n == 0 || n > MAX_WORKERS { return [] }
+    match fleet.last_tick {
+        .Some(last) => if now <= last || now - last < 4 { return [] },
+        .None => {}
+    }
+    fleet.last_tick = .Some(now)
+    let ids = dispatch_order(fleet)
+    fleet.first = (fleet.first % n + 1) % n
+    let traffic = Vec.with_capacity<Footprint>(n)
+    for w in fleet.workers { traffic.push(w.footprint()) }
+    let commands = Vec.new<Intent>()
+    let searches = 2u8
+    for id in ids {
+        let serial = fleet.serial
+        let command = fleet.workers[id].advance(id, land, targets.view_of(), traffic.view_of(), mut searches, serial)
+        if command is .Some(intent) {
+            fleet.serial = intent.serial
+            commands.push(intent.clone())
+        }
+        traffic[id] = fleet.workers[id].footprint()
+    }
+    move commands
+}
+
+/// Guard the host commit against repeated or misdirected commands.
+fn pending_work(fleet: Fleet, intent: Intent) -> bool {
+    if intent.worker >= fleet.workers.len() || intent.serial == 0 { return false }
+    let .Some(order) = fleet.workers[intent.worker].order else { return false }
+    order == intent
+}
+
+/// Acknowledge only the exact outstanding command. The host has already
+/// accounted for every accepted unit, including a possible partial deposit.
+fn report_work(mut fleet: Fleet, intent: Intent, success: bool, message: str) {
+    if !pending_work(fleet, intent) { return }
+    if !success {
+        fleet.workers[intent.worker].blocked(message)
+        return
+    }
+    let id = intent.worker
+    fleet.workers[id].release()
+    fleet.workers[id].status = message.clone()
+    fleet.workers[id].failures = 0
+    fleet.workers[id].retry = 0
+    if intent.action.field() && fleet.workers[id].wear < std.u64.MAX { fleet.workers[id].wear += 1 }
+    if intent.action is .Harvest && fleet.workers[id].job.replant {
+        fleet.workers[id].replant = .Some(intent.key)
+    }
+}

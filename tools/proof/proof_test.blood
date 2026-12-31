@@ -1,0 +1,422 @@
+namespace proof
+
+// Offline tests for the pure Blood proof pipeline. No Minecraft is launched:
+// scenario shaping, save-file integrity, PNG receipt checks and the album
+// catalog all run against synthetic fixtures in memory.
+
+test "positions and probe lists" {
+    assert pos_key(pos_of(8i64, -60i64, 0i64)) == "8,-60,0"
+    assert run_sunfield().len() == 20u64
+    assert settle_probes().len() == 7u64
+    assert mkt_probes().len() == 11u64
+    assert cul_probes().len() == 3u64
+    assert run_probes().len() == 20u64 + 3u64 + 7u64 + 11u64 + 3u64
+    assert mc_version() == "26.4.1"
+    assert finish_slot() == 8i64
+    assert grass_floor() == -61i64
+}
+
+test "scenario builder keeps probes and drops fill blocks" {
+    provide { std.sys.MemFs } {
+        let template_text: str = "{\"id\": \"hostcore_smoke\", \"description\": \"d\", \"mods\": [\"vitals\"], \"gates\": [\"g\"], \"world\": {\"name\": \"x\", \"preset\": \"superflat\"}, \"options\": {\"a\": 1}, \"preamble\": [{\"body\": {\"type\": \"fill_blocks\"}}, {\"body\": {\"type\": \"cmd\"}}], \"steps\": [], \"assertions\": [{\"type\": \"ring_counters\"}, {\"type\": \"http_status\"}, {\"field\": \"trap_count\"}]}"
+        let template: std.json.Value = kit.parse_json_str(template_text)?
+        let probes: Vec<Pos3> = Vec.new<Pos3>()
+        probes.push(pos_of(8i64, -60i64, 0i64))
+        probes.push(pos_of(14i64, -57i64, 2i64))
+        let text: str = scenario_text(template, probes)?
+        let scene: std.json.Value = kit.parse_json_str(text)?
+        assert jstr_field(scene, "id")? == "techarium"
+        assert jstr_field(scene, "title")? == "Techarium field visit"
+        assert jlist_len(jfield(scene, "mods")?) == 0u64
+        assert jlist_len(jfield(scene, "gates")?) == 0u64
+        let world: std.json.Value = jfield(scene, "world")?
+        assert jstr_field(world, "name")? == "techarium"
+        let opts: std.json.Value = jfield(scene, "options")?
+        assert ji64_field(opts, "a")? == 1i64
+        let preamble: std.json.Value = jfield(scene, "preamble")?
+        assert jlist_len(preamble) == 5u64
+        let steps: std.json.Value = jfield(scene, "steps")?
+        assert jlist_len(steps) == 1u64
+        let assertions: std.json.Value = jfield(scene, "assertions")?
+        assert jlist_len(assertions) == 2u64
+        let missing_ok: bool = match try jstr_field(scene, "bogus") {
+            .Ok { .. } => false,
+            .Err { .. } => true,
+        }
+        assert missing_ok
+    }
+}
+
+test "png header and trailer checks" {
+    provide { std.sys.MemFs } {
+        let raw: std.bytes.Bytes = std.bytes.Bytes.new()
+        raw.push_bytes(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR")
+        raw.push_u32_be(1280u32)
+        raw.push_u32_be(720u32)
+        raw.push_bytes(b"\x08\x06\x00\x00\x00")
+        raw.push_u32_be(0u32)
+        raw.push_bytes(b"\x00\x00\x00\x00IEND\xaeB\x60\x82")
+        let bytes: Vec<u8> = raw.into_vec()
+        let sizes: Vec<u64> = png_size(bytes.view_of())
+        assert sizes.len() == 2u64
+        assert sizes[0] == 1280u64
+        assert sizes[1] == 720u64
+        assert png_trailer_ok(bytes.view_of())
+        let bad: Vec<u8> = Vec.new<u8>()
+        bad.push_bytes(std.bytes.of_str("not a png"))
+        assert png_size(bad.view_of()).len() == 0u64
+        assert !png_trailer_ok(bad.view_of())
+    }
+}
+
+priv fn tst_u16(mut o: std.bytes.Bytes, v: u64) {
+    o.push_u16_le(v.to_u16())
+}
+
+priv fn tst_u32(mut o: std.bytes.Bytes, v: u64) {
+    o.push_u32_le(v.to_u32())
+}
+
+priv fn tst_u64(mut o: std.bytes.Bytes, v: u64) {
+    o.push_u64_le(v)
+}
+
+priv fn tst_frame(garden: Vec<u8>, compress: bool) -> Vec<u8> {
+    let dir_text: str = "{\"bank\": false, \"size\": ${garden.len()}, \"checksum\": ${std.hash.xxh64(garden.view_of(), 0u64)}}"
+    let dir: Vec<u8> = std.bytes.of_str(dir_text)
+    let k_ptr: u64 = std.hash.xxh64(std.bytes.of_str("techarium:garden/v1"), 0u64)
+    let k_page: u64 = std.hash.xxh64(std.bytes.of_str("techarium:garden/v1/false/0"), 0u64)
+    let first_key: u64 = if k_ptr < k_page { k_ptr } else { k_page }
+    let first_blob: [u8] = if k_ptr < k_page { dir.view_of() } else { garden.view_of() }
+    let second_blob: [u8] = if k_ptr < k_page { garden.view_of() } else { dir.view_of() }
+    let idx: std.bytes.Bytes = std.bytes.Bytes.new()
+    tst_u64(mut idx, first_key)
+    tst_u64(mut idx, if k_ptr < k_page { k_page } else { k_ptr })
+    tst_u64(mut idx, 0u64)
+    tst_u64(mut idx, first_blob.len())
+    tst_u32(mut idx, first_blob.len())
+    tst_u32(mut idx, second_blob.len())
+    tst_u32(mut idx, std.hash.crc32(first_blob).to_u64())
+    tst_u32(mut idx, std.hash.crc32(second_blob).to_u64())
+    let arena: std.bytes.Bytes = std.bytes.Bytes.new()
+    arena.push_bytes(first_blob)
+    arena.push_bytes(second_blob)
+    let region_bytes: std.bytes.Bytes = std.bytes.Bytes.new()
+    region_bytes.push_bytes(b"MSRG")
+    tst_u16(mut region_bytes, 1u64)
+    tst_u16(mut region_bytes, 0u64)
+    tst_u32(mut region_bytes, 2u64)
+    tst_u32(mut region_bytes, std.hash.crc32(idx.view_of()).to_u64())
+    tst_u64(mut region_bytes, 32u64 + idx.len() + arena.len())
+    tst_u32(mut region_bytes, 0u64)
+    tst_u32(mut region_bytes, std.hash.crc32(region_bytes.view_of()).to_u64())
+    region_bytes.push_bytes(idx.view_of())
+    region_bytes.push_bytes(arena.view_of())
+    let env: std.bytes.Bytes = std.bytes.Bytes.new()
+    env.push_bytes(b"MWSV1\x00\x00\x00")
+    tst_u16(mut env, 1u64)
+    tst_u16(mut env, 0u64)
+    tst_u16(mut env, 9u64)
+    tst_u16(mut env, 0u64)
+    tst_u64(mut env, 0u64)
+    tst_u32(mut env, 1u64)
+    tst_u32(mut env, region_bytes.len())
+    env.push_bytes(std.bytes.of_str("techarium"))
+    env.push_bytes(region_bytes.view_of())
+    let env_len: u64 = env.len()
+    let payload: Vec<u8> = if compress {
+        let raw: std.bytes.Bytes = std.bytes.Bytes.new()
+        raw.push_byte(1u8)
+        raw.push_u16_le(env.len().to_u16())
+        raw.push_u16_le(65535u16 - env.len().to_u16())
+        raw.push_bytes(env.view_of())
+        raw.into_vec()
+    } else {
+        env.into_vec()
+    }
+    let frame: std.bytes.Bytes = std.bytes.Bytes.new()
+    frame.push_bytes(b"MSAV1\x00\x00\x00")
+    tst_u32(mut frame, 1u64)
+    tst_u32(mut frame, if compress { 1u64 } else { 0u64 })
+    tst_u64(mut frame, std.hash.xxh64(std.bytes.of_str("techarium"), 0x4D57_5356_3100_0001u64))
+    tst_u32(mut frame, env_len)
+    tst_u32(mut frame, payload.len())
+    tst_u32(mut frame, 0u64)
+    tst_u32(mut frame, std.hash.crc32(frame.view_of()[0u64..36u64]).to_u64())
+    let h: std.hash.Blake3 = std.hash.Blake3.new()
+    h.update(frame.view_of())
+    h.update(payload.view_of())
+    let sum: [u8; 32] = h.finish()
+    let i: u64 = 0u64
+    while i < 32u64 {
+        frame.push_byte(sum[i])
+        i += 1u64
+    }
+    frame.push_bytes(payload.view_of())
+    frame.into_vec()
+}
+
+test "saved ledger roundtrip over msav framing" {
+    provide { std.sys.MemFs } {
+        let garden_text: str = "{\"schema\": 1, \"serial\": 2, \"plots\": [{\"id\": \"a\", \"name\": \"Sunfield\", \"garden\": {\"rows\": [1, 2, 3], \"sites\": [1], \"tick\": 7, \"fleet\": {\"workers\": [{\"wear\": 3}]}}, \"pending\": []}, {\"id\": \"b\", \"name\": \"Starter\", \"garden\": {\"rows\": [1], \"sites\": [1], \"tick\": 1, \"fleet\": {\"workers\": []}}, \"pending\": []}], \"diets\": []}"
+        let garden: Vec<u8> = std.bytes.of_str(garden_text)
+        let plain: Vec<u8> = tst_frame(garden, false)
+        let db: std.json.Value = saved_ledger(saved_bucket(saved_unframe(plain)?)?)?
+        assert ji64_field(db, "schema")? == 1i64
+        assert jlist_len(jfield(db, "plots")?) == 2u64
+        assert jlist_len(jfield(db, "diets")?) == 0u64
+        // Verify saved_farms accepts the 4-key Ledger (including diets) and rejects missing/non-array diets.
+        let save_file: str = "/game/saves/world/data/marrow/techarium.msav"
+        kit.ensure_dir("/game/saves/world/data/marrow")?
+        kit.write_bytes(save_file, plain.view_of())?
+        let verified: std.json.Value = saved_farms("/game")?
+        assert jlist_len(jfield(verified, "plots")?) == 2u64
+        let bad_diets: Vec<u8> = tst_frame(std.bytes.of_str("{\"schema\": 1, \"serial\": 0, \"plots\": [], \"diets\": 1}"), false)
+        kit.write_bytes(save_file, bad_diets.view_of())?
+        assert (try saved_farms("/game")).is_err()
+        let missing_diets: Vec<u8> = tst_frame(std.bytes.of_str("{\"schema\": 1, \"serial\": 0, \"plots\": []}"), false)
+        kit.write_bytes(save_file, missing_diets.view_of())?
+        assert (try saved_farms("/game")).is_err()
+        let squashed: Vec<u8> = tst_frame(garden, true)
+        let db2: std.json.Value = saved_ledger(saved_bucket(saved_unframe(squashed)?)?)?
+        assert jlist_len(jfield(db2, "plots")?) == 2u64
+        let broken: Vec<u8> = tst_frame(garden, false)
+        match try std.Vec.set(mut broken, 0u64, 'X') {
+            .Ok { .. } => {},
+            .Err { .. } => assert false,
+        }
+        match try saved_unframe(broken) {
+            .Ok { .. } => assert false,
+            .Err { .. } => assert true,
+        }
+        let dup: Vec<u8> = std.bytes.of_str("{\"a\": 1, \"a\": 2}")
+        match try saved_json(dup) {
+            .Ok { .. } => assert false,
+            .Err { .. } => assert true,
+        }
+        let escaped_dup: Vec<u8> = std.bytes.of_str("{\"a\": 1, \"\\u0061\": 2}")
+        match try saved_json(escaped_dup) {
+            .Ok { .. } => assert false,
+            .Err { .. } => assert true,
+        }
+    }
+}
+
+priv fn tst_png(width: u32, height: u32, size: u64) -> Vec<u8> {
+    let raw: std.bytes.Bytes = std.bytes.Bytes.new()
+    raw.push_bytes(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR")
+    raw.push_u32_be(width)
+    raw.push_u32_be(height)
+    raw.push_bytes(b"\x08\x06\x00\x00\x00")
+    raw.push_u32_be(0u32)
+    while raw.len() + 12u64 < size {
+        raw.push_byte(0u8)
+    }
+    raw.push_bytes(b"\x00\x00\x00\x00IEND\xaeB\x60\x82")
+    raw.into_vec()
+}
+
+test "album catalog binds receipts to a photo book" {
+    provide { std.sim.SimHost, std.sim.SimDisk(), std.sim.SimClockStore(), std.sim.SimEnvStore(), std.sim.SimTapeStore(), std.sim.SimNetStore() } {
+        let root: str = "/album"
+        let out: str = "/album/proof"
+        kit.ensure_dir(out)?
+        kit.write_text_file(kit.path_join(root, "tools/proof/album.html"), "<html>{{version}}<!-- photographs --></html>")?
+        kit.write_text_file(kit.path_join(out, "selection.json"), "{\"Meadow\": [[\"sunfield\", \"Sun\", \"Bright.\"]], \"Work\": [[\"farmer\", \"Bot\", \"Busy.\"]]}")?
+        kit.write_text_file(kit.path_join(out, "results.json"), "{\"minecraft\": \"26.4.1\", \"techarium\": \"base\", \"pack_sha256\": \"aa\"}")?
+        let drive: str = "{\"verb\": \"act\", \"args\": \"{\\\"type\\\": \\\"teleport\\\", \\\"pos\\\": [1.5, -60.0, 2.5], \\\"yaw\\\": 0, \\\"pitch\\\": 10}\", \"ok\": true}\n{\"verb\": \"shot\", \"args\": \"--stage final --out /tmp/x/sunfield.png\", \"reply\": {\"bytes\": 64}, \"ok\": true}\n{\"capture\": \"sunfield.png\", \"ok\": true, \"width\": 1280, \"height\": 720, \"bytes\": 64}\n{\"verb\": \"shot\", \"args\": \"--stage final --out /tmp/x/farmer.png\", \"reply\": {\"bytes\": 64}, \"ok\": true}\n{\"capture\": \"farmer.png\", \"ok\": true, \"width\": 1280, \"height\": 720, \"bytes\": 64}\n"
+        kit.write_text_file(kit.path_join(out, "drive.jsonl"), drive)?
+        kit.write_bytes(kit.path_join(out, "sunfield.png"), tst_png(1280u32, 720u32, 64u64).view_of())?
+        kit.write_bytes(kit.path_join(out, "farmer.png"), tst_png(1280u32, 720u32, 64u64).view_of())?
+        let files: Vec<str> = proof_catalog(root, out)?
+        assert files.contains("sunfield.png")
+        assert files.contains("index.html")
+        assert files.contains("captures.json")
+        let page: str = kit.read_text_file(kit.path_join(out, "index.html"))?
+        assert std.text.contains(page, "base")
+        assert std.text.contains(page, "sunfield.png")
+        assert std.text.contains(page, "<h2>Meadow</h2>")
+        let manifest: std.json.Value = kit.parse_json_file(kit.path_join(out, "captures.json"))?
+        assert jstr_field(manifest, "stage")? == "final"
+        assert ji64_field(manifest, "selected")? == 2i64
+        assert ji64_field(manifest, "total_captures")? == 2i64
+        assert jlist_len(jfield(manifest, "images")?) == 2u64
+        build_album(root, out, true)?
+        let again: std.json.Value = kit.parse_json_file(kit.path_join(out, "captures.json"))?
+        assert ji64_field(again, "selected")? == 2i64
+    }
+}
+
+priv fn tst_region_ooo() -> Vec<u8> {
+    // Two-blob MSRG region with descending keys (2 then 1).
+    let first: [u8] = std.bytes.of_str("AA")
+    let second: [u8] = std.bytes.of_str("BB")
+    let idx: std.bytes.Bytes = std.bytes.Bytes.new()
+    tst_u64(mut idx, 2u64)
+    tst_u64(mut idx, 1u64)
+    tst_u64(mut idx, 0u64)
+    tst_u64(mut idx, first.len())
+    tst_u32(mut idx, first.len())
+    tst_u32(mut idx, second.len())
+    tst_u32(mut idx, std.hash.crc32(first).to_u64())
+    tst_u32(mut idx, std.hash.crc32(second).to_u64())
+    let msrg: std.bytes.Bytes = std.bytes.Bytes.new()
+    msrg.push_bytes(b"MSRG")
+    tst_u16(mut msrg, 1u64)
+    tst_u16(mut msrg, 0u64)
+    tst_u32(mut msrg, 2u64)
+    tst_u32(mut msrg, std.hash.crc32(idx.view_of()).to_u64())
+    tst_u64(mut msrg, 32u64 + idx.len() + first.len() + second.len())
+    tst_u32(mut msrg, 0u64)
+    tst_u32(mut msrg, std.hash.crc32(msrg.view_of()).to_u64())
+    msrg.push_bytes(idx.view_of())
+    msrg.push_bytes(first)
+    msrg.push_bytes(second)
+    msrg.into_vec()
+}
+
+test "saved bucket rejects out-of-order keys" {
+    assert (try saved_bucket(tst_region_ooo())).is_err()
+}
+
+test "saved ledger rejects checksum mismatch" {
+    let garden: Vec<u8> = std.bytes.of_str("{\"schema\": 1}")
+    let plain: Vec<u8> = tst_frame(garden, false)
+    let blobs: Map<u64, Vec<u8>> = saved_bucket(saved_unframe(plain)?)?
+    let page_key: u64 = std.hash.xxh64(std.bytes.of_str("techarium:garden/v1/false/0"), 0u64)
+    let page: Vec<u8> = match blobs.lookup(page_key) {
+        .Some(v) => v,
+        .None => {
+            assert false
+            []
+        }
+    }
+    let bad_page: Vec<u8> = page.slice(0u64, page.len())
+    bad_page[0u64] = bad_page[0u64] + 1u8
+    blobs.insert(page_key, bad_page)
+    assert (try saved_ledger(blobs)).is_err()
+    assert (try saved_ledger(saved_bucket(saved_unframe(plain)?)?)).is_ok()
+    // Ensure unsigned 64-bit xxh64 checksums with bit 63 set (>= 2^63) decode cleanly.
+    let found_high: bool = false
+    let salt: u64 = 0u64
+    while salt < 64u64 {
+        let cand: Vec<u8> = std.bytes.of_str("{\"schema\": 1, \"salt\": $salt}")
+        if std.hash.xxh64(cand.view_of(), 0u64) >= 0x8000_0000_0000_0000u64 {
+            let framed: Vec<u8> = tst_frame(cand, false)
+            assert (try saved_ledger(saved_bucket(saved_unframe(framed)?)?)).is_ok()
+            found_high = true
+            break
+        }
+        salt += 1u64
+    }
+    assert found_high
+}
+
+test "run scratch cleanup removes the temp dir on error and success" {
+    provide { std.sys.Host } {
+        let base: str = kit.make_temp_dir("/tmp", "test-proof-clean-")?
+        let out_dir: str = kit.path_join(base, "out")
+        kit.ensure_dir(out_dir)?
+        // The guarded visit cannot spawn without a live SDK, so the outcome
+        // is an error and the scratch dir must still be removed.
+        let run_dir: str = kit.make_temp_dir(base, "visit-")?
+        assert kit.path_exists(run_dir)
+        let outcome: Result<u8, kit.ToolError> = try run_visit_guarded("sdk", "clot", out_dir, "scenario", run_dir, false, "v", "sha")
+        assert outcome.is_err()
+        let done: Result<u8, kit.ToolError> = try run_finish_with_cleanup(run_dir, false, outcome)
+        assert done.is_err()
+        assert !kit.path_exists(run_dir)
+        // Success path with keep_raw=false must also clean up the scratch dir.
+        let ok_dir: str = kit.make_temp_dir(base, "visit-ok-")?
+        let ok_done: Result<u8, kit.ToolError> = try run_finish_with_cleanup(ok_dir, false, .Ok(0u8))
+        assert ok_done.is_ok()
+        assert !kit.path_exists(ok_dir)
+        run_cleanup_dir(base, true)
+        assert kit.path_exists(base)
+        kit.remove_tree_if_exists(base)?
+    }
+}
+
+test "utf-8 helpers pass multi-byte captions through" {
+    let caption: str = "1 × Baked Potato · Sunfield"
+    let lowered: str = drv_lower(caption)
+    assert lowered.contains("baked potato")
+    assert lowered.contains("×")
+    assert lowered.contains("·")
+    let escaped: str = alb_escape("1 × Baked <Potato> · Sunfield & Co")
+    assert escaped.contains("×")
+    assert escaped.contains("·")
+    assert escaped.contains("&lt;Potato&gt;")
+    assert escaped.contains("&amp;")
+}
+
+priv fn tst_nums_json(n: u64) -> str {
+    let b: std.bytes.Bytes = std.bytes.Bytes.new()
+    b.push_byte('[')
+    let i: u64 = 0u64
+    while i < n {
+        if i > 0u64 {
+            b.push_str(", ")
+        }
+        b.push_str("1")
+        i += 1u64
+    }
+    b.push_byte(']')
+    b.into_str_lossy()
+}
+
+test "summarize_saved distinguishes pending edits from missing sites" {
+    let sun_rows: str = tst_nums_json(16u64)
+    let sun_sites: str = tst_nums_json(95u64)
+    let ok_json: str = "{\"schema\": 1, \"diets\": [1], \"plots\": [{\"name\": \"Sunfield\", \"garden\": {\"rows\": $sun_rows, \"sites\": $sun_sites, \"tick\": 100, \"fleet\": {\"workers\": [{\"wear\": 1}]}}, \"pending\": []}, {\"name\": \"Plot 2\", \"garden\": {\"rows\": [1, 2, 3], \"sites\": [1, 2, 3, 4, 5], \"tick\": 50, \"fleet\": {\"workers\": []}}, \"pending\": []}]}"
+    let ok_out: str = summarize_saved(kit.parse_json_str(ok_json)?)?
+    assert std.text.contains(ok_out, "\"diets\":1")
+    let pending_json: str = "{\"schema\": 1, \"diets\": [1], \"plots\": [{\"name\": \"Sunfield\", \"garden\": {\"rows\": $sun_rows, \"sites\": $sun_sites, \"tick\": 100, \"fleet\": {\"workers\": [{\"wear\": 1}]}}, \"pending\": [{\"spot\": 1}]}, {\"name\": \"Plot 2\", \"garden\": {\"rows\": [1, 2, 3], \"sites\": [1, 2, 3, 4, 5], \"tick\": 50, \"fleet\": {\"workers\": []}}, \"pending\": []}]}"
+    match try summarize_saved(kit.parse_json_str(pending_json)?) {
+        .Ok { .. } => assert false,
+        .Err { error } => {
+            assert std.text.contains(error.message, "Sunfield")
+            assert std.text.contains(error.message, "pending=1")
+        },
+    }
+    let sites_json: str = "{\"schema\": 1, \"diets\": [1], \"plots\": [{\"name\": \"Sunfield\", \"garden\": {\"rows\": $sun_rows, \"sites\": $sun_sites, \"tick\": 100, \"fleet\": {\"workers\": [{\"wear\": 1}]}}, \"pending\": []}, {\"name\": \"Plot 2\", \"garden\": {\"rows\": [1, 2, 3], \"sites\": [1, 2, 3, 4], \"tick\": 50, \"fleet\": {\"workers\": []}}, \"pending\": []}]}"
+    match try summarize_saved(kit.parse_json_str(sites_json)?) {
+        .Ok { .. } => assert false,
+        .Err { error } => {
+            assert std.text.contains(error.message, "Plot 2")
+            assert std.text.contains(error.message, "sites=4")
+        },
+    }
+}
+
+// A single flipped payload byte must break the save digest while the
+// envelope framing stays intact.
+test "msav framing rejects a digest mismatch" {
+    let garden: Vec<u8> = std.bytes.of_str("{\"schema\": 1}")
+    let good: Vec<u8> = tst_frame(garden, false)
+    assert (try saved_unframe(good)).is_ok()
+    let bad: Vec<u8> = good.slice(0u64, good.len())
+    let last: u64 = bad.len() - 1u64
+    let flipped: u8 = if bad[last] == 88u8 { 89u8 } else { 88u8 }
+    match try std.Vec.set(mut bad, last, flipped) {
+        .Ok { .. } => {},
+        .Err { .. } => assert false,
+    }
+    assert (try saved_unframe(bad)).is_err()
+}
+
+// A capture whose pixels no longer match its receipt must not enter the book.
+test "album rejects a capture whose header changed" {
+    provide { std.sim.SimHost, std.sim.SimDisk(), std.sim.SimClockStore(), std.sim.SimEnvStore(), std.sim.SimTapeStore(), std.sim.SimNetStore() } {
+        let root: str = "/album-bad"
+        let out: str = "/album-bad/proof"
+        kit.ensure_dir(out)?
+        kit.write_text_file(kit.path_join(root, "tools/proof/album.html"), "<html>{{version}}<!-- photographs --></html>")?
+        kit.write_text_file(kit.path_join(out, "selection.json"), "{\"Meadow\": [[\"sunfield\", \"Sun\", \"Bright.\"]]}")?
+        kit.write_text_file(kit.path_join(out, "results.json"), "{\"minecraft\": \"26.4.1\", \"techarium\": \"base\", \"pack_sha256\": \"aa\"}")?
+        let drive: str = "{\"verb\": \"act\", \"args\": \"{\\\"type\\\": \\\"teleport\\\", \\\"pos\\\": [1.5, -60.0, 2.5], \\\"yaw\\\": 0, \\\"pitch\\\": 10}\", \"ok\": true}\n{\"verb\": \"shot\", \"args\": \"--stage final --out /tmp/x/sunfield.png\", \"reply\": {\"bytes\": 64}, \"ok\": true}\n{\"capture\": \"sunfield.png\", \"ok\": true, \"width\": 1280, \"height\": 720, \"bytes\": 64}\n"
+        kit.write_text_file(kit.path_join(out, "drive.jsonl"), drive)?
+        kit.write_bytes(kit.path_join(out, "sunfield.png"), tst_png(64u32, 64u32, 64u64).view_of())?
+        assert (try proof_catalog(root, out)).is_err()
+    }
+}

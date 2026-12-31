@@ -1,0 +1,171 @@
+namespace pack
+
+// Pack art layer merging: validated art.json documents plus PNG overrides.
+// materials/items conflict across layers; crops/blocks/block_overrides
+// use last-layer-wins so modpacks can restyle incrementally.
+
+priv struct AsmArt {
+    priv mats: Map<str, std.json.Value>
+    priv mat_src: Map<str, str>
+    priv items: Map<str, std.json.Value>
+    priv item_src: Map<str, str>
+    priv crops: Map<str, std.json.Value>
+    priv blocks: Map<str, std.json.Value>
+    priv overrides: Map<str, Vec<u8>>
+    priv override_src: Map<str, str>
+    priv block_overrides: Map<str, Vec<u8>>
+}
+
+priv fn asm_art_new() -> AsmArt {
+    AsmArt {
+        mats: Map.new<str, std.json.Value>(),
+        mat_src: Map.new<str, str>(),
+        items: Map.new<str, std.json.Value>(),
+        item_src: Map.new<str, str>(),
+        crops: Map.new<str, std.json.Value>(),
+        blocks: Map.new<str, std.json.Value>(),
+        overrides: Map.new<str, Vec<u8>>(),
+        override_src: Map.new<str, str>(),
+        block_overrides: Map.new<str, Vec<u8>>(),
+    }
+}
+
+priv fn asm_art_merge(mut art: AsmArt, doc: std.json.Value, src: str) fails { kit.ToolError } {
+    match kit.json_obj_get(doc, "materials") {
+        .Some(mv) => {
+            for key in kit.json_obj_keys(mv) {
+                match art.mat_src.lookup(key.clone()) {
+                    .Some(prev) => fail kit.tool_err("$src conflicts with $prev on art material '$key'"),
+                    .None => {}
+                }
+                art.mat_src.insert(key.clone(), src.clone())
+                art.mats.insert(key.clone(), pack_req(mv, key)?)
+            }
+        },
+        .None => {}
+    }
+    match kit.json_obj_get(doc, "items") {
+        .Some(iv) => {
+            for key in kit.json_obj_keys(iv) {
+                match art.item_src.lookup(key.clone()) {
+                    .Some(prev) => fail kit.tool_err("$src conflicts with $prev on art item '$key'"),
+                    .None => {}
+                }
+                art.item_src.insert(key.clone(), src.clone())
+                art.items.insert(key.clone(), pack_req(iv, key)?)
+            }
+        },
+        .None => {}
+    }
+    match kit.json_obj_get(doc, "crops") {
+        .Some(cv) => {
+            for key in kit.json_obj_keys(cv) {
+                art.crops.insert(key.clone(), pack_req(cv, key)?)
+            }
+        },
+        .None => {}
+    }
+    match kit.json_obj_get(doc, "blocks") {
+        .Some(bv) => {
+            for key in kit.json_obj_keys(bv) {
+                art.blocks.insert(key.clone(), pack_req(bv, key)?)
+            }
+        },
+        .None => {}
+    }
+}
+
+priv fn asm_art_overrides(mut art: AsmArt, dir: str, src: str) needs { std.sys.Fs } fails { kit.ToolError } {
+    let files: Vec<str> = kit.walk_files_sorted(dir)?
+    for f in files {
+        if kit.path_parent(f) != dir {
+            fail kit.tool_err("$src override '$f' must sit directly in art/overrides")
+        }
+        if kit.is_symlink(f) {
+            fail kit.tool_err("$src override '$f' must not be a symlink")
+        }
+        let file: str = kit.path_name(f)
+        if !std.text.ends_with(file, ".png") {
+            fail kit.tool_err("$src has non-png override '$file'")
+        }
+        let stem: str = kit.path_stem(file)
+        if stem.len() == 0u64 || stem.len() > 128u64 || !pack_art_name_ok(stem) {
+            fail kit.tool_err("$src has invalid override name '$file', want [a-z0-9_]+.png")
+        }
+        match art.override_src.lookup(stem.clone()) {
+            .Some(prev) => fail kit.tool_err("$src conflicts with $prev on art override '$stem'"),
+            .None => {}
+        }
+        let img: kit.Image = kit.read_png(f)?
+        if img.width != 16u32 || img.height != 16u32 {
+            fail kit.tool_err("$src override '$file' must be 16x16")
+        }
+        if kit.count_pure_bw_opaque(img) != 0u64 {
+            fail kit.tool_err("$src override '$file' contains pure #000000 or #ffffff pixels")
+        }
+        art.override_src.insert(stem.clone(), src.clone())
+        art.overrides.insert(stem, kit.read_bytes(f)?)
+    }
+}
+
+priv fn asm_art_block_overrides(mut art: AsmArt, dir: str, src: str) needs { std.sys.Fs } fails { kit.ToolError } {
+    let files: Vec<str> = kit.walk_files_sorted(dir)?
+    for f in files {
+        if kit.path_parent(f) != dir {
+            fail kit.tool_err("$src block override '$f' must sit directly in art/block_overrides")
+        }
+        if kit.is_symlink(f) {
+            fail kit.tool_err("$src block override '$f' must not be a symlink")
+        }
+        let file: str = kit.path_name(f)
+        if !std.text.ends_with(file, ".png") {
+            fail kit.tool_err("$src has non-png block override '$file'")
+        }
+        let stem: str = kit.path_stem(file)
+        if stem.len() == 0u64 || stem.len() > 128u64 || !pack_art_name_ok(stem) {
+            fail kit.tool_err("$src has invalid block override name '$file', want [a-z0-9_]+.png")
+        }
+        let img: kit.Image = kit.read_png(f)?
+        if img.width != 16u32 || img.height != 16u32 {
+            fail kit.tool_err("$src block override '$file' must be 16x16")
+        }
+        if kit.count_pure_bw_opaque(img) != 0u64 {
+            fail kit.tool_err("$src block override '$file' contains pure #000000 or #ffffff pixels")
+        }
+        art.block_overrides.insert(stem, kit.read_bytes(f)?)
+    }
+}
+
+priv fn asm_art_apply(mut art: AsmArt, path: str, name: str, found: bool) -> bool needs { std.sys.Fs } fails { kit.ToolError } {
+    let hit: bool = found
+    let apath: str = kit.path_join(path, "art.json")
+    if kit.path_exists(apath) {
+        if kit.is_symlink(apath) {
+            fail kit.tool_err("$name/art.json must not be a symlink")
+        }
+        if !kit.is_file(apath) {
+            fail kit.tool_err("$name/art.json must be a regular file")
+        }
+        hit = true
+        let doc: std.json.Value = pack_read_doc(apath)?
+        let asrc: str = name.clone()
+        asrc.push("/art.json")
+        pack_art(doc, asrc)?
+        asm_art_merge(mut art, doc, asrc)?
+    }
+    let odir: str = kit.path_join(path, "art/overrides")
+    if kit.is_dir(odir) {
+        hit = true
+        let osrc: str = name.clone()
+        osrc.push("/art/overrides")
+        asm_art_overrides(mut art, odir, osrc)?
+    }
+    let bdir: str = kit.path_join(path, "art/block_overrides")
+    if kit.is_dir(bdir) {
+        hit = true
+        let bsrc: str = name.clone()
+        bsrc.push("/art/block_overrides")
+        asm_art_block_overrides(mut art, bdir, bsrc)?
+    }
+    hit
+}

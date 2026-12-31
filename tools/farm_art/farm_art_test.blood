@@ -1,0 +1,120 @@
+namespace farm_art
+
+// Hermetic gate for the data-driven Blood farm block & botany compiler:
+// base outputs, showcase heroes, and zero-Blood-edit modpack block/crop art.
+
+priv const REPO: str = "/data/projects/fun/Techarium"
+
+test "farm_art block outputs" {
+    provide { std.sys.Host } {
+        let tmp: str = kit.make_temp_dir("/tmp", "test-farm-art-")?
+        kit.copy_tree(kit.path_join(REPO, "mod/assets/techarium/catalog"), kit.path_join(tmp, "assets/techarium/catalog"))?
+        build(tmp, true)?
+        let models: Vec<str> = kit.walk_files_sorted(kit.path_join(tmp, "assets/techarium/models/block"))?
+        assert models.len() == 459u64
+        let states: Vec<str> = kit.walk_files_sorted(kit.path_join(tmp, "assets/techarium/blockstates"))?
+        assert states.len() == 459u64
+        let textures: Vec<str> = kit.walk_files_sorted(kit.path_join(tmp, "assets/techarium/textures/block"))?
+        assert textures.len() == 534u64
+        let i: u64 = 0u64
+        while i < textures.len() {
+            let img: kit.Image = kit.read_png(textures[i])?
+            assert img.width == 16u32 && img.height == 16u32
+            assert kit.count_pure_bw_opaque(img) == 0u64
+            i += 1u64
+        }
+        kit.remove_tree_if_exists(tmp)?
+    }
+}
+
+test "farm_art showcase heroes" {
+    provide { std.sys.Host } {
+        let heroes: Vec<ShowcaseBlock> = showcase_blocks(REPO)?
+        assert heroes.len() == 17u64
+        assert heroes[0].id == "soil_bed"
+        assert heroes[1].id == "oven"
+        assert heroes[2].id == "crate"
+        assert heroes[3].id == "hedge"
+        assert heroes[4].id == "seed_market"
+        assert heroes[5].id == "trellis"
+        assert heroes[6].id == "trellis_beam"
+        assert heroes[7].id == "crop_kiwi_3"
+        assert heroes[8].id == "crop_tomato_3"
+        assert heroes[9].id == "crop_barley_3"
+        assert heroes[10].id == "orchard_trunk"
+        assert heroes[11].id == "orchard_bough"
+        assert heroes[12].id == "crop_apple_3"
+        assert heroes[13].id == "wok"
+        assert heroes[14].id == "steamer"
+        assert heroes[15].id == "crop_mango_3"
+        assert heroes[16].id == "crop_coconut_3"
+        let i: u64 = 0u64
+        while i < heroes.len() {
+            kit.parse_json_str(heroes[i].model_json)?
+            assert heroes[i].textures.keys().len() > 0u64
+            for key in heroes[i].textures.keys() {
+                let .Some(img) = heroes[i].textures.lookup(key.clone()) else {
+                    assert false
+                    return
+                }
+                assert img.width > 0u32 && img.height > 0u32
+                assert img.pixels.len() == img.width.to_u64() * img.height.to_u64() * 4u64
+            }
+            i += 1u64
+        }
+    }
+}
+
+test "zero-blood-edit modpack crop art, custom block, OKLCH fallback, and PNG override" {
+    provide { std.sys.Host } {
+        let tmp: str = kit.make_temp_dir("/tmp", "test-farm-art-pack-")?
+        let cat: str = kit.path_join(tmp, "assets/techarium/catalog")
+        kit.ensure_dir(cat)?
+        kit.write_text_file(kit.path_join(cat, "crops.json"), "{\"crops\": [{\"id\": \"techarium:dragonfruit\", \"habit\": \"tree\"}, {\"id\": \"techarium:moon_herb\", \"habit\": \"root\"}, {\"id\": \"techarium:kiwi\", \"habit\": \"canopy\"}]}")?
+        kit.write_text_file(kit.path_join(cat, "recipes.json"), "{\"recipes\": []}")?
+        kit.write_text_file(kit.path_join(cat, "rules.json"), "{}")?
+        let pack_art: str = "{\"materials\": {\"dragon_pink\": {\"oklch\": [0.62, 0.19, 345.0], \"finish\": \"food\"}}, \"crops\": {\"dragonfruit\": {\"greens\": \"teal\", \"crop\": \"dragon_pink\", \"bloom\": \"white\", \"shape\": \"spear\"}}, \"blocks\": {\"solar_kiln\": {\"tile\": \"oven_side\", \"particle\": \"oven_side\", \"parts\": [{\"op\": \"box\", \"mat\": \"oven_side\", \"from\": [1, 0, 1], \"to\": [15, 14, 15], \"up\": \"copper\"}]}}}"
+        kit.write_text_file(kit.path_join(tmp, "techarium-art.json"), pack_art)?
+        let ov_dir: str = kit.path_join(tmp, "techarium-block-overrides")
+        kit.ensure_dir(ov_dir)?
+        let marker: kit.Rgba = kit.ink("#c84a82")
+        let custom_img: kit.Image = kit.Image.filled(16u32, 16u32, marker)
+        kit.write_png(kit.path_join(ov_dir, "crop_moon_herb_3.png"), custom_img)?
+        kit.write_png(kit.path_join(ov_dir, "crop_kiwi_3.png"), custom_img)?
+        build(tmp, true)?
+        // 3 crops x 4 stages = 12 + 35 base blocks + 1 custom pack block = 48
+        let models: Vec<str> = kit.walk_files_sorted(kit.path_join(tmp, "assets/techarium/models/block"))?
+        assert models.len() == 48u64
+        // Declared OKLCH crop dragonfruit compiled all 4 tree bough stages
+        let df3: kit.Image = kit.read_png(kit.path_join(tmp, "assets/techarium/textures/block/crop_dragonfruit_3.png"))?
+        assert df3.width == 16u32 && df3.height == 16u32 && kit.count_pure_bw_opaque(df3) == 0u64
+        // Unlisted moon_herb stage 2 synthesized via deterministic OKLCH fallback, stage 3 overridden by PNG
+        let mh2: kit.Image = kit.read_png(kit.path_join(tmp, "assets/techarium/textures/block/crop_moon_herb_2.png"))?
+        assert mh2.width == 16u32 && mh2.height == 16u32 && kit.count_pure_bw_opaque(mh2) == 0u64
+        let mh3: kit.Image = kit.read_png(kit.path_join(tmp, "assets/techarium/textures/block/crop_moon_herb_3.png"))?
+        assert mh3.get(0u32, 0u32) == marker
+        // Canopy non-tree per-block PNG override mounts onto curtain detail (H1)
+        let kw3_cur: kit.Image = kit.read_png(kit.path_join(tmp, "assets/techarium/textures/block/crop_kiwi_3_curtain.png"))?
+        assert kw3_cur.get(0u32, 0u32) == marker
+        // Declarative custom pack block solar_kiln emitted valid model + blockstate
+        let kiln: std.json.Value = kit.parse_json_file(kit.path_join(tmp, "assets/techarium/models/block/solar_kiln.json"))?
+        assert kit.json_obj_get(kiln, "elements").is_some()
+        // Pure black hex stop and out-of-bounds block geometry fail closed (L1, H2)
+        kit.write_text_file(kit.path_join(tmp, "techarium-art.json"), "{\"materials\":{\"bad\":{\"hex\":[\"#000000\",\"#222222\",\"#444444\",\"#666666\",\"#888888\"]}}}")?
+        let bw_hex_err: bool = match try build(tmp, true) { .Ok { .. } => false, .Err { .. } => true }
+        assert bw_hex_err
+        kit.write_text_file(kit.path_join(tmp, "techarium-art.json"), "{\"blocks\":{\"bad_spout\":{\"tile\":\"oak\",\"parts\":[{\"op\":\"spout\",\"pos\":[0,0,0]}]}}}")?
+        let geom_err: bool = match try build(tmp, true) { .Ok { .. } => false, .Err { .. } => true }
+        assert geom_err
+        // Pure black override must fail closed
+        kit.write_text_file(kit.path_join(tmp, "techarium-art.json"), pack_art)?
+        let bad_img: kit.Image = kit.Image.filled(16u32, 16u32, kit.rgba(0u8, 0u8, 0u8, 255u8))
+        kit.write_png(kit.path_join(ov_dir, "crop_moon_herb_0.png"), bad_img)?
+        let rejected: bool = match try build(tmp, true) {
+            .Ok { .. } => false,
+            .Err { .. } => true
+        }
+        assert rejected
+        kit.remove_tree_if_exists(tmp)?
+    }
+}

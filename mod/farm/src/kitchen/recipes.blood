@@ -1,0 +1,257 @@
+namespace farm
+
+/// One requirement. A substitute replaces one unit of the preferred item.
+@derive(Eq, std.Json)
+@std.Json(deny_unknown_fields: true)
+pub struct Ingredient {
+    pub item: str
+    pub count: u32
+    pub substitutes: Vec<str> = []
+    pub returns: str = ""
+}
+
+@derive(Eq, std.Json)
+@std.Json(deny_unknown_fields: true)
+pub struct Product {
+    pub item: str
+    pub count: u32
+}
+
+@derive(Eq, std.Json)
+@std.Json(deny_unknown_fields: true)
+pub struct Recipe {
+    pub id: str
+    pub name: str
+    pub station: str
+    pub output: str
+    pub count: u32
+    pub ticks: u32
+    pub inputs: Vec<Ingredient>
+    pub byproducts: Vec<Product> = []
+    pub nutrition: u32 = 0
+    pub container: str = ""
+    pub cuisine: str = ""
+    pub course: str = ""
+    pub nutrients: Vec<str> = []
+    pub saturation: u32 = 0
+    pub consume_ticks: u32 = 0
+    pub effects: Vec<str> = []
+}
+
+@derive(Eq, std.Json)
+@std.Json(deny_unknown_fields: true)
+pub struct RecipeBook {
+    pub recipes: Vec<Recipe>
+}
+
+/// A recipe key stays valid across a catalog reorder. Never save this index.
+pub fn recipe_index(book: RecipeBook, id: str) -> Option<u64> {
+    for i in 0..book.recipes.len() {
+        if book.recipes[i].id == id { return .Some(i) }
+    }
+    .None
+}
+
+pub fn valid_cuisine(s: str) -> bool {
+    match s {
+        "" | "chinese" | "indian" | "japanese" | "korean" | "southeast_asian"
+        | "italian" | "mediterranean" | "mexican_latin" | "european" | "african"
+        | "sandwiches" | "farmhouse" => true
+        _ => false
+    }
+}
+
+pub fn valid_course(s: str) -> bool {
+    match s {
+        "" | "staple" | "bread" | "snack" | "soup" | "noodle" | "rice"
+        | "curry_stew" | "stir_fry" | "roast_grill" | "sandwich" | "sweet" | "drink" => true
+        _ => false
+    }
+}
+
+pub fn valid_nutrient(s: str) -> bool {
+    match s {
+        "grain" | "protein" | "vegetable" | "fruit" | "dairy_oil" | "spice_ferment" => true
+        _ => false
+    }
+}
+
+pub fn valid_food_effect(s: str) -> bool {
+    match s {
+        "warmth" | "nourish" | "focus" | "vitality" | "zest" => true
+        _ => false
+    }
+}
+
+priv fn kitchen_station(station: str) -> bool {
+    match station {
+        "counter" | "board" | "oven" | "mill" | "press" | "mixer" | "fermenter"
+        | "fryer" | "vat" | "loom" | "dryer" | "brewer" | "wok" | "steamer" => true
+        _ => false
+    }
+}
+
+// A filled ingredient frees one vessel per unit. Refill those first. Any
+// shortfall must appear as plain, non-substitutable empties in the bill.
+priv fn check_formula(r: Recipe) -> Result<(), str> {
+    if !crop_key(r.id) { return .Err("id must be publisher:path") }
+    if r.name.trim().is_empty() || r.name.len() > 128 { return .Err("name must be 1 to 128 bytes") }
+    if has_control_char(r.name) { return .Err("name must be a single line") }
+    if !kitchen_station(r.station) { return .Err("unknown station ${r.station}") }
+    if !crop_key(r.output) { return .Err("invalid output ${r.output}") }
+    if r.count == 0 || r.ticks == 0 { return .Err("count and ticks must be positive") }
+    if r.nutrition > 20 { return .Err("nutrition must be 0 to 20") }
+    if !valid_cuisine(r.cuisine) { return .Err("unknown cuisine ${r.cuisine}") }
+    if !valid_course(r.course) { return .Err("unknown course ${r.course}") }
+    if r.nutrients.len() > 6 { return .Err("at most 6 nutrients") }
+    let seen_nutrients = Set.new<str>()
+    for n in r.nutrients {
+        if !valid_nutrient(n) { return .Err("unknown nutrient $n") }
+        if !seen_nutrients.insert(n.clone()) { return .Err("repeated nutrient $n") }
+    }
+    if r.saturation > 200 { return .Err("saturation must be 0 to 200") }
+    if r.consume_ticks != 0 && (r.consume_ticks < 12 || r.consume_ticks > 64) {
+        return .Err("consume_ticks must be 0 or 12 to 64")
+    }
+    if r.effects.len() > 4 { return .Err("at most 4 effects") }
+    let seen_effects = Set.new<str>()
+    for e in r.effects {
+        if !valid_food_effect(e) { return .Err("unknown effect $e") }
+        if !seen_effects.insert(e.clone()) { return .Err("repeated effect $e") }
+    }
+    if !r.container.is_empty() && (!crop_key(r.container) || r.container == r.output) {
+        return .Err("container must name a different item from output")
+    }
+    if r.inputs.is_empty() || r.inputs.len() > 16 || r.byproducts.len() > 16 {
+        return .Err("expected 1 to 16 inputs and at most 16 byproducts")
+    }
+    let empty = 0u64
+    let reused = 0u64
+    let incoming = 0u64
+    let outgoing = r.count.to_u64()
+    for i in 0..r.inputs.len() {
+        let row: view Ingredient = r.inputs[i]
+        if !crop_key(row.item) || row.count == 0 {
+            return .Err("inputs[$i] needs a qualified item and a positive count")
+        }
+        if row.substitutes.len() > 16 { return .Err("inputs[$i] has more than 16 substitutes") }
+        if !row.returns.is_empty() && !crop_key(row.returns) { return .Err("invalid inputs[$i].returns") }
+        if row.returns == r.output { return .Err("inputs[$i].returns duplicates the primary output") }
+        if row.item == row.returns || row.item == r.output { return .Err("inputs[$i] would return its own item") }
+        if row.item == r.container {
+            if !row.substitutes.is_empty() || !row.returns.is_empty() { return .Err("inputs[$i] must supply plain containers") }
+            empty += row.count.to_u64()
+        }
+        let names = Set.new<str>()
+        let _ = names.insert(row.item.clone())
+        for other in row.substitutes {
+            if !crop_key(other) || other == row.returns || other == r.output || other == r.container || !names.insert(other.clone()) {
+                return .Err("invalid or repeated substitute $other in inputs[$i]")
+            }
+        }
+        incoming += row.count.to_u64()
+        if !row.returns.is_empty() {
+            outgoing += row.count.to_u64()
+            if row.returns == r.container { reused += row.count.to_u64() }
+        }
+    }
+    if !r.container.is_empty() {
+        let packed = std.num.min(reused, r.count.to_u64())
+        if empty + packed != r.count.to_u64() {
+            return .Err("supply exactly ${r.count.to_u64() - packed} empty ${r.container} for this batch")
+        }
+        outgoing -= packed
+    }
+    let products = Set.new<str>()
+    for p in r.byproducts {
+        if p.count == 0 || !crop_key(p.item) || p.item == r.output || p.item == r.container || !products.insert(p.item.clone()) {
+            return .Err("invalid or repeated byproduct ${p.item}")
+        }
+        for row in r.inputs {
+            if row.returns == p.item { return .Err("byproduct ${p.item} already returned by an input") }
+        }
+        outgoing += p.count.to_u64()
+    }
+    if incoming > std.u32.MAX_U64 || outgoing > std.u32.MAX_U64 { return .Err("one batch exceeds storage limits") }
+    .Ok(())
+}
+
+// The same item must free the same vessel wherever it is used, including
+// through an alternative ingredient or a second recipe for the same output.
+priv fn bind_vessel(mut vessels: Map<str, str>, item: str, vessel: str) -> Result<(), str> {
+    if vessels.lookup_str(item) is .Some(known) {
+        if known != vessel {
+            let expected = if known.is_empty() { "no vessel" } else { known.clone() }
+            return .Err("container or returns for $item must specify $expected")
+        }
+    } else {
+        vessels.insert(item.clone(), vessel.clone())
+    }
+    .Ok(())
+}
+
+priv fn vanilla_vessels() -> Map<str, str> {
+    let vessels = Map.new<str, str>()
+    vessels.insert("minecraft:milk_bucket", "minecraft:bucket")
+    vessels.insert("minecraft:water_bucket", "minecraft:bucket")
+    vessels.insert("minecraft:honey_bottle", "minecraft:glass_bottle")
+    vessels.insert("minecraft:mushroom_stew", "minecraft:bowl")
+    vessels.insert("minecraft:beetroot_soup", "minecraft:bowl")
+    move vessels
+}
+
+priv fn bind_formula(mut vessels: Map<str, str>, r: Recipe) -> Result<(), str> {
+    check_formula(r)?
+    bind_vessel(mut vessels, r.output, r.container)?
+    for row in r.inputs {
+        bind_vessel(mut vessels, row.item, row.returns)?
+        for j in 0..row.substitutes.len() {
+            bind_vessel(mut vessels, row.substitutes[j], row.returns)?
+        }
+        if !row.returns.is_empty() { bind_vessel(mut vessels, row.returns, "")? }
+    }
+    for p in r.byproducts { bind_vessel(mut vessels, p.item, "")? }
+    .Ok(())
+}
+
+/// Check a merged pack before publishing it. World item availability belongs
+/// to the registry adapter, which can also recognize third-party ingredients.
+priv fn validate_recipes(book: RecipeBook) -> Result<(), str> {
+    if book.recipes.is_empty() || book.recipes.len() > 4096 { return .Err("expected 1 to 4096 recipes") }
+    let ids = Set.new<str>()
+    let foods = Map.new<str, u32>()
+    let vessels = vanilla_vessels()
+    for i in 0..book.recipes.len() {
+        let r: view Recipe = book.recipes[i]
+        if !ids.insert(r.id.clone()) { return .Err("recipes[$i] repeats id ${r.id}") }
+        if bind_formula(mut vessels, r) is .Err(why) { return .Err("recipes[$i] ${r.id} $why") }
+        if foods.lookup_str(r.output) is .Some(value) && value != r.nutrition {
+            return .Err("${r.id} changes nutrition for ${r.output}")
+        }
+        foods.insert(r.output.clone(), r.nutrition)
+    }
+    .Ok(())
+}
+
+pub fn decode_recipes(text: str) -> Result<RecipeBook, str> {
+    if text.len() > 4_194_304 { return .Err("recipes.json exceeds 4 MiB") }
+    match try std.json.decode<RecipeBook>(text) {
+        .Err(error) => .Err("recipes.json ${error.format_in(text)}")
+        .Ok(book) => {
+            validate_recipes(book)?
+            .Ok(move book)
+        }
+    }
+}
+
+pub fn check_recipe_references(r: Recipe, known: str -> bool) -> Result<(), str> from { known } {
+    if !known(r.output) { return .Err("${r.id} unknown output ${r.output}") }
+    if !r.container.is_empty() && !known(r.container) { return .Err("${r.id} unknown container ${r.container}") }
+    for row in r.inputs {
+        if !known(row.item) { return .Err("${r.id} unknown input ${row.item}") }
+        if !row.returns.is_empty() && !known(row.returns) { return .Err("${r.id} unknown return ${row.returns}") }
+        for item in row.substitutes { if !known(item) { return .Err("${r.id} unknown substitute $item") } }
+    }
+    for p in r.byproducts { if !known(p.item) { return .Err("${r.id} unknown byproduct ${p.item}") } }
+    .Ok(())
+}

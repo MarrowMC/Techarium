@@ -1,0 +1,250 @@
+namespace techarium
+
+/// Resolve the exact selected item. An unknown stack must never count as an
+/// empty hand when deciding whether to pick, plant or withdraw.
+fn held_item(pid: u32, items: Map<u64, str>) -> Result<str, str> needs { marrow.WorldRead } {
+    let slot = marrow.WorldRead.player_selected_slot(pid.to_u64())
+    if slot > marrow.PLAYER_MAX_HOTBAR_SLOT { return .Err("Select a hotbar slot.") }
+    let held = marrow.WorldRead.player_slot_get(pid, slot.to_u16())
+    if marrow.stack_handle_is_empty(held) { return .Ok("") }
+    let .Some(id) = items.lookup(held.key.bits) else { return .Err("Wait for the held item to register.") }
+    .Ok(move id)
+}
+
+priv fn hand_hash(item: str) -> Result<u64, str> {
+    if !farm.hand_item_valid(item) { return .Err("Expected a namespaced item ID") }
+    let hash = std.hash.xxh64(item, 0u64)
+    if hash == 0 { return .Err("Invalid item ID") }
+    .Ok(hash)
+}
+
+priv fn registered_limit(hash: u64) -> u32 needs { marrow.WorldRead } {
+    let .Some(details) = marrow.WorldRead.item_details_for(hash, 0u32) else { return 0 }
+    if details.max_stack > marrow.ITEM_DEFAULT_MAX_STACK_CAP.to_u32() { return 0 }
+    details.max_stack
+}
+
+/// Query the registered default stack, including its built-in components.
+/// Unknown or unavailable definitions have no safe withdrawal size.
+pub fn maximum_stack(item: str) -> u32 needs { marrow.WorldRead } {
+    let .Ok(hash) = hand_hash(item) else { return 0 }
+    registered_limit(hash)
+}
+
+/// Re-read the selected stack when paying. Never spend a matching stack
+/// elsewhere or strip a component patch, including an opaque meta ID.
+priv fn payment(pid: u32, item: str, count: u32)
+    -> Result<(u64, marrow.StackHandle, marrow.StackHandle), str> needs { marrow.WorldRead } {
+    if pid == 0 || count == 0 { return .Err("Expected a player and a positive quantity") }
+    let hash = hand_hash(item)?
+    let selected = marrow.WorldRead.player_selected_slot(pid.to_u64())
+    if selected > marrow.PLAYER_MAX_HOTBAR_SLOT { return .Err("Select a hotbar slot") }
+    let slot = selected.to_u64()
+    let stack = marrow.WorldRead.player_slot_get(pid, slot.to_u16())
+    if stack.key.bits != hash || stack.amount < count.to_i64() { return .Err("Hold ${count} x ${item}") }
+    if stack.aux_val != 0 { return .Err("Use plain ${item} without custom components") }
+    if stack.amount > registered_limit(hash).to_i64() { return .Err("Could not verify the stack size for ${item}.") }
+    let rest = stack
+    rest.amount -= count.to_i64()
+    if rest.amount == 0 { rest = marrow.stack_handle_empty() }
+    .Ok((slot, stack, rest))
+}
+
+pub fn debit_held(pid: u32, item: str, count: u32, mut hand: farm.HandJournal)
+    -> Result<(), str> needs { marrow.WorldRead, marrow.WorldWrite } {
+    let (slot, stack, rest) = payment(pid, item, count)?
+    let before = [marrow.stack_handle_empty(); 36]
+    before[slot] = stack
+    let after = before
+    after[slot] = rest
+    let actor = prepare_hand(pid, hand, before, after)?
+    if !queue_hand(pid, actor, slot, item, stack, after[slot], mut hand) { return .Err("Inventory refused the payment") }
+    .Ok(())
+}
+
+// Only hotbar and main storage. Armor, offhand and cursor are never targets.
+priv fn hand_slots(pid: u32) -> [marrow.StackHandle; 36] needs { marrow.WorldRead } {
+    let slots = [marrow.stack_handle_empty(); 36]
+    for i in 0..slots.len() { slots[i] = marrow.WorldRead.player_slot_get(pid, i.to_u16()) }
+    slots
+}
+
+priv fn plain_room(stack: marrow.StackHandle, hash: u64, limit: i64) -> i64 {
+    if stack.key.bits != hash || stack.aux_val != 0 || stack.amount <= 0 || stack.amount >= limit { return 0 }
+    limit - stack.amount
+}
+
+@derive(Copy, Eq)
+priv enum HandPlacement { OneSlot, LeaveSpaceForSeeds, AnySlot }
+
+// Plan on one shared copy so two types cannot both claim the last empty slot.
+// Use a complete merge first. Split only when we have a recovery destination.
+priv fn plan_credit(mut slots: [marrow.StackHandle], item: str, count: i64, mode: HandPlacement) -> Result<(), str>
+    needs { marrow.WorldRead } {
+    let hash = hand_hash(item)?
+    let limit = registered_limit(hash).to_i64()
+    if limit == 0 { return .Err("Unknown item ${item}") }
+    let room = 0i64
+    for i in 0..slots.len() {
+        let space = plain_room(slots[i], hash, limit)
+        if space >= count {
+            slots[i].amount += count
+            return .Ok(())
+        }
+        room += space
+    }
+
+    // Keep spare empty slots for a second line. On the final line prefer
+    // one fresh stack to many fragmentary writes.
+    let left = count
+    if mode != .LeaveSpaceForSeeds || left > room {
+        for i in 0..slots.len() {
+            if slots[i] != marrow.stack_handle_empty() { continue }
+            if mode == .OneSlot && left > limit { break }
+            let units = std.num.min(left, limit)
+            slots[i].key.bits = hash
+            slots[i].amount = units
+            left -= units
+            if left == 0 { return .Ok(()) }
+            if left <= room { break }
+        }
+    }
+    if mode == .OneSlot { return .Err("Free one slot for ${count} x ${item} or request fewer") }
+    if room < left { return .Err("Make room for ${count} x ${item}") }
+    for i in 0..slots.len() {
+        let units = std.num.min(plain_room(slots[i], hash, limit), left)
+        slots[i].amount += units
+        left -= units
+        if left == 0 { return .Ok(()) }
+    }
+    .Err("Make room for ${count} x ${item}")
+}
+
+/// Exactly one accepted slot write or no change. A plain withdrawal has no
+/// recovery destination, so fragmented space alone cannot satisfy it.
+pub fn credit_item(pid: u32, item: str, count: u32, mut hand: farm.HandJournal)
+    -> Result<(), str> needs { marrow.WorldRead, marrow.WorldWrite } {
+    if pid == 0 || count == 0 { return .Err("Expected a player and a positive quantity") }
+    let before = hand_slots(pid)
+    let after = before
+    plan_credit(mut after, item, count.to_i64(), .OneSlot)?
+    let actor = prepare_hand(pid, hand, before, after)?
+    for i in 0..after.len() {
+        if before[i] == after[i] { continue }
+        if !queue_hand(pid, actor, i, item, before[i], after[i], mut hand) { return .Err("Inventory refused ${item}") }
+        return .Ok(())
+    }
+    .Err("No slot for ${item}")
+}
+
+/// Quote both sides against one inventory snapshot. A hand receipt describes
+/// one item per slot, so reserve a separate destination before paying. If
+/// Marrow accepts only the debit, the gate owes exactly the quoted goods.
+fn exchange_held(pid: u32, price: farm.Product, goods: farm.Product, mut gate: farm.Stock, mut hand: farm.HandJournal)
+    -> Result<bool, str> needs { marrow.WorldRead, marrow.WorldWrite } {
+    if goods.item == price.item || goods.count == 0 { return .Err("Invalid trade.") }
+    let (slot, stack, rest) = payment(pid, price.item, price.count)?
+    let before = hand_slots(pid)
+    if before[slot] != stack { return .Err("Your payment changed. Check the selected slot.") }
+    let after = before
+    plan_credit(mut after, goods.item, goods.count.to_i64(), .OneSlot)?
+    after[slot] = rest
+    let actor = prepare_hand(pid, hand, before, after)?
+    farm.validate_stock(gate)?
+    let backup = gate.clone()
+    if !farm.stock_add(mut backup, goods.item, goods.count) { return .Err("Collect waiting goods from the gate first.") }
+    for i in 0..after.len() {
+        if i == slot || before[i] == after[i] { continue }
+        if !queue_hand(pid, actor, slot, price.item, stack, rest, mut hand) { return .Err("Inventory refused the payment.") }
+        if queue_hand(pid, actor, i, goods.item, before[i], after[i], mut hand) { return .Ok(true) }
+        gate = move backup
+        return .Ok(false)
+    }
+    .Err("No room for the purchase.")
+}
+
+/// Commit the harvest only on Ok. Marrow 0.3.25 queues one slot at a time.
+/// Preflight the complete yield, including room to recover every unpaid unit
+/// if the queue refuses a later write. Err leaves both destinations untouched.
+pub fn pay_harvest(pid: u32, produce: str, count: u32, seed: str, seeds: u32, mut remainder: farm.Stock, mut hand: farm.HandJournal)
+    -> Result<(), str> needs { marrow.WorldRead, marrow.WorldWrite } {
+    if pid == 0 || count == 0 { return .Err("Expected a player and a positive harvest") }
+    let before = hand_slots(pid)
+    let after = before
+    if seeds == 0 || seed == produce {
+        plan_credit(mut after, produce, count.to_i64() + seeds.to_i64(), .AnySlot)?
+    } else {
+        plan_credit(mut after, produce, count.to_i64(), .AnySlot)?
+        if plan_credit(mut after, seed, seeds.to_i64(), .AnySlot) is .Err(_) {
+            // Only fragment the produce if seeds need the spare empty slot.
+            after = before
+            plan_credit(mut after, produce, count.to_i64(), .LeaveSpaceForSeeds)?
+            plan_credit(mut after, seed, seeds.to_i64(), .AnySlot)?
+        }
+    }
+
+    // Pay the largest delta first to minimize the required recovery space.
+    let first = 0u64
+    let largest = 0i64
+    for i in 0..after.len() {
+        let units = after[i].amount - before[i].amount
+        if units > largest { first = i; largest = units }
+    }
+    if largest == 0 { return .Err("No harvest to collect") }
+    let actor = prepare_hand(pid, hand, before, after)?
+    let hash = std.hash.xxh64(produce, 0u64)
+    let primary = if after[first].key.bits == hash { produce } else { seed }
+    if largest == count.to_i64() + seeds.to_i64() {
+        if !queue_hand(pid, actor, first, primary, before[first], after[first], mut hand) {
+            return .Err("Inventory refused the harvest")
+        }
+        return .Ok(())
+    }
+
+    farm.validate_stock(remainder)?
+    let recovery = remainder.clone()
+    for i in 0..after.len() {
+        if i == first || before[i] == after[i] { continue }
+        let item = if after[i].key.bits == hash { produce } else { seed }
+        let units = (after[i].amount - before[i].amount).to_u32()
+        if !farm.stock_add(mut recovery, item, units) { return .Err("Make room at the gate for harvest recovery") }
+    }
+    if !queue_hand(pid, actor, first, primary, before[first], after[first], mut hand) {
+        return .Err("Inventory refused the harvest")
+    }
+    for i in 0..after.len() {
+        if i == first || before[i] == after[i] { continue }
+        let item = if after[i].key.bits == hash { produce } else { seed }
+        let units = (after[i].amount - before[i].amount).to_u32()
+        let next = recovery.clone()
+        if !farm.stock_take(mut next, item, units) || !queue_hand(pid, actor, i, item, before[i], after[i], mut hand) {
+            // An attempted rollback would need the same queue that just failed.
+            remainder = move recovery
+            return .Ok(())
+        }
+        recovery = move next
+    }
+    .Ok(())
+}
+
+/// Stage storage first so a full or locked crate cannot consume the hand.
+pub fn crate_deposit(pid: u32, mut stock: farm.Stock, item: str, count: u32, mut hand: farm.HandJournal) -> Result<(), str>
+    needs { marrow.WorldRead, marrow.WorldWrite } {
+    farm.validate_stock(stock)?
+    let next = stock.clone()
+    if !farm.stock_add(mut next, item, count) { return .Err("Crate cannot accept ${count} x ${item}") }
+    debit_held(pid, item, count, mut hand)?
+    stock = move next
+    .Ok(())
+}
+
+/// The matching stock debit and accepted slot intent travel in one plot save.
+pub fn crate_withdraw(pid: u32, mut stock: farm.Stock, item: str, count: u32, mut hand: farm.HandJournal) -> Result<(), str>
+    needs { marrow.WorldRead, marrow.WorldWrite } {
+    farm.validate_stock(stock)?
+    let next = stock.clone()
+    if !farm.stock_take(mut next, item, count) { return .Err("Crate cannot release ${count} x ${item}") }
+    credit_item(pid, item, count, mut hand)?
+    stock = move next
+    .Ok(())
+}

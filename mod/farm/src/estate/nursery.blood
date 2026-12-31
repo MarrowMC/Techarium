@@ -1,0 +1,119 @@
+namespace farm
+
+/// One paid nursery plant. Keep only stable identities, the recoverable
+/// planting material and the donor traits, never a second crop definition.
+@derive(Eq, std.Json)
+pub struct Graft {
+    pub root: str
+    pub donor: str
+    pub habit: str
+    pub planting_item: str
+    pub donor_ticks: u32
+    pub donor_yield: u32
+}
+
+// Relative speed and productivity each supply up to 1/16 of the root's first
+// cycle before bed bonuses. Widen before arithmetic, even at u32.MAX ticks.
+// Reject a zero benefit before charging, including for short custom cycles.
+priv fn nursery_work(root: Crop, donor_ticks: u32, donor_yield: u32) -> Result<u64, str> {
+    if root.growth_ticks == 0 || root.max_yield == 0 || root.max_yield > 64
+        || donor_ticks == 0 || donor_yield == 0 || donor_yield > 64 {
+        return .Err("Check the growth periods and yields of the nursery parents.")
+    }
+    let duration = root.growth_ticks.to_u64()
+    let vigor = 100 * duration / (duration + donor_ticks.to_u64())
+    let fertility = 100 * donor_yield.to_u64() / (root.max_yield + donor_yield).to_u64()
+    let work = duration * (vigor + fertility) / 1600
+    if work == 0 { return .Err("These parents give no head start. Choose a different pair.") }
+    .Ok(work)
+}
+
+/// The first parent determines the crop, produce and growing requirements.
+/// Pass resolved definitions from the active catalog, in the player's order.
+pub fn graft(mut estate: Estate, mut pantry: Stock, inputs: EstateInputs, root: Crop, donor: Crop, now: u64) -> Result<(), str> {
+    let r = estate.rules
+    r.validate()?
+    if r.graft_ticks == 0 { return .Err("Grafting is disabled in this pack.") }
+    if inputs.nurseries == 0 { return .Err("Place a nursery inside the plot.") }
+    if inputs.water == 0 { return .Err("Supply the nursery with water.") }
+    if r.graft_needs_bees && !estate_pollinates(estate, inputs) {
+        return .Err("Bring flowers and an occupied apiary within reach of the nursery.")
+    }
+    if estate.nursery is .Some(held) { return .Err("Plant the waiting ${held.root} graft first.") }
+    if (last_collection(estate) ?? 0) > now { return .Err("The estate clock is ahead of this request.") }
+    if !estate_due(estate.grafted, r.graft_ticks, now) { return .Err("The nursery is still recovering.") }
+    if !root.enabled || !donor.enabled { return .Err("Choose two enabled crops.") }
+    if root.id == donor.id || root.habit != donor.habit || root.habit.is_empty() {
+        return .Err("Choose two different crops with the same growth habit.")
+    }
+    if root.id.is_empty() || donor.id.is_empty() || root.planting_item.is_empty() || donor.planting_item.is_empty() {
+        return .Err("The nursery needs valid parent definitions.")
+    }
+    let _ = nursery_work(root, donor.growth_ticks, donor.max_yield)?
+    if pantry.locked { return .Err("Unlock the pantry to supply the nursery.") }
+    // Draw in order on a draft. Two definitions can have the same planting
+    // item, or a pack can use compost as one of the planting materials.
+    let draft = pantry.clone()
+    for material in [root.planting_item.clone(), donor.planting_item.clone()] {
+        if !stock_take(mut draft, material, 1) { return .Err("Supply one more $material.") }
+    }
+    if !stock_take(mut draft, "techarium:compost", r.compost_per_graft) {
+        return .Err("Supply ${r.compost_per_graft} compost for the nursery.")
+    }
+    let seedling = Graft {
+        root: root.id.clone(), donor: donor.id.clone(), habit: root.habit.clone(),
+        planting_item: root.planting_item.clone(), donor_ticks: donor.growth_ticks,
+        donor_yield: donor.max_yield
+    }
+    pantry = move draft
+    estate.nursery = .Some(move seedling)
+    estate.grafted = .Some(now)
+    .Ok(())
+}
+
+/// Nursery grafting promotes the root plot strain by one grade toward the
+/// donor strain when the pack allows grades. Keeps the root focus unless the
+/// root is still Wild, when the donor focus carries over.
+pub fn graft_promoted_strain(root_strain: Strain, donor_strain: Strain, agronomy: AgronomyRules) -> Strain {
+    if !agronomy.allow_grades || agronomy.grade_max == 0 {
+        return root_strain
+    }
+    if donor_strain.grade <= root_strain.grade {
+        return root_strain
+    }
+    let capped = std.num.min(donor_strain.grade, agronomy.grade_max)
+    let next_grade = std.num.min(root_strain.grade + 1u8, capped)
+    if next_grade <= root_strain.grade {
+        return root_strain
+    }
+    let focus = if root_strain.grade == 0 { donor_strain.focus } else { root_strain.focus }
+    Strain { grade: next_grade, focus }
+}
+
+/// Substitute for sow and its normal planting cost. Check a fresh bed before
+/// spending the seedling. Each fruit site on this one plant starts alike.
+fn sow_graft(mut estate: Estate, root: Crop, bed: Bed) -> Result<Plant, str> {
+    let .Some(held) = estate.nursery else { return .Err("The nursery is empty.") }
+    if held.root != root.id || held.habit != root.habit || held.planting_item != root.planting_item {
+        return .Err("Use the original ${held.root} planting material.")
+    }
+    let start = nursery_work(root, held.donor_ticks, held.donor_yield)?
+    let issue = growth_issue(root, bed)
+    if !issue.is_empty() { return .Err(move issue) }
+    // Credit the paid start through the crop's own care and progress rules.
+    let plant = sow(root)
+    grow(mut plant, root, bed, start)
+    estate.nursery = .None
+    .Ok(move plant)
+}
+
+/// Reclaim the rootstock if a player changes plans or a pack removes the
+/// variety. The used scion and compost are spent. Keep the slot if it won't fit.
+pub fn reclaim_graft(mut estate: Estate, mut pantry: Stock) -> Result<(), str> {
+    let .Some(held) = estate.nursery else { return .Err("The nursery is empty.") }
+    if !stock_add(mut pantry, held.planting_item, 1) {
+        return .Err("Free room in an unlocked pantry for ${held.planting_item}.")
+    }
+    estate.nursery = .None
+    .Ok(())
+}
