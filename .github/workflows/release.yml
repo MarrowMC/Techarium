@@ -1,0 +1,286 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag matching mod/marrow.blood version (for example v0.2.0-alpha.1)'
+        required: true
+        type: string
+      publish:
+        description: 'Publish immediately instead of staging a draft release (requires tag permission)'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.event.inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  BLOOD_VERSION: '0.0.28'
+  BLOOD_LINUX_X86_64_SHA256: '6722f48ec0407017595c0539682077132385607710f1657e3766884a6483365b'
+  MARROW_VERSION: '0.3.25'
+  MARROW_SDK_SHA256: '99ddaa1dbebaa2a776c8c76a71a45a2ed8a2540555c00374d5346bb87a0c1139'
+  MARROW_LINUX_X86_64_SHA256: 'e1ab2c0b3d9ec21ba1e53e7419cd90de4b186dc97e608fa9457e1e0cff6dbf04'
+  MC_VERSION: '26.4.1'
+
+jobs:
+  verify-tag:
+    name: Verify tag and manifest versions
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.ver.outputs.tag }}
+      version: ${{ steps.ver.outputs.version }}
+      prerelease: ${{ steps.ver.outputs.prerelease }}
+      should_publish: ${{ steps.ver.outputs.should_publish }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - id: ver
+        name: Validate SemVer tag against mod/marrow.blood
+        shell: bash
+        env:
+          RAW_TAG: ${{ github.event.inputs.tag || github.ref_name }}
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_PUBLISH: ${{ github.event.inputs.publish }}
+        run: |
+          set -euo pipefail
+          tag="$RAW_TAG"
+          if [[ ! "$tag" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Tag '$tag' is not valid SemVer (expected vMAJOR.MINOR.PATCH[-pre])."
+            exit 1
+          fi
+          base_ver="${BASH_REMATCH[1]}"
+          full_ver="${tag#v}"
+          mod_ver="$(sed -n 's/^[[:space:]]*version:[[:space:]]*"\([^"]*\)".*/\1/p' mod/marrow.blood | head -n1)"
+          ws_blood="$(sed -n 's/^[[:space:]]*toolchain:[[:space:]]*"\([^"]*\)".*/\1/p' workspace.blood | head -n1)"
+          if [[ "$mod_ver" != "$base_ver" ]]; then
+            echo "::error::Tag base version '$base_ver' does not match mod/marrow.blood version '$mod_ver'."
+            exit 1
+          fi
+          if [[ "$ws_blood" != "$BLOOD_VERSION" ]]; then
+            echo "::error::Workflow BLOOD_VERSION '$BLOOD_VERSION' does not match workspace.blood toolchain '$ws_blood'."
+            exit 1
+          fi
+          prerelease="false"
+          if [[ "$full_ver" == *-* ]]; then
+            prerelease="true"
+          fi
+          should_publish="false"
+          if [[ "$EVENT_NAME" == "push" || "$INPUT_PUBLISH" == "true" ]]; then
+            should_publish="true"
+          fi
+          {
+            echo "tag=$tag"
+            echo "version=$full_ver"
+            echo "prerelease=$prerelease"
+            echo "should_publish=$should_publish"
+          } >> "$GITHUB_OUTPUT"
+          echo "Verified tag=$tag version=$full_ver prerelease=$prerelease should_publish=$should_publish"
+
+  build:
+    name: Verify and package (linux-x86_64 + source + SDK layers)
+    needs: verify-tag
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      BLOOD_TOOLCHAIN: local
+      BLOOD_TOOLCHAIN_AUTO: '0'
+      BLOOD_NO_VERDICT_CACHE: '1'
+      NO_COLOR: '1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Cache pinned toolchain archives
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ${{ runner.temp }}/downloads
+          key: techarium-rel-dl-${{ env.BLOOD_LINUX_X86_64_SHA256 }}-${{ env.MARROW_SDK_SHA256 }}-${{ env.MARROW_LINUX_X86_64_SHA256 }}-${{ env.MC_VERSION }}
+
+      - name: Install pinned Blood, Marrow SDK, and Minecraft client index
+        shell: bash
+        run: |
+          set -euo pipefail
+          dl="$RUNNER_TEMP/downloads"
+          mkdir -p "$dl"
+
+          blood_tgz="$dl/blood-${BLOOD_VERSION}-linux-x86_64.tar.gz"
+          if [[ ! -f "$blood_tgz" ]]; then
+            curl -fsSL --retry 3 -o "$blood_tgz" \
+              "https://github.com/anomalyco/blood/releases/download/v${BLOOD_VERSION}/blood-${BLOOD_VERSION}-linux-x86_64.tar.gz"
+          fi
+          echo "${BLOOD_LINUX_X86_64_SHA256}  ${blood_tgz}" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/blood"
+          tar -xzf "$blood_tgz" -C "$RUNNER_TEMP/blood"
+          chmod +x "$RUNNER_TEMP/blood/blood"
+
+          sdk_tgz="$dl/marrow-sdk-v${MARROW_VERSION}.tar.gz"
+          if [[ ! -f "$sdk_tgz" ]]; then
+            curl -fsSL --retry 3 -o "$sdk_tgz" \
+              "https://github.com/MarrowMC/marrow/releases/download/v${MARROW_VERSION}/marrow-sdk-v${MARROW_VERSION}.tar.gz"
+          fi
+          echo "${MARROW_SDK_SHA256}  ${sdk_tgz}" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/marrow-sdk/dist"
+          tar -xzf "$sdk_tgz" -C "$RUNNER_TEMP/marrow-sdk"
+
+          cli_tgz="$dl/marrow-v${MARROW_VERSION}-linux-x86_64.tar.gz"
+          if [[ ! -f "$cli_tgz" ]]; then
+            curl -fsSL --retry 3 -o "$cli_tgz" \
+              "https://github.com/MarrowMC/marrow/releases/download/v${MARROW_VERSION}/marrow-v${MARROW_VERSION}-linux-x86_64.tar.gz"
+          fi
+          echo "${MARROW_LINUX_X86_64_SHA256}  ${cli_tgz}" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/marrow-cli"
+          tar -xzf "$cli_tgz" -C "$RUNNER_TEMP/marrow-cli"
+          cp "$RUNNER_TEMP/marrow-cli/bin/marrow" "$RUNNER_TEMP/marrow-sdk/dist/marrow"
+          chmod +x "$RUNNER_TEMP/marrow-sdk/dist/marrow"
+
+          prism="$RUNNER_TEMP/prism"
+          mc_jar="$prism/libraries/com/mojang/minecraft/${MC_VERSION}/minecraft-${MC_VERSION}-client.jar"
+          mkdir -p "$(dirname "$mc_jar")"
+          if [[ ! -f "$dl/minecraft-${MC_VERSION}-client.jar" ]]; then
+            ver_url="$(curl -fsSL --retry 3 https://piston-meta.mojang.com/mc/game/version_manifest_v2.json \
+              | jq -er --arg v "$MC_VERSION" '.versions[] | select(.id == $v) | .url')"
+            ver_json="$(curl -fsSL --retry 3 "$ver_url")"
+            client_url="$(printf '%s' "$ver_json" | jq -er '.downloads.client.url')"
+            client_sha1="$(printf '%s' "$ver_json" | jq -er '.downloads.client.sha1')"
+            curl -fsSL --retry 3 -o "$dl/minecraft-${MC_VERSION}-client.jar" "$client_url"
+            echo "${client_sha1}  $dl/minecraft-${MC_VERSION}-client.jar" | sha1sum -c -
+          fi
+          cp "$dl/minecraft-${MC_VERSION}-client.jar" "$mc_jar"
+
+          {
+            echo "MARROW_BLOOD=$RUNNER_TEMP/blood/blood"
+            echo "BLOOD_STD_STORE=$RUNNER_TEMP/blood/std-store"
+            echo "MARROW_SDK=$RUNNER_TEMP/marrow-sdk"
+            echo "MARROW_PRISM_DIR=$prism"
+          } >> "$GITHUB_ENV"
+          echo "$RUNNER_TEMP/blood" >> "$GITHUB_PATH"
+          echo "$RUNNER_TEMP/marrow-sdk/dist" >> "$GITHUB_PATH"
+
+      - name: Run Blood checks, tests, dead-code lint, and strict staging gate
+        shell: bash
+        run: |
+          set -euo pipefail
+          source tools/env.sh
+          blood check --all-errors
+          blood test
+          lint_out="$(blood lint --dead farm kit catalog pack registry verify release farm_art farmer_art ui_art items proof showcase cli almanac)"
+          printf '%s\n' "$lint_out" | tail -n 20
+          printf '%s\n' "$lint_out" | grep -q 'total: 0 dead (0 lines)'
+          bash tools/check.sh --stage --source --strict
+          (cd .toolchain/source && "$MARROW_BLOOD" test mod)
+
+      - name: Build native image, source bundle, and SDK layers
+        shell: bash
+        run: |
+          set -euo pipefail
+          source tools/env.sh
+          ensure_tools
+          .toolchain/techarium-tools distribute --native --layers
+          (cd dist && sha256sum -c techarium.sha256 techarium-linux-x86_64.zip.sha256 techarium-source.zip.sha256)
+
+          out="$RUNNER_TEMP/release-bundle"
+          mkdir -p "$out"
+          cp dist/techarium-source.zip dist/techarium-source.zip.sha256 "$out/"
+          cp dist/techarium-linux-x86_64.zip dist/techarium-linux-x86_64.zip.sha256 "$out/"
+          cp dist/techarium.sha256 dist/SHA256SUMS.txt "$out/"
+          cp dist/techarium-almanac.json dist/techarium-quests.json "$out/"
+          cp dist/techarium-layers/techarium-*.marrow \
+             dist/techarium-layers/techarium-assets-*.zip \
+             dist/techarium-layers/echo-*.marrow \
+             "$out/"
+          ls -lh "$out"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-bundle
+          path: ${{ runner.temp }}/release-bundle/*
+          if-no-files-found: error
+
+  publish:
+    name: Stage or publish GitHub Release
+    needs: [verify-tag, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: release-bundle
+          path: release-in
+
+      - name: Upload assets and update GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ needs.verify-tag.outputs.tag }}
+          VERSION: ${{ needs.verify-tag.outputs.version }}
+          PRERELEASE: ${{ needs.verify-tag.outputs.prerelease }}
+          SHOULD_PUBLISH: ${{ needs.verify-tag.outputs.should_publish }}
+          TARGET_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          cd release-in
+          sha256sum -c techarium-source.zip.sha256 techarium-linux-x86_64.zip.sha256
+          clot_sha="$(awk '{print $1}' techarium.sha256)"
+          rm -f techarium.sha256
+
+          notes="$RUNNER_TEMP/release-notes.md"
+          printf '%s\n' \
+            "Techarium **${TAG}** for Minecraft Java **${MC_VERSION}** on Marrow **${MARROW_VERSION}** (Blood \`${BLOOD_VERSION}\`, Echo \`0.4.0\`, Vessel \`0.0.3\`)." \
+            "" \
+            "- Native x86_64 Linux pack image \`techarium.clot\` SHA-256: \`${clot_sha}\`" \
+            "- Cross-platform source bundle: \`techarium-source.zip\`" \
+            "- Individual SDK layers: \`techarium-*.marrow\`, \`techarium-assets-*.zip\`, and \`echo-0.4.0.marrow\`" \
+            "- Full installation instructions: [\`docs/install.md\`](https://github.com/${REPO}/blob/${TARGET_SHA}/docs/install.md)" \
+            > "$notes"
+
+          if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
+            echo "Updating existing release for $TAG"
+            gh release upload "$TAG" --repo "$REPO" --clobber \
+              techarium-source.zip \
+              techarium-source.zip.sha256 \
+              techarium-linux-x86_64.zip \
+              techarium-linux-x86_64.zip.sha256 \
+              techarium-almanac.json \
+              techarium-quests.json \
+              techarium-*.marrow \
+              techarium-assets-*.zip \
+              echo-*.marrow
+            if [[ "$SHOULD_PUBLISH" == "true" ]]; then
+              gh release edit "$TAG" --repo "$REPO" --draft=false
+            fi
+          else
+            flags=(--repo "$REPO" --target "$TARGET_SHA" --title "Techarium ${TAG}" --notes-file "$notes")
+            if [[ "$PRERELEASE" == "true" ]]; then
+              flags+=(--prerelease)
+            fi
+            if [[ "$SHOULD_PUBLISH" != "true" ]]; then
+              flags+=(--draft)
+            fi
+            gh release create "$TAG" "${flags[@]}" \
+              techarium-source.zip \
+              techarium-source.zip.sha256 \
+              techarium-linux-x86_64.zip \
+              techarium-linux-x86_64.zip.sha256 \
+              SHA256SUMS.txt \
+              techarium-almanac.json \
+              techarium-quests.json \
+              techarium-*.marrow \
+              techarium-assets-*.zip \
+              echo-*.marrow
+          fi
