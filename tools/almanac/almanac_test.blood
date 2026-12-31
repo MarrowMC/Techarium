@@ -30,10 +30,13 @@ test "almanac valid export matches load_almanac exactly" {
             }
         }
         // Freeze the shipped catalog shape: 106 total crops (4 disabled),
-        // 79 recipes, standalone rules.
+        // 81 base recipes (including Wave 3 feeds), standalone rules.
         assert book.crops.crops.len() == 106u64
-        assert book.recipes.recipes.len() == 79u64
+        assert book.recipes.recipes.len() == 81u64
         assert book.rules.id == "techarium:standalone"
+        assert book.rules.estate.milk_ticks == 1200u32
+        assert book.rules.estate.catch_ticks == 1200u32
+        assert book.rules.estate.graft_ticks == 1200u32
         assert book.crops.crops[0].id == "techarium:potato"
         assert book.crops.crops[0].habit == "root"
         assert book.recipes.recipes[0].id == "techarium:baked_potato"
@@ -43,7 +46,7 @@ test "almanac valid export matches load_almanac exactly" {
             rules: move book.rules, crops: move book.crops.crops, recipes: move book.recipes.recipes
         }
         assert resolved.crops.len() == 106u64
-        assert resolved.recipes.len() == 79u64
+        assert resolved.recipes.len() == 81u64
         assert resolved.rules.id == "techarium:standalone"
         let text: str = std.json.encode(resolved)
         assert text.len() > 1000u64
@@ -66,7 +69,7 @@ test "almanac valid export matches load_almanac exactly" {
         }
         assert back.rules.id == "techarium:standalone"
         assert back.crops.len() == 106u64
-        assert back.recipes.len() == 79u64
+        assert back.recipes.len() == 81u64
         assert back.crops[0].id == "techarium:potato"
         assert back.recipes[0].id == "techarium:baked_potato"
         // Structural shape: exactly rules/crops/recipes at the top level.

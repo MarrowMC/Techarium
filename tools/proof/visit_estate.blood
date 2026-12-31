@@ -1,0 +1,205 @@
+namespace proof
+
+// Live Wave 3 Living Estate proof phase: place Feeding Trough, Fishery, and
+// Plant Nursery on Sunfield, cook animal_feed and fish_feed, summon live
+// livestock/bees/fish, verify real tend_estate pantry payouts (milk+compost,
+// wool, egg, honey+honeycomb, cod), inspect estate blocks and /techarium estate,
+// and prove nursery grafting + Farm Wrench planting + strain promotion.
+
+priv fn est_trough_pos() -> Pos3 {
+    pos_of(2i64, -60i64, 1i64)
+}
+
+priv fn est_fishery_pos() -> Pos3 {
+    pos_of(5i64, -60i64, 1i64)
+}
+
+priv fn est_nursery_pos() -> Pos3 {
+    pos_of(6i64, -60i64, 1i64)
+}
+
+priv fn est_probes() -> Vec<Pos3> {
+    // est_fishery_pos() reuses cul_bench_pos() (5,-60,1), already registered in cul_probes().
+    let out: Vec<Pos3> = Vec.new<Pos3>()
+    out.push(est_trough_pos())
+    out.push(est_nursery_pos())
+    out
+}
+
+priv fn est_wait_stock(mut live: Live, item: str, want: i64) -> i64 needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { kit.ToolError } {
+    let deadline: u64 = poll_deadline(25u64)
+    loop {
+        let have: i64 = stock_of(mut live, "pantry", item)?
+        if have >= want {
+            break have
+        }
+        if poll_expired(deadline) {
+            fail kit.tool_err("Estate pantry payout for $item >= $want timed out (got $have)")
+        }
+        let _ = live_wait_ticks(mut live, 10i64)?
+    }
+}
+
+priv fn est_inspect(mut live: Live, x: f64, z: f64, yaw: f64, pitch: f64, p: Pos3, expect: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { kit.ToolError } {
+    live_teleport(mut live, x, -60.0, z, yaw, pitch)?
+    live_slot(mut live, 7i64)?
+    let _ = live_wait_ticks(mut live, 3i64)?
+    visit_command(mut live, "use ${p.x} ${p.y} ${p.z}", .Some(expect.clone()))?
+}
+
+priv fn est_put_held(mut live: Live, item: str, count: i64) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { kit.ToolError } {
+    mkt_select(mut live, .Some(item.clone()))?
+    let before_inv: i64 = live_obs_count(mut live, item)?
+    visit_command(mut live, "put $count", .Some("Stored $count $item"))?
+    let deadline: u64 = poll_deadline(10u64)
+    loop {
+        if live_obs_count(mut live, item)? <= before_inv - count {
+            break
+        }
+        if poll_expired(deadline) {
+            fail kit.tool_err("Depositing $count $item timed out")
+        }
+        poll_tick()
+    }
+    let _ = live_wait_ticks(mut live, 3i64)?
+}
+
+priv fn phase_estate(mut live: Live) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { kit.ToolError } {
+    live_cmd(mut live, "clear @p")?
+    live_cmd(mut live, "gamemode survival @p")?
+    live_teleport(mut live, 4.5, -60.0, 2.5, 180.0, 24.0)?
+
+    // Place Feeding Trough, Fishery, and Plant Nursery along Sunfield's north terrace.
+    cul_give_wait(mut live, "techarium:trough", 1i64)?
+    cul_give_wait(mut live, "techarium:fishery", 1i64)?
+    cul_give_wait(mut live, "techarium:nursery", 1i64)?
+    live_teleport(mut live, 2.5, -60.0, 2.5, 180.0, 40.0)?
+    mkt_select(mut live, .Some("techarium:trough"))?
+    stl_place(mut live, est_trough_pos(), "techarium:trough")?
+    live_teleport(mut live, 5.5, -60.0, 2.5, 180.0, 40.0)?
+    mkt_select(mut live, .Some("techarium:fishery"))?
+    stl_place(mut live, est_fishery_pos(), "techarium:fishery")?
+    live_teleport(mut live, 6.5, -60.0, 2.5, 180.0, 40.0)?
+    mkt_select(mut live, .Some("techarium:nursery"))?
+    stl_place(mut live, est_nursery_pos(), "techarium:nursery")?
+
+    // Cook Mixed Animal Feed (mill) and Pond Fish Feed (counter) before summoning
+    // livestock so plain wheat and seeds stay available for the kitchen recipes.
+    live_cmd(mut live, "clear @p")?
+    let _ = live_wait_ticks(mut live, 3i64)?
+    cul_store(mut live, "minecraft:wheat", 2i64)?
+    cul_store(mut live, "minecraft:carrot", 1i64)?
+    let animal_feed: std.json.Value = kit.parse_json_str(cook_dish(mut live, "animal_feed", "techarium:animal_feed", 4i64)?)?
+    cul_store(mut live, "minecraft:wheat_seeds", 2i64)?
+    cul_store(mut live, "minecraft:kelp", 1i64)?
+    let fish_feed: std.json.Value = kit.parse_json_str(cook_dish(mut live, "fish_feed", "techarium:fish_feed", 4i64)?)?
+
+    // Prepare a 1x1 sunken pond beside the Fishery and summon live estate fauna.
+    live_cmd(mut live, "setblock 7 -61 2 minecraft:water")?
+    live_cmd(mut live, "summon minecraft:cow 3.5 -60.0 3.5 {NoAI:1b,Silent:1b,Tags:[\"techarium_estate_demo\"]}")?
+    live_cmd(mut live, "summon minecraft:sheep 4.6 -60.0 2.7 {NoAI:1b,Silent:1b,Tags:[\"techarium_estate_demo\"]}")?
+    live_cmd(mut live, "summon minecraft:chicken 3.0 -60.0 2.5 {NoAI:1b,Silent:1b,Tags:[\"techarium_estate_demo\"]}")?
+    live_cmd(mut live, "summon minecraft:bee 9.5 -59.0 8.5 {NoAI:1b,Silent:1b,Tags:[\"techarium_estate_demo\"]}")?
+    live_cmd(mut live, "summon minecraft:cod 7.5 -60.7 2.5 {NoAI:1b,Silent:1b,Tags:[\"techarium_estate_demo\"]}")?
+    let _ = live_wait_ticks(mut live, 8i64)?
+
+    // Deposit cooked feeds + vessels into the pantry so live tend_estate collects every branch.
+    // Use est_put_held for vessels because active animals/bees can consume them within 3 ticks.
+    est_put_held(mut live, "techarium:animal_feed", 4i64)?
+    est_put_held(mut live, "techarium:fish_feed", 4i64)?
+    cul_give_wait(mut live, "minecraft:bucket", 1i64)?
+    est_put_held(mut live, "minecraft:bucket", 1i64)?
+    cul_give_wait(mut live, "minecraft:glass_bottle", 1i64)?
+    est_put_held(mut live, "minecraft:glass_bottle", 1i64)?
+
+    // Capture the live estate yard with Trough, Fishery, Nursery, and fauna.
+    live_slot(mut live, 7i64)?
+    live_teleport(mut live, 5.2, -60.0, 5.2, 160.0, 14.0)?
+    live_key(mut live, "f1")?
+    live_wait_frames(mut live, 8i64)?
+    live_shot(mut live, "estate-yard")?
+    live_key(mut live, "f1")?
+
+    // Verify /techarium estate sees all live entities and fixtures.
+    let estate_before: str = visit_command(mut live, "estate", .Some("1 cow, 1 sheep, 1 chicken"))?
+    if !std.text.contains(estate_before, "1 fish") || !std.text.contains(estate_before, "1 bee") {
+        fail kit.tool_err("Estate command missing fish or bee counts: $estate_before")
+    }
+
+    // Wait for real tend_estate payouts across all 5 estate branches.
+    let milk: i64 = est_wait_stock(mut live, "minecraft:milk_bucket", 1i64)?
+    let compost: i64 = est_wait_stock(mut live, "techarium:compost", 1i64)?
+    let wool: i64 = est_wait_stock(mut live, "minecraft:white_wool", 1i64)?
+    let egg: i64 = est_wait_stock(mut live, "minecraft:egg", 1i64)?
+    let honey: i64 = est_wait_stock(mut live, "minecraft:honey_bottle", 1i64)?
+    let comb: i64 = est_wait_stock(mut live, "minecraft:honeycomb", 1i64)?
+    let cod: i64 = est_wait_stock(mut live, "minecraft:cod", 1i64)?
+
+    // Verify live block right-click inspection on all 4 estate fixtures.
+    let trough_card: str = est_inspect(mut live, 2.5, 2.5, 180.0, 28.0, est_trough_pos(), "Trough")?
+    let fishery_card: str = est_inspect(mut live, 5.5, 2.5, 180.0, 28.0, est_fishery_pos(), "Fishery")?
+    let nursery_card: str = est_inspect(mut live, 6.5, 2.5, 180.0, 28.0, est_nursery_pos(), "Plant Nursery")?
+    let apiary_card: str = est_inspect(mut live, 8.5, 8.5, -90.0, 24.0, pos_of(9i64, -60i64, 8i64), "Apiary")?
+
+    // Nursery graft: use the cow-produced compost + carrot (Wild) x potato (Selected Vigorous).
+    live_teleport(mut live, 5.5, -60.0, 2.5, 180.0, 24.0)?
+    live_cmd(mut live, "clear @p")?
+    let _ = live_wait_ticks(mut live, 3i64)?
+    cul_give_wait(mut live, "minecraft:carrot", 1i64)?
+    est_put_held(mut live, "minecraft:carrot", 1i64)?
+    cul_give_wait(mut live, "minecraft:potato", 1i64)?
+    est_put_held(mut live, "minecraft:potato", 1i64)?
+    let graft_reply: str = visit_command(mut live, "graft carrot potato", .Some("Your Carrot graft is paid for"))?
+    let nursery_waiting: str = est_inspect(mut live, 6.5, 2.5, 180.0, 28.0, est_nursery_pos(), "Waiting Carrot")?
+
+    // Plant the waiting graft onto row 3's empty soil bed (6, -61, 3) with a Farm Wrench.
+    cul_give_wait(mut live, "techarium:wrench", 1i64)?
+    mkt_select(mut live, .Some("techarium:wrench"))?
+    live_teleport(mut live, 5.5, -60.0, 3.5, -90.0, 52.0)?
+    live_wait_ticks(mut live, 3i64)?
+    let plant_reply: str = visit_command(mut live, "use 6 -61 3", .Some("Planted Carrot in row 3."))?
+    let bed_deadline: u64 = poll_deadline(10u64)
+    let grafted_block: str = loop {
+        let got: str = live_obs_block(mut live, 6i64, -60i64, 3i64)?
+        if std.text.starts_with(got, "techarium:crop_carrot_") {
+            break got
+        }
+        if poll_expired(bed_deadline) {
+            fail kit.tool_err("Grafted carrot did not appear at (6, -60, 3); saw $got")
+        }
+        poll_tick()
+    }
+    let carrot_strain: str = visit_command(mut live, "strain carrot", .Some("Selected Vigorous Carrot"))?
+
+    // Remove only the temporary demo entities so later tour frames stay clean.
+    live_cmd(mut live, "tp @e[tag=techarium_estate_demo] 0 -200 0")?
+    live_wait_ticks(mut live, 4i64)?
+
+    let shots: Vec<std.json.Value> = Vec.new<std.json.Value>()
+    shots.push(kit.json_str("estate-yard.png"))
+    let payouts: std.json.ObjectBuilder = obj_new()
+    payouts.push("milk_bucket", kit.json_i64(milk))
+    payouts.push("compost", kit.json_i64(compost))
+    payouts.push("white_wool", kit.json_i64(wool))
+    payouts.push("egg", kit.json_i64(egg))
+    payouts.push("honey_bottle", kit.json_i64(honey))
+    payouts.push("honeycomb", kit.json_i64(comb))
+    payouts.push("cod", kit.json_i64(cod))
+
+    let o: std.json.ObjectBuilder = obj_new()
+    o.push("animal_feed", animal_feed)
+    o.push("fish_feed", fish_feed)
+    o.push("estate_report", kit.json_str(estate_before))
+    o.push("payouts", payouts.finish())
+    o.push("trough_card", kit.json_str(trough_card))
+    o.push("fishery_card", kit.json_str(fishery_card))
+    o.push("nursery_card", kit.json_str(nursery_card))
+    o.push("apiary_card", kit.json_str(apiary_card))
+    o.push("graft", kit.json_str(graft_reply))
+    o.push("nursery_waiting", kit.json_str(nursery_waiting))
+    o.push("graft_plant", kit.json_str(plant_reply))
+    o.push("grafted_block", kit.json_str(grafted_block))
+    o.push("carrot_strain", kit.json_str(carrot_strain))
+    o.push("captures", kit.json_list(move shots))
+    obj_finish(move o)
+}

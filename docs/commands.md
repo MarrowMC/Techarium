@@ -30,6 +30,7 @@ The table below lists plot inspection, sharing, and Field Desk commands.
 | --- | --- |
 | `desk [tab] [page]` | Open the Field Desk (`K`) on `map`, `rows`, `workers`, `pantry`, `cook`, `orders`, or `market`. |
 | `status` | Show plot name, rows, ripe sites, pantry and output totals, Farmer count, and active issues. |
+| `estate` | Show live trough, pond fishery, apiary, nursery, animal counts, feed stock, and last payout. |
 | `outline` | Print `status` and mark the plot perimeter, up to 44 rows, and ripe sites up to 64 marks. |
 | `progress` | Show the current mixed-farm upgrade tier and what the plot needs for the next tier. |
 | `buy <crop>` | At a Seed Market inside the plot, spend 4 wheat or 1 emerald from the held stack for 2 starts. |
@@ -92,7 +93,7 @@ After recovering a Farmer, check worker numbers again because later workers shif
 
 A plot needs a Harvest Crate pantry and the matching station block for every recipe. These commands route through [mod/src/dispatch/kitchen.blood](../mod/src/dispatch/kitchen.blood).
 
-The table below lists recipe inspection, cooking, order scheduling, and optional nursery commands.
+The table below lists recipe inspection, cooking, order scheduling, and nursery grafting commands.
 
 | Command | Action |
 | --- | --- |
@@ -102,7 +103,7 @@ The table below lists recipe inspection, cooking, order scheduling, and optional
 | `orders [page]` | List order IDs, remaining batches, status, and repeat intervals. |
 | `reserve <order ID>` | Lock pantry ingredients for the next batch of a queued order. |
 | `cancel <order ID>` | Cancel an order and move pending inputs or outputs to gate recovery. |
-| `graft <root> <donor>` | When a pack enables nurseries, prepare a same-habit graft using two planting items and compost. |
+| `graft <root> <donor>` | At a watered nursery, prepare a same-habit graft using two planting items and compost. |
 | `reclaim` | Return an unplanted graft's root planting item to the pantry. |
 
 ## Receipts, repair, and retirement

@@ -2,7 +2,7 @@
 
 Techarium is a farming mod for Minecraft Java 26.4.1, written in Blood for Marrow 0.3.25. Claim a physical plot, mark rows for mixed crops, add water and shelter for field bonuses, and hand routine picking to a Farmer robot.
 
-The compiled build in `dist/` ships Iteration 1, Wave 2 orchards, configurable agronomy with named crop strains, and the World Culinary expansion. It packs 102 active crops across 8 habits, 16 farm blocks, 10 kitchen stations, and 732 recipes across 12 cuisines. Custom composable sandwiches, dietary nutrition, the Linen and Copper Farmer, and native Marrow UI also ship. See [Gameplay Guide](docs/gameplay.md) for the active scope and deferred waves.
+The compiled build in `dist/` ships Iteration 1, Wave 2 orchards, configurable agronomy with named crop strains, the World Culinary expansion, and Wave 3 Living Estate. It packs 102 active crops across 8 habits, 19 farm blocks, 10 kitchen stations, and 734 recipes across 12 cuisines. Livestock troughs, pond fisheries, nursery grafting, custom sandwiches, dietary nutrition, the Linen and Copper Farmer, and native Marrow UI also ship. See [Gameplay Guide](docs/gameplay.md) for the active scope and deferred waves.
 
 ## Documentation map
 
@@ -11,10 +11,10 @@ The table below lists each guide in this repository and what it covers.
 | Guide | What it covers |
 | --- | --- |
 | [Install Techarium](docs/install.md) | Prism Launcher setup, Marrow 0.3.25 install, dedicated server launch, and source builds. |
-| [Gameplay Guide](docs/gameplay.md) | Plots, 102 active crops across 8 habits, 22 orchard trees, named strains, optional agronomy, Farmers, 10-station world kitchen, custom sandwiches, and diet log. |
+| [Gameplay Guide](docs/gameplay.md) | Plots, 102 active crops across 8 habits, 22 orchard trees, living estate care, named strains, Farmers, 10-station world kitchen, custom sandwiches, and diet log. |
 | [Base Art and UI Spec](docs/design-base.md) | Locked palette, items, blocks, Linen and Copper Farmer rig, Marrow UI atlas, and anti-slop rules. |
 | [Modpack and Addon API](docs/modpack-api.md) | Zero-code JSON packs, one-call Blood addons, custom trees, rule toggles, cultivars, and climate hooks. |
-| [Roadmap and Later Waves](docs/roadmap.md) | Shipped Iteration 1, Wave 2 orchards, agronomy, and World Culinary expansion, plus planned waves for estate livestock, grafting, specialty crops, and indoor care. |
+| [Roadmap and Later Waves](docs/roadmap.md) | Shipped Iteration 1 through Wave 3 Living Estate, plus planned Wave 4 specialty crops and indoor care. |
 | [Miniaturization Protocol](docs/miniaturization.md) | Opt-in custody transfer, single-writer intent journal, paid simulation ops, and Heliograph host callbacks. |
 | [Architecture Map](ARCHITECTURE.md) | Module map, data flows, state owners, and laws. No install steps. |
 | [Farm Commands](docs/commands.md) | Chat commands for plots, Field Desk tabs, Farmers, kitchen orders, inventory receipts, and retirement. |

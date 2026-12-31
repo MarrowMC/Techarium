@@ -41,3 +41,22 @@ test "manual charge items skip the attainability gate" {
     let empty_ok: Result<(), kit.ToolError> = try unlock_check_charge(empty_rules, available, known)
     assert empty_ok.is_ok()
 }
+
+test "base pack activates Wave 3 estate blocks and feed supplies" {
+    provide { std.sys.Host } {
+        let out: str = kit.make_temp_dir("/tmp", "test-pack-estate-")?
+        let staged: Result<(), kit.ToolError> = try pack_test_stage(out)
+        assert staged.is_ok()
+        let done: Result<AssembleSummary, kit.ToolError> = pack_test_assemble(out, "")
+        assert done.is_ok()
+        let rules_doc: std.json.Value = kit.parse_json_file(kit.path_join(out, "assets/techarium/catalog/rules.json"))?
+        let blocked: Set<str> = catalog.disabled_items(rules_doc)
+        assert !blocked.contains("techarium:trough")
+        assert !blocked.contains("techarium:fishery")
+        assert !blocked.contains("techarium:nursery")
+        assert !blocked.contains("techarium:apiary")
+        assert !blocked.contains("techarium:animal_feed")
+        assert !blocked.contains("techarium:fish_feed")
+        kit.remove_tree_if_exists(out)?
+    }
+}

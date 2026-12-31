@@ -38,6 +38,9 @@ fn handles(s: Server, dim: i32, t: Touch) -> bool {
     if t.block == "techarium:dock" {
         return t.item.is_empty() || t.item == "techarium:farmer" || t.item == "techarium:surveyor" || t.item == "techarium:wrench"
     }
+    if estate_block(t.block) {
+        return t.item.is_empty() || t.item == "techarium:surveyor" || t.item == "techarium:wrench"
+    }
     if !station_name(t.block).is_empty() { return t.item.is_empty() || t.item == "techarium:wrench" || t.item == "techarium:surveyor" }
     if plant_piece(t.block) { return true }
     if soil(t.block) {
@@ -88,6 +91,15 @@ priv fn touch_plot(mut plot: farm.Plot, mut person: Visitor, field: farm.Field, 
             open_desk_at(mut person, plot, field, book, who, DESK_WORKERS, page)
         }
         return use_dock(mut plot.garden, field, book.rules, who, t.at, t.item, mut plot.hand)
+    }
+    if estate_block(t.block) {
+        if !plot.area.inside(t.at) || h != field.land.at(t.at).elevation {
+            return .Err("Place this estate fixture at ground level inside the plot.")
+        }
+        if t.item == "techarium:surveyor" {
+            return .Ok(estate_report(plot, field, book))
+        }
+        return .Ok(inspect_estate_block(plot, field, book, t.block))
     }
     let station = station_name(t.block)
     if !station.is_empty() {

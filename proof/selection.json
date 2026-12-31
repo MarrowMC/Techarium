@@ -13,6 +13,7 @@
     ["berries", "Sheltered berry bushes", "Lush rounded blueberry and strawberry bushes inside the glasshouse modeled on vanilla sweet berry craft."],
     ["workbench", "Sunfield kitchen apron", "Brick oven, mill, counter, press, harvest crate, and Farmer dock lined cleanly along the south edge."],
     ["world-kitchen", "Wok Range and Bamboo Steamer", "Player-placed Wok Range, Bamboo Steamer, and Crafting Table on Sunfield's north terrace ready for world cooking."],
+    ["estate-yard", "Wave 3 living estate", "Live cow and sheep beside Sunfield's Feeding Trough, Fishery pond, and Plant Nursery on the north terrace."],
     ["stall-front", "Two-block Seed Market", "Walk-up timber and striped emerald-linen Seed Market stall standing at full player height."]
   ],
   "Farmer robot in action": [
@@ -30,7 +31,7 @@
     ["irrigation", "Water coverage layer", "Field Desk Water layer highlighting channels, sprinklers, and irrigated beds."],
     ["row-list", "Rows tab", "Row assignments and Locate controls across Sunfield's 16 marked rows."],
     ["workers", "Farmers tab", "Farmer status, job settings, and Start/Pause controls on the Field Desk."],
-    ["recipes", "Kitchen tab", "Kitchen recipes (732 active across 10 stations and 12 cuisines) with single-bevel Mojang buttons and centered typography."],
+    ["recipes", "Kitchen tab", "Kitchen recipes (734 active across 10 stations and 12 cuisines) with single-bevel Mojang buttons and centered typography."],
     ["custom-sandwich", "Custom Sandwich crafting and tooltip", "Live Crafting Table assembling Mantou, Cooked Beef, Sliced Tomato, and Honey Bottle into a Custom Sandwich with dynamic gold and sage nutrient tooltip."],
     ["pantry", "Pantry tab", "Plot pantry stock and deposit controls inside the Field Desk."],
     ["orders", "Orders tab", "Queued kitchen batch progress for Baked Potato at the Brick Oven."],

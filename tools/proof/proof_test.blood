@@ -10,7 +10,8 @@ test "positions and probe lists" {
     assert settle_probes().len() == 7u64
     assert mkt_probes().len() == 11u64
     assert cul_probes().len() == 3u64
-    assert run_probes().len() == 20u64 + 3u64 + 7u64 + 11u64 + 3u64
+    assert est_probes().len() == 2u64
+    assert run_probes().len() == 20u64 + 3u64 + 7u64 + 11u64 + 3u64 + 2u64
     assert mc_version() == "26.4.1"
     assert finish_slot() == 8i64
     assert grass_floor() == -61i64
