@@ -3,7 +3,7 @@ namespace showcase
 // Isolated render gate: build the full showcase set into a hermetic temp
 // dir and verify every PNG decodes, is non-empty, and passes the WCAG audit.
 
-priv const REPO: str = "/data/projects/fun/Techarium"
+priv const REPO: str = "."
 
 priv fn showcase_expected() -> Vec<str> {
     [

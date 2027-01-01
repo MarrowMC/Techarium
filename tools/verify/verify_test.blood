@@ -4,7 +4,7 @@ namespace verify
 // Asset checks run against a synthetic temp tree (plus the staged build
 // output when present); doc checks run against the repo root.
 
-priv const REPO: str = "/data/projects/fun/Techarium"
+priv const REPO: str = "."
 
 // Minimal valid FMR1 Farmer binary: 21 single-quad parts, a mid-gray
 // atlas with no pure black/white pixels, and zeroed tread links. Vertices
@@ -157,7 +157,7 @@ test "assets staged strict" {
 
 test "docs repo root" {
     provide { std.sys.Host } {
-        let code: u8 = check_docs(REPO.clone(), false)?
+        let code: u8 = check_docs(kit.resolve_path(REPO)?, false)?
         assert code == 0u8
     }
 }

@@ -5,8 +5,8 @@ namespace items
 // invariants (16x16, 0 pure B/W, 1px margin, contrast, 0 duplicate collisions),
 // zero-code-edit modpack art compilation, and full staged item emission.
 
-priv const REPO: str = "/data/projects/fun/Techarium"
-priv const MOD: str = "/data/projects/fun/Techarium/mod"
+priv const REPO: str = "."
+priv const MOD: str = "mod"
 
 priv fn items_test_json(path: str) needs { std.sys.Fs } fails { kit.ToolError } {
     let _ = kit.parse_json_file(path)?

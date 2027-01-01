@@ -3,7 +3,7 @@ namespace farm_art
 // Hermetic gate for the data-driven Blood farm block & botany compiler:
 // base outputs, showcase heroes, and zero-Blood-edit modpack block/crop art.
 
-priv const REPO: str = "/data/projects/fun/Techarium"
+priv const REPO: str = "."
 
 test "farm_art block outputs" {
     provide { std.sys.Host } {

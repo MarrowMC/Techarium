@@ -4,8 +4,8 @@ namespace registry
 // catalogs into a temp dir, compile the item manifest, emit registrations,
 // then verify src/registration.blood and all 33 block loot tables.
 
-priv const REPO: str = "/data/projects/fun/Techarium"
-priv const MOD: str = "/data/projects/fun/Techarium/mod"
+priv const REPO: str = "."
+priv const MOD: str = "mod"
 
 test "registry build emits registration and 33 loot tables" {
     provide { std.sys.Host } {

@@ -3,7 +3,7 @@ namespace items
 // Boundary contracts for layered sprite AO defaults, composited raster/shadow
 // output, and exact inner-stop preservation on master and hex material ramps.
 
-priv const HARDEN_REPO: str = "/data/projects/fun/Techarium"
+priv const HARDEN_REPO: str = "."
 
 priv fn harden_two_layer(existing_ao: bool) -> SpriteSpec fails { kit.ToolError } {
     let with_flag: str = if existing_ao { ",\"ao\":true" } else { "" }
