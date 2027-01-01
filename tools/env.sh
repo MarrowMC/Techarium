@@ -1,7 +1,7 @@
 # Source from a build script. Nothing here needs to modify a shared installation.
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 export ROOT
-export MARROW_BLOOD="${MARROW_BLOOD:-$HOME/.blood/toolchains/v0.0.29/blood}"
+export MARROW_BLOOD="${MARROW_BLOOD:-$HOME/.blood/toolchains/v0.0.30/blood}"
 export MARROW_SDK="${MARROW_SDK:-$ROOT/.toolchain/marrow}"
 export MARROW_JDK25_HOME="${MARROW_JDK25_HOME:-$HOME/.local/share/jdks/temurin-25}"
 export MARROW_PRISM_DIR="${MARROW_PRISM_DIR:-$(dirname "$ROOT")/marrow/.marrow/prism}"
