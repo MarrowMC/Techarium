@@ -27,7 +27,7 @@ priv fn pack_art_pack(dir: str, doc: str) needs { std.sys.Fs } fails { kit.ToolE
 }
 
 priv fn pack_art_assemble(out: str, packs: Vec<str>) -> Result<AssembleSummary, kit.ToolError> needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } {
-    let prism: Option<str> = .Some(PRISM.clone())
+    let prism: Option<str> = .None
     try assemble_layers(packs, out, prism, true)
 }
 

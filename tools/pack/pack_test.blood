@@ -4,8 +4,7 @@ namespace pack
 // JSON values; assembly tests stage real and synthetic packs into hermetic
 // temp dirs, then assert exact crop/recipe counts and valid JSON outputs.
 
-priv const REPO: str = "/data/projects/fun/Techarium"
-priv const PRISM: str = "/data/projects/fun/marrow/.marrow/prism"
+priv const REPO: str = "."
 
 priv fn pack_test_parse(text: str) -> std.json.Value {
     match try std.json.Value.parse(text) {
@@ -144,7 +143,7 @@ priv fn pack_test_diet_ok(diet_json: str) -> bool {
 }
 
 priv fn pack_test_assemble(out: str, pack: str) -> Result<AssembleSummary, kit.ToolError> needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } {
-    let prism: Option<str> = .Some(PRISM.clone())
+    let prism: Option<str> = .None
     try assemble(pack, out, prism, true)
 }
 

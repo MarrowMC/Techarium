@@ -4,7 +4,7 @@ namespace almanac
 // must carry exactly what farm.load_almanac resolved, and bad catalogs must
 // refuse instead of emitting an empty pack.
 
-priv const REPO: str = "/data/projects/fun/Techarium"
+priv const REPO: str = "."
 
 priv fn almanac_read(path: str) -> str needs { std.sys.Fs } {
     let raw: Vec<u8> = match try std.sys.Fs.read(path) {
