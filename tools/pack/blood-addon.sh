@@ -11,7 +11,7 @@ if [[ ! -f $1 || -d $2 || $1 -ef $2 ]]; then
 fi
 source "$(dirname "$0")/../env.sh"
 if [[ ! -x "$MARROW_BLOOD" ]]; then
-    echo "Blood v0.0.29 required. Set MARROW_BLOOD to the compiler executable." >&2
+    echo "Blood v0.0.30 required. Set MARROW_BLOOD to the compiler executable." >&2
     exit 2
 fi
 

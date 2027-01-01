@@ -33,7 +33,7 @@ Verified screenshots and receipts from the live headless Minecraft 26.4.1 visit 
 
 ## Build from source
 
-Source builds require Blood 0.0.29, Marrow 0.3.25, Echo 0.4.0, JDK 25, and a populated Prism 26.4.1 library. All build, art, verification, release, and proof tooling is pure Blood. Set `ECHO_SRC` and `MARROW_PRISM_DIR` if your checkouts live outside the defaults in [tools/env.sh](tools/env.sh).
+Source builds require Blood 0.0.30, Marrow 0.3.25, Echo 0.4.0, JDK 25, and a populated Prism 26.4.1 library. All build, art, verification, release, and proof tooling is pure Blood. Set `ECHO_SRC` and `MARROW_PRISM_DIR` if your checkouts live outside the defaults in [tools/env.sh](tools/env.sh).
 
 ```bash
 source tools/env.sh

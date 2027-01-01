@@ -8,7 +8,7 @@ if [[ ! -f "$stage/workspace.blood" ]]; then
     cp -a "$MARROW_SDK/packages/." "$stage/packages/"
     cp -a "$MARROW_SDK/kits" "$stage/"
     sed -n '1,2p; /"packages\//p' "$MARROW_SDK/workspace.blood" > "$stage/workspace.blood"
-    printf '        "kits/vanilla", "kits/studio", "packages/echo", "mod/farm", "mod"\n    ]\n    toolchain: "0.0.29"\n}\n' >> "$stage/workspace.blood"
+    printf '        "kits/vanilla", "kits/studio", "packages/echo", "mod/farm", "mod"\n    ]\n    toolchain: "0.0.30"\n}\n' >> "$stage/workspace.blood"
 fi
 # Rebuild the small changing portion of the disposable staging tree.
 rm -rf "$stage/mod" "$stage/packages/echo"

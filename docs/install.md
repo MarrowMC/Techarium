@@ -23,7 +23,7 @@ Press `G` in a world to open the handbook and `K` inside a plot to open the Fiel
 
 ## Build for another platform
 
-Download `techarium-source.zip`, then install Blood 0.0.29 and the Marrow 0.3.25 SDK on the target machine. Extract the ZIP into an empty folder and run the install command with `INSTANCE` set to your fresh Prism instance.
+Download `techarium-source.zip`, then install Blood 0.0.30 and the Marrow 0.3.25 SDK on the target machine. Extract the ZIP into an empty folder and run the install command with `INSTANCE` set to your fresh Prism instance.
 
 ```bash
 marrow install --prism "$INSTANCE" --mc 26.4.1 --build-pack "$PWD/mods"
@@ -64,7 +64,7 @@ java -Xss8m --enable-native-access=ALL-UNNAMED -javaagent:marrow-agent-core.jar 
 
 ## Package downloads from source
 
-Prepare Blood 0.0.29, Marrow 0.3.25, Echo 0.4.0, JDK 25, and a populated Prism 26.4.1 library. Packaging runs on pure Blood with no Python runtime. Set `ECHO_SRC` to Echo's `packages/echo` directory and `MARROW_PRISM_DIR` to the Prism root if they differ from [tools/env.sh](../tools/env.sh). Run every step from the repository root in the same shell environment.
+Prepare Blood 0.0.30, Marrow 0.3.25, Echo 0.4.0, JDK 25, and a populated Prism 26.4.1 library. Packaging runs on pure Blood with no Python runtime. Set `ECHO_SRC` to Echo's `packages/echo` directory and `MARROW_PRISM_DIR` to the Prism root if they differ from [tools/env.sh](../tools/env.sh). Run every step from the repository root in the same shell environment.
 
 ```bash
 source tools/env.sh
