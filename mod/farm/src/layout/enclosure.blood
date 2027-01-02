@@ -1,0 +1,455 @@
+namespace farm
+
+// Shared spatial foundation: pasture pens, ponds and apiary forage.
+// Pure Blood with no host imports; every input arrives as surveyed data.
+
+@derive(Copy, Eq, Hash, std.Json)
+pub enum EntityKind {
+    Cow, Sheep, Chicken, Bee, Cod, Salmon, TropicalFish, Pig, Goat
+}
+
+@derive(Copy, Eq, std.Json)
+pub struct PositionedEntity {
+    pub at: Tile
+    pub kind: EntityKind
+    pub variant: u8 = 0
+}
+
+@derive(Copy, Eq, Hash, std.Json)
+pub enum StationAnchor {
+    None, Trough, Fishery, Apiary, Nursery
+}
+
+pub const FORAGE_FLOWER: u8 = 1
+pub const FORAGE_ORCHARD: u8 = 2
+pub const FORAGE_HERB_BUSH: u8 = 4
+pub const FORAGE_VINE_CANOPY: u8 = 8
+pub const FORAGE_FUNGUS: u8 = 16
+pub const FORAGE_WET: u8 = 32
+
+@derive(Copy, Eq, std.Json)
+pub struct ForageProfile {
+    pub flowers: u32 = 0
+    pub orchard_crops: u32 = 0
+    pub herb_bush_crops: u32 = 0
+    pub vine_canopy_crops: u32 = 0
+    pub fungus_crops: u32 = 0
+    pub wet_crops: u32 = 0
+}
+
+pub fn ForageProfile.total(f: ForageProfile) -> u32 {
+    let sum = f.flowers.to_u64() + f.orchard_crops.to_u64() + f.herb_bush_crops.to_u64()
+        + f.vine_canopy_crops.to_u64() + f.fungus_crops.to_u64() + f.wet_crops.to_u64()
+    std.num.min(std.u32.MAX.to_u64(), sum).to_u32()
+}
+
+pub fn ForageProfile.kinds_mask(f: ForageProfile) -> u8 {
+    let mask = 0u8
+    if f.flowers > 0u32 { mask = mask | FORAGE_FLOWER }
+    if f.orchard_crops > 0u32 { mask = mask | FORAGE_ORCHARD }
+    if f.herb_bush_crops > 0u32 { mask = mask | FORAGE_HERB_BUSH }
+    if f.vine_canopy_crops > 0u32 { mask = mask | FORAGE_VINE_CANOPY }
+    if f.fungus_crops > 0u32 { mask = mask | FORAGE_FUNGUS }
+    if f.wet_crops > 0u32 { mask = mask | FORAGE_WET }
+    mask
+}
+
+pub fn ForageProfile.variety_count(f: ForageProfile) -> u32 {
+    let kinds = 0u32
+    if f.flowers > 0u32 { kinds += 1u32 }
+    if f.orchard_crops > 0u32 { kinds += 1u32 }
+    if f.herb_bush_crops > 0u32 { kinds += 1u32 }
+    if f.vine_canopy_crops > 0u32 { kinds += 1u32 }
+    if f.fungus_crops > 0u32 { kinds += 1u32 }
+    if f.wet_crops > 0u32 { kinds += 1u32 }
+    kinds
+}
+
+@derive(Copy, Eq)
+pub struct PastureZone {
+    pub anchor: Tile
+    pub enclosed: bool = false
+    pub tiles: u32 = 0
+    pub roofed_tiles: u32 = 0
+    pub water_tiles: u32 = 0
+    pub cows: u32 = 0
+    pub sheep: u32 = 0
+    pub chickens: u32 = 0
+    pub pigs: u32 = 0
+    pub goats: u32 = 0
+    pub leak: Option<Tile> = .None
+}
+
+pub fn PastureZone.animals(z: PastureZone) -> u32 {
+    let sum = z.cows.to_u64() + z.sheep.to_u64() + z.chickens.to_u64() + z.pigs.to_u64() + z.goats.to_u64()
+    std.num.min(std.u32.MAX.to_u64(), sum).to_u32()
+}
+
+pub fn PastureZone.comfort_pct(z: PastureZone) -> u32 {
+    let animals = z.animals().to_u64()
+    if animals == 0u64 {
+        return if z.enclosed { 100u32 } else { 50u32 }
+    }
+    let base = if z.enclosed { 40u64 } else { 15u64 }
+    let room = std.num.min(35u64, z.tiles.to_u64() * 35u64 / std.num.max(1u64, animals * 4u64))
+    let score = base + room
+    if z.water_tiles > 0u32 { score += 15u64 }
+    if z.tiles > 0u32 && z.roofed_tiles.to_u64() * 2u64 >= z.tiles.to_u64() {
+        score += 10u64
+    } else if z.roofed_tiles > 0u32 {
+        score += 5u64
+    }
+    std.num.min(100u64, score).to_u32()
+}
+
+@derive(Copy, Eq)
+pub struct PondZone {
+    pub anchor: Tile
+    pub water_tiles: u32 = 0
+    pub max_depth: u8 = 0
+    pub avg_depth_x10: u32 = 0
+    pub aquatic_plants: u32 = 0
+    pub cod: u32 = 0
+    pub salmon: u32 = 0
+    pub tropical_fish: u32 = 0
+    pub paddy_beds: u32 = 0
+}
+
+pub fn PondZone.fish_total(z: PondZone) -> u32 {
+    let sum = z.cod.to_u64() + z.salmon.to_u64() + z.tropical_fish.to_u64()
+    std.num.min(std.u32.MAX.to_u64(), sum).to_u32()
+}
+
+pub fn PondZone.health_pct(z: PondZone) -> u32 {
+    if z.water_tiles == 0u32 { return 0u32 }
+    let tiles = z.water_tiles.to_u64()
+    let fish = z.fish_total().to_u64()
+    let breadth = std.num.min(40u64, tiles * 5u64)
+    let depth = std.num.min(25u64, z.avg_depth_x10.to_u64())
+    let plants = std.num.min(20u64, z.aquatic_plants.to_u64() * 5u64)
+    let balance = if fish == 0u64 || tiles >= fish * 2u64 {
+        15u64
+    } else {
+        std.num.min(15u64, tiles * 15u64 / (fish * 2u64))
+    }
+    std.num.min(100u64, breadth + depth + plants + balance).to_u32()
+}
+
+@derive(Copy, Eq)
+pub struct ApiaryZone {
+    pub anchor: Tile
+    pub forage: ForageProfile = ForageProfile {}
+    pub bees: u32 = 0
+    pub smoked: bool = false
+    pub sheltered: bool = false
+}
+
+pub struct ZoneMap {
+    pub pastures: Vec<PastureZone> = []
+    pub ponds: Vec<PondZone> = []
+    pub apiaries: Vec<ApiaryZone> = []
+    pub aquaponic_tiles: Set<u64> = Set.new<u64>()
+    pub grazed_tiles: Set<u64> = Set.new<u64>()
+}
+
+pub fn ZoneMap.pasture_at(zm: ZoneMap, anchor: Tile) -> Option<PastureZone> {
+    for z in zm.pastures {
+        if z.anchor == anchor { return .Some(z) }
+    }
+    .None
+}
+
+pub fn ZoneMap.pond_at(zm: ZoneMap, anchor: Tile) -> Option<PondZone> {
+    for z in zm.ponds {
+        if z.anchor == anchor { return .Some(z) }
+    }
+    .None
+}
+
+pub fn ZoneMap.apiary_at(zm: ZoneMap, anchor: Tile) -> Option<ApiaryZone> {
+    for z in zm.apiaries {
+        if z.anchor == anchor { return .Some(z) }
+    }
+    .None
+}
+
+pub fn ZoneMap.aquaponic(zm: ZoneMap, tile_idx: u64) -> bool {
+    zm.aquaponic_tiles.contains(tile_idx)
+}
+
+pub fn ZoneMap.grazed(zm: ZoneMap, tile_idx: u64) -> bool {
+    zm.grazed_tiles.contains(tile_idx)
+}
+
+// Lanes, beds, crops, water and flowers are passable; walls, bounds and blocked tiles stop spread.
+priv fn zone_passable(kind: LandKind) -> bool {
+    !(kind is .Boundary || kind is .Gate || kind is .Wall || kind is .Door
+        || kind is .Unknown || kind is .Protected || kind is .Blocked)
+}
+
+priv fn pond_water(col: Column) -> bool {
+    let k = col.ground.kind
+    if k is .Wall || k is .Door || k is .Boundary || k is .Gate || k is .Unknown || k is .Protected {
+        return false
+    }
+    col.water_depth > 0u8 || k is .Water
+}
+
+priv fn paddy_tile(col: Column) -> bool {
+    col.soil == "techarium:water_bed" && !(col.anchor is .Fishery)
+        && (col.ground.kind is .Water || col.ground.kind is .Crop)
+}
+
+priv fn habit_forage_bit(habit: str) -> u8 {
+    match habit {
+        "tree" => FORAGE_ORCHARD,
+        "bush" => FORAGE_HERB_BUSH,
+        "vine" | "canopy" => FORAGE_VINE_CANOPY,
+        "fungus" => FORAGE_FUNGUS,
+        "wet" => FORAGE_WET,
+        _ => 0u8,
+    }
+}
+
+priv fn pasture_zone(terrain: Terrain, land: Layout, coverage: Coverage, anchor: Tile, mut zones: ZoneMap) -> PastureZone {
+    let area = terrain.area
+    let zone = PastureZone { anchor }
+    let .Some(root) = area.index_at(anchor) else { return zone }
+    let visited = Set.new<u64>()
+    let sunken_wet = Set.new<u64>()
+    let queue = Vec.new<u64>()
+    visited.insert(root)
+    queue.push(root)
+    let enclosed = true
+    let open_edge: Option<Tile> = .None
+    let cursor = 0u64
+    while cursor < queue.len() {
+        let i = queue[cursor]
+        cursor += 1
+        for side in [0u8, 1u8, 2u8, 3u8] {
+            let .Some(j) = area.neighbor(i, side) else { continue }
+            let next = area.tile_at(j)
+            let kind = land.at(next).kind
+            if kind is .Unknown || kind is .Protected {
+                enclosed = false
+                if open_edge is .None { open_edge = .Some(next) }
+                continue
+            }
+            if kind is .Blocked {
+                // Sunken water inside a pen supplies livestock drink without letting them pass through.
+                if terrain.columns[j].water_depth > 0u8 && area.inside(next) {
+                    sunken_wet.insert(j)
+                }
+                continue
+            }
+            if !zone_passable(kind) { continue }
+            if !area.inside(next) {
+                enclosed = false
+                if open_edge is .None { open_edge = .Some(next) }
+            }
+            if visited.insert(j) { queue.push(j) }
+        }
+    }
+    let anchor_blocked = land.at(anchor).kind is .Blocked
+    let floor = 0u32
+    let roofed = 0u32
+    let wet = sunken_wet.len().to_u32()
+    for idx in queue {
+        let p = area.tile_at(idx)
+        if p == anchor && anchor_blocked { continue }
+        let col = terrain.columns[idx]
+        floor += 1u32
+        if col.barn_roof || coverage.at(p).sheltered { roofed += 1u32 }
+        if pond_water(col) { wet += 1u32 }
+    }
+    for e in terrain.entities {
+        if !(e.kind is .Cow || e.kind is .Sheep || e.kind is .Chicken || e.kind is .Pig || e.kind is .Goat) {
+            continue
+        }
+        let .Some(idx) = area.index_at(e.at) else { continue }
+        if !visited.contains(idx) { continue }
+        match e.kind {
+            .Cow => { zone.cows += 1u32 },
+            .Sheep => { zone.sheep += 1u32 },
+            .Chicken => { zone.chickens += 1u32 },
+            .Pig => { zone.pigs += 1u32 },
+            .Goat => { zone.goats += 1u32 },
+            _ => {},
+        }
+    }
+    zone.enclosed = enclosed
+    zone.tiles = floor
+    zone.roofed_tiles = roofed
+    zone.water_tiles = wet
+    if !enclosed {
+        zone.leak = open_edge
+    } else if roofed > 0u32 {
+        // Scan BFS queue order so the reported roof gap is deterministic and nearest the trough.
+        for idx in queue {
+            let p = area.tile_at(idx)
+            if p == anchor && anchor_blocked { continue }
+            let col = terrain.columns[idx]
+            if !col.barn_roof && !coverage.at(p).sheltered {
+                zone.leak = .Some(p)
+                break
+            }
+        }
+    }
+    if zone.enclosed && zone.comfort_pct() >= 60u32 && (zone.sheep > 0u32 || zone.chickens > 0u32) {
+        for idx in queue {
+            let p = area.tile_at(idx)
+            if p == anchor && anchor_blocked { continue }
+            zones.grazed_tiles.insert(idx)
+        }
+    }
+    zone
+}
+
+priv fn pond_zone(terrain: Terrain, land: Layout, anchor: Tile, mut zones: ZoneMap) -> PondZone {
+    let area = terrain.area
+    let zone = PondZone { anchor }
+    let .Some(root) = area.index_at(anchor) else { return zone }
+    let wet = Set.new<u64>()
+    let queue = Vec.new<u64>()
+    if pond_water(terrain.columns[root]) && wet.insert(root) { queue.push(root) }
+    for side in [0u8, 1u8, 2u8, 3u8] {
+        let .Some(j) = area.neighbor(root, side) else { continue }
+        if pond_water(terrain.columns[j]) && wet.insert(j) { queue.push(j) }
+    }
+    let cursor = 0u64
+    while cursor < queue.len() {
+        let i = queue[cursor]
+        cursor += 1
+        for side in [0u8, 1u8, 2u8, 3u8] {
+            let .Some(j) = area.neighbor(i, side) else { continue }
+            if !pond_water(terrain.columns[j]) { continue }
+            if wet.insert(j) { queue.push(j) }
+        }
+    }
+    let open = 0u32
+    let deep = 0u8
+    let sum = 0u32
+    let plants = 0u32
+    let beds = 0u32
+    for idx in queue {
+        let col = terrain.columns[idx]
+        if paddy_tile(col) {
+            beds += 1u32
+        } else {
+            open += 1u32
+            sum += col.water_depth.to_u32()
+            if col.water_depth > deep { deep = col.water_depth }
+            if col.aquatic_plant { plants += 1u32 }
+        }
+    }
+    for e in terrain.entities {
+        if !(e.kind is .Cod || e.kind is .Salmon || e.kind is .TropicalFish) { continue }
+        let .Some(eidx) = area.index_at(e.at) else { continue }
+        let inside = wet.contains(eidx)
+        if !inside && (eidx == root || zone_passable(land.at(e.at).kind)) {
+            for side in [0u8, 1u8, 2u8, 3u8] {
+                if area.neighbor(eidx, side) is .Some(near) {
+                    if wet.contains(near) { inside = true; break }
+                }
+            }
+        }
+        if !inside { continue }
+        match e.kind {
+            .Cod => { zone.cod += 1u32 },
+            .Salmon => { zone.salmon += 1u32 },
+            .TropicalFish => { zone.tropical_fish += 1u32 },
+            _ => {},
+        }
+    }
+    zone.water_tiles = open
+    zone.max_depth = deep
+    if open > 0u32 { zone.avg_depth_x10 = (sum.to_u64() * 10u64 / open.to_u64()).to_u32() }
+    zone.aquatic_plants = plants
+    zone.paddy_beds = beds
+    if zone.water_tiles > 0u32 && zone.fish_total() > 0u32 && zone.paddy_beds > 0u32 {
+        for idx in queue {
+            if paddy_tile(terrain.columns[idx]) { zones.aquaponic_tiles.insert(idx) }
+        }
+    }
+    zone
+}
+
+priv fn apiary_zone(terrain: Terrain, land: Layout, coverage: Coverage, anchor: Tile, forage_crops: Map<u64, u8>) -> ApiaryZone {
+    let area = terrain.area
+    let zone = ApiaryZone { anchor }
+    let .Some(root) = area.index_at(anchor) else { return zone }
+    let reach = Set.new<u64>()
+    let queue_idx = Vec.new<u64>()
+    let queue_dist = Vec.new<u32>()
+    reach.insert(root)
+    queue_idx.push(root)
+    queue_dist.push(0u32)
+    let cursor = 0u64
+    while cursor < queue_idx.len() {
+        let i = queue_idx[cursor]
+        let d = queue_dist[cursor]
+        cursor += 1
+        if d >= 6u32 { continue }
+        for side in [0u8, 1u8, 2u8, 3u8] {
+            let .Some(j) = area.neighbor(i, side) else { continue }
+            if reach.contains(j) { continue }
+            if !zone_passable(land.at(area.tile_at(j)).kind) { continue }
+            reach.insert(j)
+            queue_idx.push(j)
+            queue_dist.push(d + 1u32)
+        }
+    }
+    for idx in queue_idx {
+        let p = area.tile_at(idx)
+        if land.at(p).kind is .Flowers { zone.forage.flowers += 1u32 }
+        if forage_crops.lookup(idx) is .Some(bit) {
+            if bit == FORAGE_ORCHARD { zone.forage.orchard_crops += 1u32 }
+            else if bit == FORAGE_HERB_BUSH { zone.forage.herb_bush_crops += 1u32 }
+            else if bit == FORAGE_VINE_CANOPY { zone.forage.vine_canopy_crops += 1u32 }
+            else if bit == FORAGE_FUNGUS { zone.forage.fungus_crops += 1u32 }
+            else if bit == FORAGE_WET { zone.forage.wet_crops += 1u32 }
+        }
+    }
+    for e in terrain.entities {
+        if !(e.kind is .Bee) { continue }
+        if area.index_at(e.at) is .Some(idx) {
+            if reach.contains(idx) { zone.bees += 1u32 }
+        }
+    }
+    zone.smoked = terrain.columns[root].smoked
+    zone.sheltered = coverage.at(anchor).sheltered
+    zone
+}
+
+fn build_zones(terrain: Terrain, land: Layout, coverage: Coverage, g: Garden, catalog: CropCatalog, blocked: Set<u64>) -> ZoneMap {
+    let zones = ZoneMap {}
+    let has_apiary = for col in terrain.columns {
+        if col.anchor is .Apiary { break true }
+    } else {
+        false
+    }
+    let forage_crops = Map.new<u64, u8>()
+    if has_apiary {
+        for site in g.sites {
+            if site.plant.spent || blocked.contains(site.key) { continue }
+            let .Some(idx) = terrain.area.index_at(site.root) else { continue }
+            if forage_crops.contains(idx) { continue }
+            let .Some(ci) = crop_index(catalog, site.plant.crop_id) else { continue }
+            let bit = habit_forage_bit(catalog.crops[ci].habit)
+            if bit != 0u8 { forage_crops.insert(idx, bit) }
+        }
+    }
+    for i in 0..terrain.columns.len() {
+        let col = terrain.columns[i]
+        if col.anchor is .None || col.anchor is .Nursery { continue }
+        let anchor = terrain.area.tile_at(i)
+        if col.anchor is .Trough {
+            zones.pastures.push(pasture_zone(terrain, land, coverage, anchor, mut zones))
+        } else if col.anchor is .Fishery {
+            zones.ponds.push(pond_zone(terrain, land, anchor, mut zones))
+        } else if col.anchor is .Apiary {
+            zones.apiaries.push(apiary_zone(terrain, land, coverage, anchor, forage_crops))
+        }
+    }
+    zones
+}

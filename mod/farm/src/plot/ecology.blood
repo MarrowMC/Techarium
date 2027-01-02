@@ -162,7 +162,13 @@ fn advance_ecology(mut g: Garden, field: Field, almanac: Almanac, mut changes: V
             let strain = g.strain_of(g.sites[i].plant.crop_id)
             let mulch = if g.sites[i].mulched { ag.mulch_suppression } else { 0u32 }
             let suppression = std.num.min(95u32, mulch + strain.weed_suppression_pct())
-            let inc = (100u32 - suppression) * 4u32
+            let grazed = if field.terrain.area.index_at(g.sites[i].root) is .Some(tidx) {
+                field.zones.grazed(tidx)
+            } else {
+                false
+            }
+            let total = if grazed { std.num.min(95u32, suppression + 40u32) } else { suppression }
+            let inc = (100u32 - total) * 4u32
             let inc = if ag.weed_spread {
                 let p = g.sites[i].root
                 let spread = choked.contains(Tile { x: p.x + 1, z: p.z })

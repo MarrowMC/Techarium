@@ -1,11 +1,12 @@
 namespace techarium
 
-// Live inspection and status summaries for Wave 3 estate fixtures:
-// Feeding Trough, Fishery, Apiary, and Plant Nursery.
+// Live inspection, compact HUD focus cards, and /techarium estate summaries
+// for Feeding Trough, Fishery, Apiary/Beehive, and Plant Nursery fixtures.
 
 fn estate_block(id: str) -> bool {
     id == "techarium:trough" || id == "techarium:fishery"
-        || id == "techarium:apiary" || id == "techarium:nursery"
+        || id == "techarium:apiary" || id == "minecraft:beehive" || id == "minecraft:bee_nest"
+        || id == "techarium:nursery"
 }
 
 priv fn estate_wait_label(last: Option<u64>, period: u32, now: u64) -> str {
@@ -17,18 +18,6 @@ priv fn estate_wait_label(last: Option<u64>, period: u32, now: u64) -> str {
     "${left}t"
 }
 
-priv fn estate_serviced(stations: u32, water: u32, cost: u32) -> u32 {
-    if cost == 0 { return 0 }
-    let active = std.num.min(stations, water / cost)
-    std.num.min(4u32, active) * 4u32
-}
-
-priv fn estate_hives(r: farm.EstateRules, seen: farm.EstateInputs) -> u32 {
-    if r.bees_per_hive == 0 || r.flowers_per_hive == 0 { return 0 }
-    let colonies = std.num.min(seen.apiaries, seen.bees / r.bees_per_hive)
-    std.num.min(colonies, seen.flowers / r.flowers_per_hive)
-}
-
 priv fn estate_crop_label(book: farm.Almanac, id: str) -> str {
     if farm.crop_index(book.crops, id.clone()) is .Some(i) {
         return book.crops.crops[i].name.clone()
@@ -36,10 +25,10 @@ priv fn estate_crop_label(book: farm.Almanac, id: str) -> str {
     display_name(id)
 }
 
-priv fn inspect_trough(g: farm.Garden, seen: farm.EstateInputs, r: farm.EstateRules) -> str {
+priv fn inspect_trough(g: farm.Garden, field: farm.Field, seen: farm.EstateInputs, r: farm.EstateRules, at: farm.Tile) -> str {
     let active = r.milk_ticks > 0 || r.wool_ticks > 0 || r.egg_ticks > 0
     if !active { return "Feeding Trough · Livestock collection disabled in this pack." }
-    let places = estate_serviced(seen.troughs, seen.water, r.water_per_trough)
+    let places = farm.serviced_animals(seen.troughs, seen.water, r.water_per_trough)
     let feed = farm.stock_available(g.pantry, "techarium:animal_feed")
     let wheat = if r.allow_plain_feed { farm.stock_available(g.pantry, "minecraft:wheat") } else { 0u32 }
     let seeds = if r.allow_plain_feed { farm.stock_available(g.pantry, "minecraft:wheat_seeds") } else { 0u32 }
@@ -56,25 +45,41 @@ priv fn inspect_trough(g: farm.Garden, seen: farm.EstateInputs, r: farm.EstateRu
             "milk $m · wool $w · eggs $e"
         }
     let rations = feed + wheat + seeds
-    "Trough ($places slots) · ${seen.cows} cow, ${seen.sheep} sheep, ${seen.chickens} chicken · $rations feed, $buckets buckets · $status"
+    let base = "Trough ($places slots) · ${seen.cows} cow, ${seen.sheep} sheep, ${seen.chickens} chicken · $rations feed, $buckets buckets · $status"
+    if field.zones.pasture_at(at) is .Some(z) {
+        let barn = if z.roofed_tiles > 0 { " · barn" } else { "" }
+        return "$base · pen ${z.tiles}t · ${z.comfort_pct()}% comfort$barn"
+    }
+    base
 }
 
-priv fn inspect_fishery(g: farm.Garden, seen: farm.EstateInputs, r: farm.EstateRules) -> str {
+priv fn inspect_fishery(g: farm.Garden, field: farm.Field, seen: farm.EstateInputs, r: farm.EstateRules, at: farm.Tile) -> str {
     if r.catch_ticks == 0 { return "Fishery · Pond collection disabled in this pack." }
-    let pond = estate_serviced(seen.fisheries, seen.water, r.water_per_fishery)
+    let pond = farm.serviced_animals(seen.fisheries, seen.water, r.water_per_fishery)
     let feed = farm.stock_available(g.pantry, "techarium:fish_feed")
     let status = if seen.water < r.water_per_fishery { "needs ${r.water_per_fishery} water" }
         else if seen.fish == 0 { "stock live cod, salmon or tropical fish" }
         else if g.pantry.locked { "place a harvest crate" }
         else if feed < r.feed_per_fish { "stock fish feed in pantry" }
         else { "catch ${estate_wait_label(g.estate.caught, r.catch_ticks, g.tick)}" }
-    "Fishery ($pond slots) · ${seen.fish} fish · ${seen.water} water · $feed fish feed · $status"
+    let base = "Fishery ($pond slots) · ${seen.fish} fish · ${seen.water} water · $feed fish feed · $status"
+    if field.zones.pond_at(at) is .Some(z) {
+        if z.water_tiles > 0 {
+            let aqua = if z.paddy_beds > 0 && z.fish_total() > 0 { " · aquaponics" } else { "" }
+            return "$base · pond ${z.water_tiles}w d${z.max_depth} · ${z.health_pct()}% health$aqua"
+        }
+    }
+    base
 }
 
-priv fn inspect_apiary(g: farm.Garden, seen: farm.EstateInputs, r: farm.EstateRules) -> str {
-    let working = estate_hives(r, seen)
+priv fn inspect_apiary(g: farm.Garden, field: farm.Field, seen: farm.EstateInputs, r: farm.EstateRules, at: farm.Tile) -> str {
+    let working = farm.working_hives(r, seen)
+    let forage_note = if field.zones.apiary_at(at) is .Some(z) {
+        let smoke = if z.smoked { " · smoked" } else { "" }
+        " · forage ${z.forage.total()} (${z.forage.variety_count()} kinds)$smoke"
+    } else { "" }
     if r.honey_ticks == 0 {
-        return "Apiary · $working/${seen.apiaries} active hives · ${seen.bees} bees, ${seen.flowers} flowers · Pollen layer active."
+        return "Apiary · $working/${seen.apiaries} active hives · ${seen.bees} bees, ${seen.flowers} flowers · Pollen layer active.$forage_note"
     }
     let bottles = farm.stock_available(g.pantry, "minecraft:glass_bottle")
     let status = if seen.bees < r.bees_per_hive { "needs ${r.bees_per_hive} bees" }
@@ -82,7 +87,7 @@ priv fn inspect_apiary(g: farm.Garden, seen: farm.EstateInputs, r: farm.EstateRu
         else if g.pantry.locked { "place a harvest crate" }
         else if bottles == 0 { "stock glass bottles for honey" }
         else { "honey ${estate_wait_label(g.estate.bottled, r.honey_ticks, g.tick)}" }
-    "Apiary · $working/${seen.apiaries} hives · ${seen.bees} bees, ${seen.flowers} flowers · $bottles bottles · $status"
+    "Apiary · $working/${seen.apiaries} hives · ${seen.bees} bees, ${seen.flowers} flowers · $bottles bottles · $status$forage_note"
 }
 
 priv fn inspect_nursery(g: farm.Garden, seen: farm.EstateInputs, r: farm.EstateRules, book: farm.Almanac) -> str {
@@ -94,7 +99,7 @@ priv fn inspect_nursery(g: farm.Garden, seen: farm.EstateInputs, r: farm.EstateR
     }
     let compost = farm.stock_available(g.pantry, "techarium:compost")
     let status = if seen.water == 0 { "needs water" }
-        else if r.graft_needs_bees && estate_hives(r, seen) == 0 { "needs working apiary and flowers" }
+        else if r.graft_needs_bees && farm.working_hives(r, seen) == 0 { "needs working apiary and flowers" }
         else if g.pantry.locked { "place a harvest crate" }
         else if compost < r.compost_per_graft { "needs ${r.compost_per_graft} compost" }
         else {
@@ -104,16 +109,60 @@ priv fn inspect_nursery(g: farm.Garden, seen: farm.EstateInputs, r: farm.EstateR
     "Plant Nursery · ${seen.water} water · $compost compost · $status"
 }
 
-fn inspect_estate_block(plot: farm.Plot, field: farm.Field, book: farm.Almanac, block: str) -> str {
+/// Compact two-line HUD card for crosshair aim; full breakdown stays on right-click.
+fn focus_estate_block(plot: farm.Plot, field: farm.Field, book: farm.Almanac, at: farm.Tile, block: str) -> str {
     if !book.rules.allow_estate { return "Estate care is disabled in this pack." }
     if !field.issue.is_empty() { return field.issue.clone() }
     let g: view farm.Garden = plot.garden
     let seen = field.terrain.inputs
     let r = book.rules.estate
     match block {
-        "techarium:trough" => inspect_trough(g, seen, r),
-        "techarium:fishery" => inspect_fishery(g, seen, r),
-        "techarium:apiary" => inspect_apiary(g, seen, r),
+        "techarium:trough" => {
+            if field.zones.pasture_at(at) is .Some(z) {
+                let barn = if z.roofed_tiles > 0 { " · barn" } else { "" }
+                return "Trough · ${z.animals()} herd · pen ${z.tiles}t · ${z.comfort_pct()}% comfort$barn"
+            }
+            "Trough · ${seen.cows + seen.sheep + seen.chickens} livestock"
+        },
+        "techarium:fishery" => {
+            if field.zones.pond_at(at) is .Some(z) {
+                if z.water_tiles > 0 {
+                    let aqua = if z.paddy_beds > 0 && z.fish_total() > 0 { " · aquaponics" } else { "" }
+                    return "Fishery · pond ${z.water_tiles}w d${z.max_depth} · ${z.fish_total()} fish · ${z.health_pct()}%$aqua"
+                }
+            }
+            "Fishery · place beside open pond water"
+        },
+        "techarium:apiary" | "minecraft:beehive" | "minecraft:bee_nest" => {
+            if field.zones.apiary_at(at) is .Some(z) {
+                let smoke = if z.smoked { " · smoked" } else { "" }
+                return "Apiary · ${z.bees} bees · forage ${z.forage.total()} (${z.forage.variety_count()} kinds)$smoke"
+            }
+            "Apiary · ${farm.working_hives(r, seen)}/${seen.apiaries} active hives"
+        },
+        "techarium:nursery" => {
+            if g.estate.nursery is .Some(held) {
+                let root = estate_crop_label(book, held.root)
+                let donor = estate_crop_label(book, held.donor)
+                return "Plant Nursery · Waiting $root × $donor graft"
+            }
+            let wait = estate_wait_label(g.estate.grafted, r.graft_ticks, g.tick)
+            "Plant Nursery · ${farm.stock_available(g.pantry, "techarium:compost")} compost · $wait"
+        },
+        _ => "",
+    }
+}
+
+fn inspect_estate_block(plot: farm.Plot, field: farm.Field, book: farm.Almanac, at: farm.Tile, block: str) -> str {
+    if !book.rules.allow_estate { return "Estate care is disabled in this pack." }
+    if !field.issue.is_empty() { return field.issue.clone() }
+    let g: view farm.Garden = plot.garden
+    let seen = field.terrain.inputs
+    let r = book.rules.estate
+    match block {
+        "techarium:trough" => inspect_trough(g, field, seen, r, at),
+        "techarium:fishery" => inspect_fishery(g, field, seen, r, at),
+        "techarium:apiary" | "minecraft:beehive" | "minecraft:bee_nest" => inspect_apiary(g, field, seen, r, at),
         "techarium:nursery" => inspect_nursery(g, seen, r, book),
         _ => "",
     }
@@ -130,7 +179,7 @@ fn estate_report(plot: farm.Plot, field: farm.Field, book: farm.Almanac) -> str 
     parts.push(move pens)
     let pond = "Pond ${seen.fisheries}f (${seen.fish} fish)"
     parts.push(move pond)
-    let hives = estate_hives(r, seen)
+    let hives = farm.working_hives(r, seen)
     let apiary = "Apiary $hives/${seen.apiaries} (${seen.bees} bee, ${seen.flowers} flower)"
     parts.push(move apiary)
     let nursery = if g.estate.nursery is .Some(held) {
@@ -147,6 +196,15 @@ fn estate_report(plot: farm.Plot, field: farm.Field, book: farm.Almanac) -> str 
     let bottles = farm.stock_available(g.pantry, "minecraft:glass_bottle")
     let compost = farm.stock_available(g.pantry, "techarium:compost")
     parts.push("Pantry: $feed feed, $ffeed fish feed, $bottles bottles, $compost compost")
+    let pastures = field.zones.pastures.len()
+    let ponds = 0u64
+    for z in field.zones.ponds {
+        if z.water_tiles > 0u32 { ponds += 1u64 }
+    }
+    let apiaries_z = field.zones.apiaries.len()
+    if pastures > 0u64 || ponds > 0u64 || apiaries_z > 0u64 {
+        parts.push("Zones: $pastures pasture, $ponds pond, $apiaries_z apiary")
+    }
     if !g.last_receipt.is_empty() { parts.push("Last: ${g.last_receipt}") }
     "${plot.name} Estate · ${std.text.join(parts, " · ")}"
 }

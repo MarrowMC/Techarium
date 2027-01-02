@@ -20,7 +20,7 @@ Before optimization, `BLOOD_NO_VERDICT_CACHE=1 blood test --slowest 10` finished
 
 An A-vs-A check on 3x `showcase` gave 0.521 s median, 1.0% spread, and verdict `NOISE` (twice the spread is 2.1%, well below the 5.0% bar).
 
-After the World Culinary expansion and art compilers, the repo holds 139 tests, 732 recipes, 102 active crops, and 16 showcase PNGs. A fresh baseline on cores `15-19` took 513.9 ms across all CLI stages. `items` took 144.7 ms (28.2%), `assemble` 115.8 ms (22.5%), and `showcase` 108.7 ms (21.2%). Remaining stages took 49.3 ms for `check-assets`, 43.8 ms for `farm-art`, and 29.1 ms for `check-docs`. An A-vs-A check on the `assemble`, `farm-art`, and `items` core pinned to `16-19` gave 0.339 s median and 0.5% spread (`NOISE`, threshold 1.1%). After test-suite hardening and Wave 3 Living Estate, the repo holds 182 workspace tests across 30 test files plus 2 inline host tests (184 total). Recipe count is now 734, with 102 active crops and 16 showcase PNGs.
+After the World Culinary expansion and art compilers, the repo holds 139 tests, 732 recipes, 102 active crops, and 16 showcase PNGs. A fresh baseline on cores `15-19` took 513.9 ms across all CLI stages. `items` took 144.7 ms (28.2%), `assemble` 115.8 ms (22.5%), and `showcase` 108.7 ms (21.2%). Remaining stages took 49.3 ms for `check-assets`, 43.8 ms for `farm-art`, and 29.1 ms for `check-docs`. An A-vs-A check on the `assemble`, `farm-art`, and `items` core pinned to `16-19` gave 0.339 s median and 0.5% spread (`NOISE`, threshold 1.1%). After Step 1 Spatial Foundation, the repo holds 189 workspace tests across 31 test files plus 2 inline host tests (191 total). Recipe count is now 734, with 102 active crops and 16 showcase PNGs.
 
 ## Recorded tries
 

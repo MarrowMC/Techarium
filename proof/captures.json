@@ -1,7 +1,7 @@
 {
   "minecraft": "26.4.1",
   "techarium": "0.2.0",
-  "pack_sha256": "b1f7954db8e699f49d416f5b2ca28079dc990d8064863147c3d7a5df6a20108d",
+  "pack_sha256": "798b8f0ee3e6c6e3da2852088e7c358846eef7254e3cbc1359f6106b6e9bddc7",
   "stage": "final",
   "total_captures": 125,
   "selected": 38,
@@ -9,11 +9,11 @@
   "images": [
     {
       "file": "sunfield.png",
-      "bytes": 1453200,
+      "bytes": 1387647,
       "width": 1280,
       "height": 720,
-      "shot_line": 178,
-      "capture_line": 179,
+      "shot_line": 179,
+      "capture_line": 180,
       "last_teleport": {
         "pos": [
           -3.5,
@@ -23,15 +23,15 @@
         "yaw": -48,
         "pitch": 32
       },
-      "sha256": "055c6aa039669b7d4c60644d4a7e68e4458599f0f47edbb1fa2f34ab56b5b625"
+      "sha256": "41884ac17d2a967c357b4258d1e0273b10f09967d8cae4220f0d796eb1245de6"
     },
     {
       "file": "orchard.png",
-      "bytes": 737450,
+      "bytes": 735917,
       "width": 1280,
       "height": 720,
-      "shot_line": 212,
-      "capture_line": 213,
+      "shot_line": 213,
+      "capture_line": 214,
       "last_teleport": {
         "pos": [
           13.8,
@@ -41,15 +41,15 @@
         "yaw": -68,
         "pitch": -8
       },
-      "sha256": "8933627c560ce56e7fa203671996686a184dd211c102411948a06e4d77d6f3dc"
+      "sha256": "0d675ccd2c5c2942bc8d870c996b53595fefdc8332dfff148a08afee9901ed49"
     },
     {
       "file": "pear-tree.png",
-      "bytes": 609226,
+      "bytes": 608221,
       "width": 1280,
       "height": 720,
-      "shot_line": 218,
-      "capture_line": 219,
+      "shot_line": 219,
+      "capture_line": 220,
       "last_teleport": {
         "pos": [
           16.7,
@@ -59,15 +59,15 @@
         "yaw": 182,
         "pitch": -11
       },
-      "sha256": "624ebe1e51a5198a6357fb131a8f9ae48e8d0025e69b08b5c683241627adb118"
+      "sha256": "8291807ae3d0387929f9b90fac68afd63fa0f3d6a9fb0f7c9c146b53b2105c92"
     },
     {
       "file": "apple-tree.png",
-      "bytes": 597223,
+      "bytes": 578934,
       "width": 1280,
       "height": 720,
-      "shot_line": 2852,
-      "capture_line": 2853,
+      "shot_line": 2856,
+      "capture_line": 2857,
       "last_teleport": {
         "pos": [
           16.7,
@@ -77,15 +77,15 @@
         "yaw": 182,
         "pitch": -11
       },
-      "sha256": "a7d90fb398c1326d3cdb8c89e22fe025d18542a98d6691c0f98f310df0cf9ba0"
+      "sha256": "f012c93f25366321408c7ea8d343905b2907b11ffb3e64bd0179919448b40d4b"
     },
     {
       "file": "sunrise.png",
-      "bytes": 1423205,
+      "bytes": 1343989,
       "width": 1280,
       "height": 720,
-      "shot_line": 2874,
-      "capture_line": 2875,
+      "shot_line": 2878,
+      "capture_line": 2879,
       "last_teleport": {
         "pos": [
           -1.5,
@@ -95,15 +95,15 @@
         "yaw": -57,
         "pitch": 23
       },
-      "sha256": "3f0ce54d011276ef8e923c8dfd6a9dc6e3e867a88ffe66e4c9bea9664ae7cc06"
+      "sha256": "b72fd3f67537e0538440f2981bf96d72f9a9e998badc66db79e14deeb1bf986b"
     },
     {
       "file": "evening.png",
-      "bytes": 1184975,
+      "bytes": 1069034,
       "width": 1280,
       "height": 720,
-      "shot_line": 186,
-      "capture_line": 187,
+      "shot_line": 187,
+      "capture_line": 188,
       "last_teleport": {
         "pos": [
           23.5,
@@ -113,15 +113,15 @@
         "yaw": 131,
         "pitch": 22
       },
-      "sha256": "a5b3a2808ec475df7d681f3a9f4143ba29be1d411c5b6f0a96d3b1cee6b6cf4a"
+      "sha256": "96d84830005a0b611ed1c6b9f9d5ac99cd4d6caa11e5c4797e180ab8f6c5aec4"
     },
     {
       "file": "gate.png",
-      "bytes": 564709,
+      "bytes": 611356,
       "width": 1280,
       "height": 720,
-      "shot_line": 192,
-      "capture_line": 193,
+      "shot_line": 193,
+      "capture_line": 194,
       "last_teleport": {
         "pos": [
           8.5,
@@ -131,15 +131,15 @@
         "yaw": 0,
         "pitch": 3
       },
-      "sha256": "7dca839d350c84186bb4ec505e89151ea178ce24db82a965a2d495dc5f9c8ef9"
+      "sha256": "3a291cf8d9016bbc69adcc3948d8d51acaa49d6fc0fdcd197fbe82d09f9729e6"
     },
     {
       "file": "rows.png",
-      "bytes": 778306,
+      "bytes": 807796,
       "width": 1280,
       "height": 720,
-      "shot_line": 200,
-      "capture_line": 201,
+      "shot_line": 201,
+      "capture_line": 202,
       "last_teleport": {
         "pos": [
           3.5,
@@ -149,15 +149,15 @@
         "yaw": 0,
         "pitch": 10
       },
-      "sha256": "5a608d12f3df8e037037e8daf92672c09d7f767c6e5221c89ee418750aebf766"
+      "sha256": "318afa4f65d88cf53276c9722e3a04cd1b3730090a12845a05b9fa19ca47f4cd"
     },
     {
       "file": "kiwi.png",
-      "bytes": 653764,
+      "bytes": 692655,
       "width": 1280,
       "height": 720,
-      "shot_line": 206,
-      "capture_line": 207,
+      "shot_line": 207,
+      "capture_line": 208,
       "last_teleport": {
         "pos": [
           11.5,
@@ -167,15 +167,15 @@
         "yaw": 0,
         "pitch": -11
       },
-      "sha256": "0108dd7b37db9d1f19fa9c98371f5421c75d7a10a14cb5f164c8ad876c54a705"
+      "sha256": "d559558640c008958a81ae7365ce07b421b403c98b74ef29b4f34dcfad81f9d8"
     },
     {
       "file": "vineyard.png",
-      "bytes": 834860,
+      "bytes": 778531,
       "width": 1280,
       "height": 720,
-      "shot_line": 266,
-      "capture_line": 267,
+      "shot_line": 267,
+      "capture_line": 268,
       "last_teleport": {
         "pos": [
           8.5,
@@ -185,15 +185,15 @@
         "yaw": -35,
         "pitch": 0
       },
-      "sha256": "82c9ce8dfdf1d746f5f1361eb81d0794aad302757232390e1407b4232214fc00"
+      "sha256": "daf5e82d9ae691609b2f7246240fd4e63393aafb2b2af20b7d7cfa7497a3ee46"
     },
     {
       "file": "berries.png",
-      "bytes": 725552,
+      "bytes": 724922,
       "width": 1280,
       "height": 720,
-      "shot_line": 2846,
-      "capture_line": 2847,
+      "shot_line": 2850,
+      "capture_line": 2851,
       "last_teleport": {
         "pos": [
           17.85,
@@ -203,15 +203,15 @@
         "yaw": 91,
         "pitch": 20
       },
-      "sha256": "e3c6ce041d9a1d9b8e3c9974eefc3c099d36cd0962ac7bec97535c24232b1ca2"
+      "sha256": "a23eda471cd3956feb7e97385371f3d5f6ec822e749449cb1e18dea85ac0e9bd"
     },
     {
       "file": "workbench.png",
-      "bytes": 833541,
+      "bytes": 835116,
       "width": 1280,
       "height": 720,
-      "shot_line": 242,
-      "capture_line": 243,
+      "shot_line": 243,
+      "capture_line": 244,
       "last_teleport": {
         "pos": [
           6.9,
@@ -221,15 +221,15 @@
         "yaw": 40,
         "pitch": 14
       },
-      "sha256": "873632d3b4fdd23c55255a0fb8b801c1c8e453eb38d9923cd44cdb1d169e4783"
+      "sha256": "288f75d20580214541a85b89523333f32ce7eb1edf041ae1d0a2c1c5c2dc4034"
     },
     {
       "file": "world-kitchen.png",
-      "bytes": 733906,
+      "bytes": 726323,
       "width": 1280,
       "height": 720,
-      "shot_line": 702,
-      "capture_line": 703,
+      "shot_line": 704,
+      "capture_line": 705,
       "last_teleport": {
         "pos": [
           5.8,
@@ -239,15 +239,15 @@
         "yaw": 134,
         "pitch": 18
       },
-      "sha256": "2d9f57031d2b2800927f7ced7b0de5771a5d9519f03b645a3df8f5b331f69af7"
+      "sha256": "d90d9bf41d8e76ddd7d0a6ccf537389b048960b162f771c97d0940bc22f86600"
     },
     {
       "file": "estate-yard.png",
-      "bytes": 678048,
+      "bytes": 672034,
       "width": 1280,
       "height": 720,
-      "shot_line": 1478,
-      "capture_line": 1479,
+      "shot_line": 1483,
+      "capture_line": 1484,
       "last_teleport": {
         "pos": [
           5.2,
@@ -257,15 +257,15 @@
         "yaw": 160,
         "pitch": 14
       },
-      "sha256": "aea7301e22d8ff2a29a829eab7f8fdd97c939e070fc6426fc6630d8ec7f0a539"
+      "sha256": "9765976a5ed0dbc8781fa1a9a5f0f11254d8bcd06d6e9fd61796f0c2cfa86c45"
     },
     {
       "file": "stall-front.png",
-      "bytes": 586252,
+      "bytes": 590407,
       "width": 1280,
       "height": 720,
-      "shot_line": 254,
-      "capture_line": 255,
+      "shot_line": 255,
+      "capture_line": 256,
       "last_teleport": {
         "pos": [
           9.5,
@@ -275,15 +275,15 @@
         "yaw": 0,
         "pitch": 30
       },
-      "sha256": "df501a86bf07eb143af16792d8c28d294d68ffb45c006372d13ec4d8dc07112d"
+      "sha256": "ab742fb2706ad75339293c129b120f8da5b38217aeffafa214cff75775ee1077"
     },
     {
       "file": "dock.png",
-      "bytes": 681497,
+      "bytes": 693753,
       "width": 1280,
       "height": 720,
-      "shot_line": 230,
-      "capture_line": 231,
+      "shot_line": 231,
+      "capture_line": 232,
       "last_teleport": {
         "pos": [
           3.2,
@@ -293,15 +293,15 @@
         "yaw": 44,
         "pitch": 14
       },
-      "sha256": "94e2b10a690852bc7829c004424e330ccccc255cac0d9f91248d089f7bf9db9b"
+      "sha256": "aa1e74de854c859aa3cc7545a7ef763fec31a444800f90f08b217818f166d80e"
     },
     {
       "file": "farmer-at-rest.png",
-      "bytes": 673412,
+      "bytes": 672684,
       "width": 1280,
       "height": 720,
-      "shot_line": 236,
-      "capture_line": 237,
+      "shot_line": 237,
+      "capture_line": 238,
       "last_teleport": {
         "pos": [
           1.5,
@@ -311,15 +311,15 @@
         "yaw": 0,
         "pitch": 21
       },
-      "sha256": "35a248c95c223a37f7553d42d92405c0c365eae9665d926545b24c9f50eb4b69"
+      "sha256": "13b257508a894a180d24baf140768d11bec765478f5456f0c4a4d9aa9b45e78b"
     },
     {
       "file": "farmer.png",
-      "bytes": 645996,
+      "bytes": 649900,
       "width": 1280,
       "height": 720,
-      "shot_line": 470,
-      "capture_line": 471,
+      "shot_line": 472,
+      "capture_line": 473,
       "last_teleport": {
         "pos": [
           5.6,
@@ -329,15 +329,15 @@
         "yaw": 101,
         "pitch": 19
       },
-      "sha256": "50237ffd3516be2dfe7cda8ddba0f0f510185728526285129832c9e0ff7b0167"
+      "sha256": "43b694af44a27412d9aedde70189ac2ed4bcc31058cd55d7224cd9b73432b52e"
     },
     {
       "file": "replanted.png",
-      "bytes": 667962,
+      "bytes": 672874,
       "width": 1280,
       "height": 720,
-      "shot_line": 483,
-      "capture_line": 484,
+      "shot_line": 485,
+      "capture_line": 486,
       "last_teleport": {
         "pos": [
           5.6,
@@ -347,15 +347,15 @@
         "yaw": 101,
         "pitch": 19
       },
-      "sha256": "8dd90f757dfc5eeaea86b84a742f0990a5ddf96991eab21e71a16c1a65545257"
+      "sha256": "87905ea157f734c82f907c80ed3f522a5527c1ecdb61be3cac211bd84a8f4398"
     },
     {
       "file": "aisle.png",
-      "bytes": 656416,
+      "bytes": 646737,
       "width": 1280,
       "height": 720,
-      "shot_line": 2840,
-      "capture_line": 2841,
+      "shot_line": 2844,
+      "capture_line": 2845,
       "last_teleport": {
         "pos": [
           11.5,
@@ -365,11 +365,11 @@
         "yaw": 180,
         "pitch": -10
       },
-      "sha256": "629b48e3984932266d9fb4505e67ef8d4b2a16f2c3ce916711c06479b0536aff"
+      "sha256": "ca3fc73b2990acd4d2204c90fe61d546e72ef737d3688769b22fa3911ff9c77d"
     },
     {
       "file": "guide.png",
-      "bytes": 232853,
+      "bytes": 232790,
       "width": 1280,
       "height": 720,
       "shot_line": 18,
@@ -383,11 +383,11 @@
         "yaw": 0,
         "pitch": 6
       },
-      "sha256": "1802da58c8c2cd5dcbef8df4f0550fbe1808e5f3aa8f008968c524dddceffead"
+      "sha256": "b8b9c507439d740e377e49287419b53690c4646f5bc94ac675145931be5395b9"
     },
     {
       "file": "craft.png",
-      "bytes": 231562,
+      "bytes": 232692,
       "width": 1280,
       "height": 720,
       "shot_line": 27,
@@ -401,7 +401,7 @@
         "yaw": 0,
         "pitch": 6
       },
-      "sha256": "dc5d913cb284330086e74387effe5e19b5978884267e74fad08af3ee6ebc73ef"
+      "sha256": "3dde80dd3e384f107924af3210cddc296e9ba3f05be6ad9a004aa7af21cf8569"
     },
     {
       "file": "shopping-list.png",
@@ -423,11 +423,11 @@
     },
     {
       "file": "map.png",
-      "bytes": 225873,
+      "bytes": 234130,
       "width": 1280,
       "height": 720,
-      "shot_line": 286,
-      "capture_line": 287,
+      "shot_line": 287,
+      "capture_line": 288,
       "last_teleport": {
         "pos": [
           8.5,
@@ -437,15 +437,15 @@
         "yaw": 0,
         "pitch": 7
       },
-      "sha256": "6c99cc9d5a452e8a17f7d07d62c6a5cb92b31249f19107603e8684af2602e287"
+      "sha256": "297f4b04da6fe719a92c8c791128ebd849dea964b607e24c28d4cd70b0f9e953"
     },
     {
       "file": "irrigation.png",
-      "bytes": 216463,
+      "bytes": 225807,
       "width": 1280,
       "height": 720,
-      "shot_line": 293,
-      "capture_line": 294,
+      "shot_line": 294,
+      "capture_line": 295,
       "last_teleport": {
         "pos": [
           8.5,
@@ -455,15 +455,15 @@
         "yaw": 0,
         "pitch": 7
       },
-      "sha256": "56bbb621306344a6167f1626e0f12c8e2d15d1835e50c2dd16f644899a13293d"
+      "sha256": "e5ef493ad825c5537c341d3cb1427859c787e04b26d1daa2f1830ffad96348e1"
     },
     {
       "file": "row-list.png",
-      "bytes": 217044,
+      "bytes": 226490,
       "width": 1280,
       "height": 720,
-      "shot_line": 300,
-      "capture_line": 301,
+      "shot_line": 302,
+      "capture_line": 303,
       "last_teleport": {
         "pos": [
           8.5,
@@ -473,15 +473,15 @@
         "yaw": 0,
         "pitch": 7
       },
-      "sha256": "e456754e2f20dfe7329ec3b2824983e81f85c0344c57f004c9dac70e056bdf2d"
+      "sha256": "390cc4127a2ef2dd2abcedc778c83cc7b0199e6c74f0c71bf9318f0b21bcbc39"
     },
     {
       "file": "workers.png",
-      "bytes": 200430,
+      "bytes": 209427,
       "width": 1280,
       "height": 720,
-      "shot_line": 308,
-      "capture_line": 309,
+      "shot_line": 310,
+      "capture_line": 311,
       "last_teleport": {
         "pos": [
           8.5,
@@ -491,15 +491,15 @@
         "yaw": 0,
         "pitch": 7
       },
-      "sha256": "fcc8d0623e16b0cc877f34c9a0665ad764d32d3e18a7baa5aded22346d591e48"
+      "sha256": "5cbea91dff07a77d227d9a91027a86b8a16d9551ec5de8513760c53e6291c7b3"
     },
     {
       "file": "recipes.png",
-      "bytes": 214128,
+      "bytes": 223641,
       "width": 1280,
       "height": 720,
-      "shot_line": 317,
-      "capture_line": 318,
+      "shot_line": 319,
+      "capture_line": 320,
       "last_teleport": {
         "pos": [
           8.5,
@@ -509,15 +509,15 @@
         "yaw": 0,
         "pitch": 7
       },
-      "sha256": "95d1ce072a6549788a60c1abece1c78be0587949dc92143e3be7e69a9770d835"
+      "sha256": "e6cd0b4afce9dd2f2be2c3230b983f80919f829fef97d5ea62d5067e647452a9"
     },
     {
       "file": "custom-sandwich.png",
-      "bytes": 308014,
+      "bytes": 298379,
       "width": 1280,
       "height": 720,
-      "shot_line": 1005,
-      "capture_line": 1006,
+      "shot_line": 1007,
+      "capture_line": 1008,
       "last_teleport": {
         "pos": [
           5.5,
@@ -527,15 +527,15 @@
         "yaw": 180,
         "pitch": 24
       },
-      "sha256": "9c2fc9dbfea8bd1b6ce1e15e755683968b10647d9105554ad2f410cd5e072ac4"
+      "sha256": "4a559993a68730aa22147ebbf46b6cc79b24c425fe39909fcdbbc9019830d670"
     },
     {
       "file": "pantry.png",
-      "bytes": 232585,
+      "bytes": 231316,
       "width": 1280,
       "height": 720,
-      "shot_line": 624,
-      "capture_line": 625,
+      "shot_line": 626,
+      "capture_line": 627,
       "last_teleport": {
         "pos": [
           5.5,
@@ -545,15 +545,15 @@
         "yaw": 0,
         "pitch": 27
       },
-      "sha256": "e329f101f683bcad7da91926dab332dd588e07c533a933ebbfe490a821cbc516"
+      "sha256": "e52455bc7b22caf0628305fbd17c3f1c81eae497651a353b36426004453380e3"
     },
     {
       "file": "orders.png",
-      "bytes": 232439,
+      "bytes": 231734,
       "width": 1280,
       "height": 720,
-      "shot_line": 617,
-      "capture_line": 618,
+      "shot_line": 619,
+      "capture_line": 620,
       "last_teleport": {
         "pos": [
           5.5,
@@ -563,15 +563,15 @@
         "yaw": 0,
         "pitch": 27
       },
-      "sha256": "2076bfb639d218246470044fe52939c8591bc73fde7b667d99d941e425920d8e"
+      "sha256": "371971e81278ddf2ce67ca14c4fe088230fa366cd642de2afc03e91ac3849d78"
     },
     {
       "file": "market.png",
-      "bytes": 188271,
+      "bytes": 188569,
       "width": 1280,
       "height": 720,
-      "shot_line": 2248,
-      "capture_line": 2249,
+      "shot_line": 2252,
+      "capture_line": 2253,
       "last_teleport": {
         "pos": [
           -8.5,
@@ -581,15 +581,15 @@
         "yaw": 32,
         "pitch": 31
       },
-      "sha256": "d150829f5215475317d7e48d15e0eb0470d183e175065b74646d3d59f34cbceb"
+      "sha256": "17dbbff149fea728650cbc0755fc37e12ff03f0e900efeb2e78b8542dffacf2e"
     },
     {
       "file": "market-receipt.png",
-      "bytes": 189283,
+      "bytes": 188483,
       "width": 1280,
       "height": 720,
-      "shot_line": 2259,
-      "capture_line": 2260,
+      "shot_line": 2263,
+      "capture_line": 2264,
       "last_teleport": {
         "pos": [
           -8.5,
@@ -599,15 +599,15 @@
         "yaw": 32,
         "pitch": 31
       },
-      "sha256": "ff9f825b9138df5851e31baca18ba624866ebcd9b0dc2e7f174c7d0aaaed813e"
+      "sha256": "ad20a9538f2291c627c70de09f021ed53c91b75a2966730b76ff37a4da9dc9c5"
     },
     {
       "file": "hand-pick.png",
-      "bytes": 594248,
+      "bytes": 592021,
       "width": 1280,
       "height": 720,
-      "shot_line": 359,
-      "capture_line": 360,
+      "shot_line": 361,
+      "capture_line": 362,
       "last_teleport": {
         "pos": [
           5.5,
@@ -617,15 +617,15 @@
         "yaw": -90,
         "pitch": 45
       },
-      "sha256": "11d5c314e2f7a6674f0b574854aac7d2ed0c3339d992a5f2380d0d3df9d9c822"
+      "sha256": "ffb430daf0e6462e3f8db2d889664d40e8809c57532639a5cedeb1572edb20bf"
     },
     {
       "file": "survival-plot.png",
-      "bytes": 683700,
+      "bytes": 717825,
       "width": 1280,
       "height": 720,
-      "shot_line": 1809,
-      "capture_line": 1810,
+      "shot_line": 1814,
+      "capture_line": 1815,
       "last_teleport": {
         "pos": [
           -6.5,
@@ -635,15 +635,15 @@
         "yaw": 133,
         "pitch": 24
       },
-      "sha256": "84aca540ab769a775216ef4623c19cd1a362c3acf2f1ba8cb15a58d4313aa0e3"
+      "sha256": "aa448e2ad0bff7e1628328c4f881720fb155cca536d0c3c3a2b349c9b62b02f3"
     },
     {
       "file": "market-garden.png",
-      "bytes": 649335,
+      "bytes": 677713,
       "width": 1280,
       "height": 720,
-      "shot_line": 2504,
-      "capture_line": 2505,
+      "shot_line": 2508,
+      "capture_line": 2509,
       "last_teleport": {
         "pos": [
           -6.65,
@@ -653,15 +653,15 @@
         "yaw": 133,
         "pitch": 25
       },
-      "sha256": "88e0cd36f13c0c836f0725bcaa786491e2fea11d71f360096576ce55b97cbcac"
+      "sha256": "bf18cb1eac2393e22eadc475033ff1dd8a7e770d27aa6f16a3bed7691bc2443a"
     },
     {
       "file": "thriving-map.png",
       "bytes": 128565,
       "width": 1280,
       "height": 720,
-      "shot_line": 2462,
-      "capture_line": 2463,
+      "shot_line": 2466,
+      "capture_line": 2467,
       "last_teleport": {
         "pos": [
           -8.5,
@@ -675,11 +675,11 @@
     },
     {
       "file": "fuller-harvest.png",
-      "bytes": 334743,
+      "bytes": 333490,
       "width": 1280,
       "height": 720,
-      "shot_line": 2604,
-      "capture_line": 2605,
+      "shot_line": 2608,
+      "capture_line": 2609,
       "last_teleport": {
         "pos": [
           -8.5,
@@ -689,7 +689,7 @@
         "yaw": 90,
         "pitch": 46
       },
-      "sha256": "8266b0602c966f35ae885feb7b065b3029c7e886481bfd47fdfc6b6b7feb1771"
+      "sha256": "5a30b9951b1c6c9f56827129c395f9b52dc66f4c9d426c14c8abea93b49d5262"
     }
   ]
 }

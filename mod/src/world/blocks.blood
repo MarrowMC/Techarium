@@ -82,12 +82,17 @@ fn Volume.block(v: Volume, pos: farm.Spot) -> str {
     v.names.lookup(v.states[i]) ?? ""
 }
 
-fn Volume.layer(v: Volume, i: u64, h: i32) -> str {
+fn Volume.raw_layer(v: Volume, i: u64, h: i32) -> str {
     if h < -3 || h > 6 || i >= v.area.count() { return "" }
     let state = v.states[(h + 3).to_u64() * v.area.count() + i]
     if state == 0 { return "minecraft:air" }
-    let .Some(name) = v.names.lookup(state) else { return "" }
-    base_name(name)
+    v.names.lookup(state) ?? ""
+}
+
+fn Volume.layer(v: Volume, i: u64, h: i32) -> str {
+    let raw = v.raw_layer(i, h)
+    if raw.is_empty() { return "" }
+    base_name(raw)
 }
 
 fn Volume.apply(mut v: Volume, pos: farm.Spot, id: u32, name: str) -> bool {

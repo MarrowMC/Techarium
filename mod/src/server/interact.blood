@@ -99,11 +99,15 @@ priv fn touch_plot(mut plot: farm.Plot, mut person: Visitor, field: farm.Field, 
         if t.item == "techarium:surveyor" {
             return .Ok(estate_report(plot, field, book))
         }
-        return .Ok(inspect_estate_block(plot, field, book, t.block))
+        return .Ok(inspect_estate_block(plot, field, book, t.at, t.block))
     }
     let station = station_name(t.block)
     if !station.is_empty() {
-        if h != 0 || !field.stations.contains(station) { return .Err("Install this station at ground level.") }
+        let on_col = match plot.area.index_at(t.at) {
+            .Some(idx) => idx < field.terrain.columns.len() && field.terrain.columns[idx].station == station,
+            .None => false,
+        }
+        if h != 0 || !on_col { return .Err("Install this station at ground level.") }
         if t.item == "techarium:surveyor" && book.rules.allow_kitchen {
             open_desk_at(mut person, plot, field, book, who, DESK_COOK, 0)
         }

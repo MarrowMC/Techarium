@@ -131,7 +131,7 @@ priv fn focus_target(plot: farm.Plot, field: farm.Field, book: farm.Almanac, spo
         return "Pantry ${farm.stock_total(g.pantry)}/${g.pantry.capacity} · Crates ${field.crates.len()}"
     }
     if estate_block(block) {
-        return inspect_estate_block(plot, field, book, block)
+        return focus_estate_block(plot, field, book, at, block)
     }
     if !column.station.is_empty() && station_name(block) == column.station {
         return focus_station(g, field, book.rules, column.station)
