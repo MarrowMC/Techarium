@@ -146,8 +146,8 @@
     "worker": {
       "site": "4,-60,13",
       "replanted": true,
-      "start_tick": 704,
-      "replanted_tick": 753,
+      "start_tick": 712,
+      "replanted_tick": 761,
       "delivery": 2,
       "item": "minecraft:potato",
       "worker": "Techarium player 1 · Worker 1 · Farmer · harvest rows 2 · replant · priority 0. At (2, 14), dock (1, 15), crate (2, 15). Cargo 0/128. Paused"
@@ -205,7 +205,7 @@
         "before": 0,
         "after": 4
       },
-      "estate_report": "Techarium player 1 · Sunfield Estate · Pens 1t/2w (1 cow, 1 sheep, 1 chicken) · Pond 1f (1 fish) · Apiary 1/2 (1 bee, 16 flower) · Nursery 1n (ready) · Pantry: 1 feed, 3 fish feed, 0 bottles, 1 compost · Last: Honey bottles × 1, honeycomb × 1",
+      "estate_report": "Techarium player 1 · Sunfield Estate · Pens 1t/3w (1 cow, 1 sheep, 1 chicken) · Pond 1f (1 fish) · Apiary 1/2 (1 bee, 16 flower) · Nursery 1n (ready) · Pantry: 1 feed, 3 fish feed, 0 bottles, 1 compost · Zones: 1 pasture, 1 pond, 2 apiary · Last: Milk buckets × 1, compost × 1, Honey bottles × 1, honeycomb × 1",
       "payouts": {
         "milk_bucket": 1,
         "compost": 1,
@@ -215,10 +215,10 @@
         "honeycomb": 1,
         "cod": 1
       },
-      "trough_card": "Techarium player 1 · Trough (4 slots) · 1 cow, 1 sheep, 1 chicken · 1 feed, 0 buckets · milk 1136t · wool 1716t · eggs 516t",
-      "fishery_card": "Techarium player 1 · Fishery (4 slots) · 1 fish · 2 water · 3 fish feed · catch 1104t",
-      "nursery_card": "Techarium player 1 · Plant Nursery · 2 water · 1 compost · ready · /techarium graft <root> <donor>",
-      "apiary_card": "Techarium player 1 · Apiary · 1/2 hives · 1 bees, 16 flowers · 0 bottles · stock glass bottles for honey",
+      "trough_card": "Techarium player 1 · Trough (4 slots) · 1 cow, 1 sheep, 1 chicken · 1 feed, 0 buckets · milk 1144t · wool 1704t · eggs 504t · pen 240t · 90% comfort",
+      "fishery_card": "Techarium player 1 · Fishery (4 slots) · 1 fish · 3 water · 3 fish feed · catch 1112t · pond 1w d2 · 32% health",
+      "nursery_card": "Techarium player 1 · Plant Nursery · 3 water · 1 compost · ready · /techarium graft <root> <donor>",
+      "apiary_card": "Techarium player 1 · Apiary · 1/2 hives · 1 bees, 16 flowers · 0 bottles · stock glass bottles for honey · forage 21 (2 kinds)",
       "graft": "Techarium player 1 · Your Carrot graft is paid for. Use a Farm Wrench on a suitable bed to plant it.",
       "nursery_waiting": "Techarium player 1 · Plant Nursery · Waiting Carrot × Potato graft · Use Farm Wrench on a bed or /techarium reclaim.",
       "graft_plant": "Techarium player 1 · Planted Carrot in row 3.",
@@ -234,7 +234,7 @@
       "sites": 1,
       "ripe": 0,
       "seed": "minecraft:potato",
-      "planting_tick": 2117,
+      "planting_tick": 2138,
       "before": 2,
       "after": 1,
       "crop": "techarium:crop_potato_0",
@@ -247,15 +247,15 @@
       "growth": [
         {
           "block": "techarium:crop_potato_1",
-          "tick": 2521
+          "tick": 2538
         },
         {
           "block": "techarium:crop_potato_2",
-          "tick": 2921
+          "tick": 2937
         },
         {
           "block": "techarium:crop_potato_3",
-          "tick": 3320
+          "tick": 3336
         }
       ],
       "harvest": {
@@ -303,13 +303,13 @@
         "Techarium player 1 · Mixed garden (+25% growth) · 4 varieties, 3 planted rows, shelter a crop or pollinate it with a hive",
         "Techarium player 1 · Thriving farm (+50% growth) · 4 varieties, 3 planted rows, extra care builds fuller harvests"
       ],
-      "open_ticks": 1203,
+      "open_ticks": 1198,
       "open_potatoes": 2,
       "thriving_ticks": 802,
       "thriving_potatoes": 4,
       "bed": "-10,-61,3",
-      "planting_tick": 3610,
-      "ripe_tick": 4412,
+      "planting_tick": 3636,
+      "ripe_tick": 4438,
       "harvest": {
         "item": "minecraft:potato",
         "row": 1,
@@ -407,8 +407,8 @@
     ],
     "inventory": {
       "runtime": {
-        "tick": 5097,
-        "frame": 15250,
+        "tick": 5123,
+        "frame": 15461,
         "active_mods": 13,
         "trap_count": 0,
         "quarantined_count": 0,
@@ -420,11 +420,11 @@
   "errors": {},
   "minecraft": "26.4.1",
   "techarium": "0.2.0",
-  "pack_sha256": "b1f7954db8e699f49d416f5b2ca28079dc990d8064863147c3d7a5df6a20108d",
+  "pack_sha256": "798b8f0ee3e6c6e3da2852088e7c358846eef7254e3cbc1359f6106b6e9bddc7",
   "clean_exit": true,
   "runtime": {
-    "tick": 5097,
-    "frame": 15250,
+    "tick": 5123,
+    "frame": 15461,
     "active_mods": 13,
     "trap_count": 0,
     "quarantined_count": 0,
@@ -439,7 +439,7 @@
         "name": "Sunfield",
         "rows": 16,
         "sites": 95,
-        "active_ticks": 4988,
+        "active_ticks": 5016,
         "workers": 1,
         "pending": 0,
         "worker_wear": [
@@ -450,7 +450,7 @@
         "name": "Plot 2",
         "rows": 3,
         "sites": 5,
-        "active_ticks": 2984,
+        "active_ticks": 2992,
         "workers": 0,
         "pending": 0,
         "worker_wear": []

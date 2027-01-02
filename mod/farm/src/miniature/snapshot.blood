@@ -36,6 +36,8 @@ fn Plot.capture_image(p: Plot, terrain: Terrain, terms: TransferTerms) -> str {
     }
     // A momentary weather reading cannot become a perpetual stored condition.
     image.terrain.climate = Reading {}
+    // Momentary entities never snapshot. Living animals must leave the volume.
+    image.terrain.entities.clear()
     std.json.encode(image)
 }
 
@@ -114,6 +116,9 @@ fn Plot.miniature_field(p: Plot, terrain: Terrain, book: Almanac) -> Result<Fiel
     if terrain.area != p.area { return .Err("The terrain belongs to another plot") }
     let animals = terrain.inputs
     if animals.cows != 0 || animals.sheep != 0 || animals.chickens != 0 || animals.fish != 0 || animals.bees != 0 {
+        return .Err("Move living animals out of the transfer volume")
+    }
+    if !terrain.entities.is_empty() {
         return .Err("Move living animals out of the transfer volume")
     }
     let field = survey_field(terrain, p.garden, book.crops, p.gate)?

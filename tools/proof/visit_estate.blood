@@ -94,13 +94,15 @@ priv fn phase_estate(mut live: Live) -> str needs { std.sys.Fs, std.sys.Process,
     cul_store(mut live, "minecraft:kelp", 1i64)?
     let fish_feed: std.json.Value = kit.parse_json_str(cook_dish(mut live, "fish_feed", "techarium:fish_feed", 4i64)?)?
 
-    // Prepare a 1x1 sunken pond beside the Fishery and summon live estate fauna.
-    live_cmd(mut live, "setblock 7 -61 2 minecraft:water")?
+    // Prepare a sunken 2-block-deep pond directly south of the Fishery (5,-60,1)
+    // so PondZone connects live, and summon estate fauna inside Sunfield.
+    live_cmd(mut live, "setblock 5 -61 2 minecraft:water")?
+    live_cmd(mut live, "setblock 5 -62 2 minecraft:water")?
     live_cmd(mut live, "summon minecraft:cow 3.5 -60.0 3.5 {NoAI:1b,Silent:1b,Tags:[\"techarium_estate_demo\"]}")?
     live_cmd(mut live, "summon minecraft:sheep 4.6 -60.0 2.7 {NoAI:1b,Silent:1b,Tags:[\"techarium_estate_demo\"]}")?
     live_cmd(mut live, "summon minecraft:chicken 3.0 -60.0 2.5 {NoAI:1b,Silent:1b,Tags:[\"techarium_estate_demo\"]}")?
     live_cmd(mut live, "summon minecraft:bee 9.5 -59.0 8.5 {NoAI:1b,Silent:1b,Tags:[\"techarium_estate_demo\"]}")?
-    live_cmd(mut live, "summon minecraft:cod 7.5 -60.7 2.5 {NoAI:1b,Silent:1b,Tags:[\"techarium_estate_demo\"]}")?
+    live_cmd(mut live, "summon minecraft:cod 5.5 -60.7 2.5 {NoAI:1b,Silent:1b,Tags:[\"techarium_estate_demo\"]}")?
     let _ = live_wait_ticks(mut live, 8i64)?
 
     // Deposit cooked feeds + vessels into the pantry so live tend_estate collects every branch.
@@ -135,14 +137,24 @@ priv fn phase_estate(mut live: Live) -> str needs { std.sys.Fs, std.sys.Process,
     let comb: i64 = est_wait_stock(mut live, "minecraft:honeycomb", 1i64)?
     let cod: i64 = est_wait_stock(mut live, "minecraft:cod", 1i64)?
 
-    // Verify live block right-click inspection on all 4 estate fixtures.
+    // Verify live block right-click inspection on all 4 estate fixtures,
+    // including Step 1 local spatial zones (pen comfort, sunken pond depth, apiary forage).
     let trough_card: str = est_inspect(mut live, 2.5, 2.5, 180.0, 28.0, est_trough_pos(), "Trough")?
-    let fishery_card: str = est_inspect(mut live, 5.5, 2.5, 180.0, 28.0, est_fishery_pos(), "Fishery")?
+    if !std.text.contains(trough_card, "pen ") || !std.text.contains(trough_card, "comfort") {
+        fail kit.tool_err("Trough card missing local pasture zone reading: $trough_card")
+    }
+    let fishery_card: str = est_inspect(mut live, 6.5, 2.5, 145.0, 28.0, est_fishery_pos(), "Fishery")?
+    if !std.text.contains(fishery_card, "pond ") || !std.text.contains(fishery_card, "d2") {
+        fail kit.tool_err("Fishery card missing connected depth-2 pond reading: $fishery_card")
+    }
     let nursery_card: str = est_inspect(mut live, 6.5, 2.5, 180.0, 28.0, est_nursery_pos(), "Plant Nursery")?
     let apiary_card: str = est_inspect(mut live, 8.5, 8.5, -90.0, 24.0, pos_of(9i64, -60i64, 8i64), "Apiary")?
+    if !std.text.contains(apiary_card, "forage ") {
+        fail kit.tool_err("Apiary card missing local forage zone reading: $apiary_card")
+    }
 
     // Nursery graft: use the cow-produced compost + carrot (Wild) x potato (Selected Vigorous).
-    live_teleport(mut live, 5.5, -60.0, 2.5, 180.0, 24.0)?
+    live_teleport(mut live, 6.5, -60.0, 2.5, 180.0, 24.0)?
     live_cmd(mut live, "clear @p")?
     let _ = live_wait_ticks(mut live, 3i64)?
     cul_give_wait(mut live, "minecraft:carrot", 1i64)?

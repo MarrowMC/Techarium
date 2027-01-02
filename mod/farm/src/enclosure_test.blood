@@ -1,0 +1,410 @@
+namespace farm
+
+// Track A zones: pens, ponds, apiaries, aquaponics, grazing, edge cases and transfer.
+
+fn enc_catalog() -> CropCatalog {
+    let catalog = CropCatalog.new()
+    assert register_crop(mut catalog, "enc:wheat", "field", "enc:wheat_seed", "enc:wheat").is_ok()
+    assert register_crop(mut catalog, "enc:oak", "tree", "enc:acorn", "enc:apple").is_ok()
+    assert register_crop(mut catalog, "enc:berry", "bush", "enc:berry_seed", "enc:berry").is_ok()
+    assert register_crop(mut catalog, "enc:grape", "vine", "enc:grape_seed", "enc:grape").is_ok()
+    assert register_crop(mut catalog, "enc:shade", "canopy", "enc:shade_seed", "enc:shade").is_ok()
+    assert register_crop(mut catalog, "enc:mushroom", "fungus", "enc:spore", "enc:mushroom").is_ok()
+    assert register_crop(mut catalog, "enc:rice", "wet", "enc:rice_seed", "enc:rice").is_ok()
+    move catalog
+}
+
+fn enc_col(mut terrain: Terrain, p: Tile, move col: Column) {
+    if terrain.area.index_at(p) is .Some(idx) { terrain.columns[idx] = move col }
+}
+
+fn enc_site(catalog: CropCatalog, id: str, key: u64, root: Tile, spent: bool) -> Site {
+    let i = match crop_index(catalog, id) {
+        .Some(v) => v,
+        .None => assert false,
+    }
+    let plant = sow(catalog.crops[i])
+    plant.spent = spent
+    if spent { plant.revision = 1u64 }
+    Site { key, row: 0, root, fruit: Spot { at: root }, plant: move plant }
+}
+
+fn enc_pen_terrain(sheep: bool) -> Terrain {
+    let terrain = test_square_terrain(6)
+    for x in 1i32..=4 {
+        enc_col(mut terrain, Tile { x, z: 1 }, Column { ground: LandCell { kind: .Wall, headroom: 4 } })
+        enc_col(mut terrain, Tile { x, z: 4 }, Column { ground: LandCell { kind: .Wall, headroom: 4 } })
+    }
+    for z in 2i32..=3 {
+        enc_col(mut terrain, Tile { x: 1, z }, Column { ground: LandCell { kind: .Wall, headroom: 4 } })
+        enc_col(mut terrain, Tile { x: 4, z }, Column { ground: LandCell { kind: .Wall, headroom: 4 } })
+    }
+    enc_col(mut terrain, Tile { x: 2, z: 2 }, Column { ground: LandCell { kind: .Blocked, headroom: 4 }, anchor: .Trough })
+    enc_col(mut terrain, Tile { x: 3, z: 3 }, Column { ground: LandCell { kind: .Bed, headroom: 4, depth: 2 } })
+    if sheep {
+        terrain.entities.push(PositionedEntity { at: Tile { x: 2, z: 3 }, kind: .Sheep })
+    }
+    move terrain
+}
+
+fn enc_pond_terrain(fish: bool) -> Terrain {
+    let terrain = test_square_terrain(6)
+    // Open water (2,2), sunken water with kind=.Blocked (3,2), open water (2,3), fishery on water (3,3).
+    enc_col(mut terrain, Tile { x: 2, z: 2 }, Column { ground: LandCell { kind: .Water, headroom: 4, depth: 2 }, water_depth: 2u8, aquatic_plant: true })
+    enc_col(mut terrain, Tile { x: 3, z: 2 }, Column { ground: LandCell { kind: .Blocked, headroom: 0, depth: 2 }, water_depth: 2u8 })
+    enc_col(mut terrain, Tile { x: 2, z: 3 }, Column { ground: LandCell { kind: .Water, headroom: 4, depth: 2 }, water_depth: 2u8 })
+    enc_col(mut terrain, Tile { x: 3, z: 3 }, Column { ground: LandCell { kind: .Water, headroom: 4, depth: 2 }, water_depth: 2u8, anchor: .Fishery })
+    for p in [Tile { x: 4, z: 2 }, Tile { x: 4, z: 3 }] {
+        enc_col(mut terrain, p, Column { ground: LandCell { kind: .Water, headroom: 4, depth: 2 }, water_depth: 1u8, soil: "techarium:water_bed" })
+    }
+    // Walled water_bed at (5,2) must block flooding into (5,3) and must not count as paddy/aquaponics.
+    enc_col(mut terrain, Tile { x: 5, z: 2 }, Column { ground: LandCell { kind: .Wall, headroom: 0, depth: 2 }, water_depth: 1u8, soil: "techarium:water_bed" })
+    enc_col(mut terrain, Tile { x: 5, z: 5 }, Column { ground: LandCell { kind: .Water, headroom: 4, depth: 2 }, water_depth: 1u8, soil: "techarium:water_bed" })
+    enc_col(mut terrain, Tile { x: 1, z: 5 }, Column { ground: LandCell { kind: .Water, headroom: 4, depth: 2 }, water_depth: 3u8 })
+    if fish {
+        terrain.entities.push(PositionedEntity { at: Tile { x: 2, z: 2 }, kind: .Cod })
+        terrain.entities.push(PositionedEntity { at: Tile { x: 3, z: 2 }, kind: .Salmon })
+        // Fish on a wall tile (5,2) or outside plot bounds (-1,2) must never be counted.
+        terrain.entities.push(PositionedEntity { at: Tile { x: 5, z: 2 }, kind: .TropicalFish })
+        terrain.entities.push(PositionedEntity { at: Tile { x: -1, z: 2 }, kind: .TropicalFish })
+        terrain.entities.push(PositionedEntity { at: Tile { x: 1, z: 1 }, kind: .TropicalFish })
+    }
+    move terrain
+}
+
+fn enc_weed_garden(catalog: CropCatalog) -> Garden {
+    Garden {
+        next_key: 2, next_row: 1,
+        sites: [enc_site(catalog, "enc:wheat", 1, Tile { x: 3, z: 3 }, false)],
+    }
+}
+
+test "pasture pens isolate herds behind shared fencing and reject wall leaks" {
+    let terrain = test_square_terrain(6)
+    for z in 1i32..=5 {
+        enc_col(mut terrain, Tile { x: 3, z }, Column { ground: LandCell { kind: .Wall, headroom: 4 } })
+    }
+    // Place west trough directly adjacent to wall (3,2) to prove no wall-leak counting.
+    enc_col(mut terrain, Tile { x: 2, z: 2 }, Column { ground: LandCell { kind: .Blocked, headroom: 4 }, anchor: .Trough })
+    enc_col(mut terrain, Tile { x: 5, z: 2 }, Column { ground: LandCell { kind: .Blocked, headroom: 4 }, anchor: .Trough })
+    enc_col(mut terrain, Tile { x: 1, z: 3 }, Column { ground: LandCell { kind: .Blocked, headroom: 0 }, water_depth: 1u8 })
+    enc_col(mut terrain, Tile { x: 2, z: 3 }, Column { ground: LandCell { kind: .Lane, headroom: 4 }, anchor: .Nursery })
+    terrain.entities.push(PositionedEntity { at: Tile { x: 1, z: 1 }, kind: .Sheep })
+    terrain.entities.push(PositionedEntity { at: Tile { x: 2, z: 5 }, kind: .Chicken, variant: 1u8 })
+    // Wall-tile animal at (3,2) and out-of-bounds animal at (-1,2) must NOT leak into west pen.
+    terrain.entities.push(PositionedEntity { at: Tile { x: 3, z: 2 }, kind: .Cow })
+    terrain.entities.push(PositionedEntity { at: Tile { x: -1, z: 2 }, kind: .Cow })
+    terrain.entities.push(PositionedEntity { at: Tile { x: 5, z: 5 }, kind: .Cow })
+    let catalog = enc_catalog()
+    let field = match survey_field(terrain, Garden {}, catalog, Tile { x: 3, z: 0 }) {
+        .Ok(f) => move f,
+        .Err(_) => assert false,
+    }
+    assert field.zones.pastures.len() == 2
+    let west = match field.zones.pasture_at(Tile { x: 2, z: 2 }) {
+        .Some(z) => z,
+        .None => assert false,
+    }
+    // 10 interior tiles minus blocked trough (2,2) and sunken water (1,3) = 8 floor tiles; sunken pond counts as water.
+    assert west.enclosed && west.tiles == 8u32 && west.water_tiles == 1u32
+    assert west.sheep == 1u32 && west.chickens == 1u32 && west.cows == 0u32
+    assert west.animals() == 2u32 && west.comfort_pct() == 90u32
+    assert west.leak is .None
+    let east = match field.zones.pasture_at(Tile { x: 5, z: 2 }) {
+        .Some(z) => z,
+        .None => assert false,
+    }
+    assert east.enclosed && east.tiles == 9u32 && east.cows == 1u32
+    assert east.sheep == 0u32 && east.comfort_pct() == 75u32
+    assert field.zones.pasture_at(Tile { x: 0, z: 0 }) is .None
+    let zones = build_zones(field.terrain, field.land, field.coverage, Garden {}, catalog, Set.new<u64>())
+    assert zones.pastures.len() == 2
+    let .Some(west_idx) = field.terrain.area.index_at(Tile { x: 1, z: 1 }) else { assert false }
+    assert field.zones.grazed(west_idx)
+    let .Some(east_idx) = field.terrain.area.index_at(Tile { x: 5, z: 5 }) else { assert false }
+    assert !field.zones.grazed(east_idx)
+}
+
+test "pasture leaks boxed troughs and anchor roof bias stay exact" {
+    let catalog = enc_catalog()
+    // 1. Boxed-in 0-tile trough with an animal on it gets no roof bonus and 0 floor tiles.
+    let boxed = test_square_terrain(6)
+    for p in [Tile { x: 2, z: 1 }, Tile { x: 2, z: 3 }, Tile { x: 1, z: 2 }, Tile { x: 3, z: 2 }] {
+        enc_col(mut boxed, p, Column { ground: LandCell { kind: .Wall, headroom: 4 } })
+    }
+    enc_col(mut boxed, Tile { x: 2, z: 2 }, Column { ground: LandCell { kind: .Blocked, headroom: 4 }, anchor: .Trough, barn_roof: true })
+    boxed.entities.push(PositionedEntity { at: Tile { x: 2, z: 2 }, kind: .Sheep })
+    let boxed_field = match survey_field(boxed, Garden {}, catalog, Tile { x: 3, z: 0 }) {
+        .Ok(f) => move f,
+        .Err(_) => assert false,
+    }
+    let bz = match boxed_field.zones.pasture_at(Tile { x: 2, z: 2 }) {
+        .Some(z) => z,
+        .None => assert false,
+    }
+    assert bz.enclosed && bz.tiles == 0u32 && bz.roofed_tiles == 0u32 && bz.comfort_pct() == 40u32
+    // Comfort < 60 disables grazing even when enclosed with sheep.
+    let .Some(bidx) = boxed_field.terrain.area.index_at(Tile { x: 2, z: 2 }) else { assert false }
+    assert !boxed_field.zones.grazed(bidx)
+
+    // 2. Partial barn roof with roof on blocked trough only: trough roof excluded; deterministic BFS leak.
+    let barn = test_square_terrain(6)
+    for x in 1i32..=3 {
+        enc_col(mut barn, Tile { x, z: 1 }, Column { ground: LandCell { kind: .Wall, headroom: 4 } })
+        enc_col(mut barn, Tile { x, z: 4 }, Column { ground: LandCell { kind: .Wall, headroom: 4 } })
+    }
+    for z in 2i32..=3 {
+        enc_col(mut barn, Tile { x: 1, z }, Column { ground: LandCell { kind: .Wall, headroom: 4 } })
+        enc_col(mut barn, Tile { x: 3, z }, Column { ground: LandCell { kind: .Wall, headroom: 4 } })
+    }
+    enc_col(mut barn, Tile { x: 2, z: 2 }, Column { ground: LandCell { kind: .Blocked, headroom: 4 }, anchor: .Trough, barn_roof: true })
+    enc_col(mut barn, Tile { x: 2, z: 3 }, Column { ground: LandCell { kind: .Lane, headroom: 4 } })
+    barn.entities.push(PositionedEntity { at: Tile { x: 2, z: 3 }, kind: .Cow })
+    let barn_field = match survey_field(barn, Garden {}, catalog, Tile { x: 3, z: 0 }) {
+        .Ok(f) => move f,
+        .Err(_) => assert false,
+    }
+    let barn_zone = match barn_field.zones.pasture_at(Tile { x: 2, z: 2 }) {
+        .Some(z) => z,
+        .None => assert false,
+    }
+    assert barn_zone.tiles == 1u32 && barn_zone.roofed_tiles == 0u32 && barn_zone.leak is .None
+
+    // 3. Unenclosed partially-roofed pen prefers open_edge over roof gap and disables grazing.
+    let open = test_square_terrain(6)
+    enc_col(mut open, Tile { x: 2, z: 2 }, Column { ground: LandCell { kind: .Blocked, headroom: 4 }, anchor: .Trough })
+    enc_col(mut open, Tile { x: 2, z: 3 }, Column { ground: LandCell { kind: .Lane, headroom: 4 }, barn_roof: true })
+    enc_col(mut open, Tile { x: 3, z: 0 }, Column { ground: LandCell { kind: .Lane, headroom: 4 } })
+    open.entities.push(PositionedEntity { at: Tile { x: 2, z: 3 }, kind: .Sheep })
+    let open_field = match survey_field(open, Garden {}, catalog, Tile { x: 3, z: 0 }) {
+        .Ok(f) => move f,
+        .Err(_) => assert false,
+    }
+    let open_zone = match open_field.zones.pasture_at(Tile { x: 2, z: 2 }) {
+        .Some(z) => z,
+        .None => assert false,
+    }
+    assert !open_zone.enclosed && open_zone.leak == .Some(Tile { x: 3, z: 0 })
+    let .Some(oidx) = open_field.terrain.area.index_at(Tile { x: 2, z: 3 }) else { assert false }
+    assert !open_field.zones.grazed(oidx)
+}
+
+test "ponds score sunken water plants and drive aquaponic nutrients" {
+    let catalog = enc_catalog()
+    let stocked = enc_pond_terrain(true)
+    let garden = Garden {
+        next_key: 3, next_row: 1,
+        sites: [
+            enc_site(catalog, "enc:rice", 1, Tile { x: 4, z: 2 }, false),
+            enc_site(catalog, "enc:rice", 2, Tile { x: 5, z: 5 }, false),
+        ],
+    }
+    let field = match survey_field(stocked, garden, catalog, Tile { x: 3, z: 0 }) {
+        .Ok(f) => move f,
+        .Err(_) => assert false,
+    }
+    let pond = match field.zones.pond_at(Tile { x: 3, z: 3 }) {
+        .Some(z) => z,
+        .None => assert false,
+    }
+    assert pond.water_tiles == 4u32 && pond.max_depth == 2u8 && pond.avg_depth_x10 == 20u32
+    assert pond.aquatic_plants == 1u32 && pond.paddy_beds == 2u32
+    assert pond.cod == 1u32 && pond.salmon == 1u32 && pond.tropical_fish == 0u32
+    assert pond.fish_total() == 2u32 && pond.health_pct() == 60u32
+    let .Some(connected) = field.terrain.area.index_at(Tile { x: 4, z: 2 }) else { assert false }
+    let .Some(walled) = field.terrain.area.index_at(Tile { x: 5, z: 2 }) else { assert false }
+    let .Some(distant) = field.terrain.area.index_at(Tile { x: 5, z: 5 }) else { assert false }
+    assert field.zones.aquaponic(connected) && !field.zones.aquaponic(walled) && !field.zones.aquaponic(distant)
+    assert field.enriched.contains(connected) && !field.enriched.contains(distant)
+    let rich_bed = field.bed(garden.sites[0])
+    let plain_bed = field.bed(garden.sites[1])
+    assert rich_bed.composted && rich_bed.nutrients == .Some(100u32)
+    assert !plain_bed.composted && plain_bed.nutrients == .Some(40u32)
+
+    // With soil_depletion, depleted fertility caps aquaponic nutrients at fertility (70) vs non-aquaponic (40).
+    let dep = garden.clone()
+    dep.fertility.insert(tile_key(Tile { x: 4, z: 2 }), 70u8)
+    dep.fertility.insert(tile_key(Tile { x: 5, z: 5 }), 70u8)
+    let dep_field = match survey_field(enc_pond_terrain(true), dep, catalog, Tile { x: 3, z: 0 }, AgronomyRules { soil_depletion: true }) {
+        .Ok(f) => move f,
+        .Err(_) => assert false,
+    }
+    assert dep_field.bed_in(dep.sites[0], dep).nutrients == .Some(70u32)
+    assert dep_field.bed_in(dep.sites[1], dep).nutrients == .Some(40u32)
+
+    let empty_field = match survey_field(enc_pond_terrain(false), Garden {}, catalog, Tile { x: 3, z: 0 }) {
+        .Ok(f) => move f,
+        .Err(_) => assert false,
+    }
+    assert empty_field.zones.aquaponic_tiles.is_empty() && empty_field.enriched.is_empty()
+}
+
+test "apiary forage respects walls radius 6 deduplicates multi-site trees and honors blocked" {
+    let terrain = test_square_terrain(10)
+    enc_col(mut terrain, Tile { x: 2, z: 2 }, Column { ground: LandCell { kind: .Hive, headroom: 4 }, anchor: .Apiary, smoked: true })
+    enc_col(mut terrain, Tile { x: 8, z: 8 }, Column { ground: LandCell { kind: .Hive, headroom: 4, roof: true }, anchor: .Apiary })
+    // Wildflowers at dist 1 (2,1), dist 6 (8,2) -> included; dist 7 (9,2) -> excluded.
+    enc_col(mut terrain, Tile { x: 2, z: 1 }, Column { ground: LandCell { kind: .Flowers, headroom: 4 } })
+    enc_col(mut terrain, Tile { x: 8, z: 2 }, Column { ground: LandCell { kind: .Flowers, headroom: 4 } })
+    enc_col(mut terrain, Tile { x: 9, z: 2 }, Column { ground: LandCell { kind: .Flowers, headroom: 4 } })
+    // Fully walled shelter around (8,8) so it is sealed and isolated.
+    for x in 7i32..=9 {
+        enc_col(mut terrain, Tile { x, z: 7 }, Column { ground: LandCell { kind: .Wall, headroom: 4 } })
+        enc_col(mut terrain, Tile { x, z: 9 }, Column { ground: LandCell { kind: .Wall, headroom: 4 } })
+    }
+    enc_col(mut terrain, Tile { x: 7, z: 8 }, Column { ground: LandCell { kind: .Wall, headroom: 4 } })
+    enc_col(mut terrain, Tile { x: 9, z: 8 }, Column { ground: LandCell { kind: .Wall, headroom: 4 } })
+    // Boxed-off wall around (4,4) so bush inside it is unreachable from (2,2).
+    for p in [Tile { x: 4, z: 3 }, Tile { x: 3, z: 4 }, Tile { x: 5, z: 4 }, Tile { x: 4, z: 5 }] {
+        enc_col(mut terrain, p, Column { ground: LandCell { kind: .Wall, headroom: 4 } })
+    }
+    enc_col(mut terrain, Tile { x: 3, z: 2 }, Column { ground: LandCell { kind: .Bed, headroom: 6, depth: 3 } })
+    enc_col(mut terrain, Tile { x: 1, z: 1 }, Column { ground: LandCell { kind: .Bed, headroom: 6, depth: 0 } })
+    enc_col(mut terrain, Tile { x: 2, z: 4 }, Column { ground: LandCell { kind: .Bed, headroom: 4, depth: 2 } })
+    enc_col(mut terrain, Tile { x: 1, z: 4 }, Column { ground: LandCell { kind: .Bed, headroom: 4, depth: 2 } })
+    enc_col(mut terrain, Tile { x: 3, z: 1 }, Column { ground: LandCell { kind: .Bed, headroom: 4, depth: 2 } })
+    enc_col(mut terrain, Tile { x: 2, z: 3 }, Column { ground: LandCell { kind: .Water, headroom: 4, depth: 2 } })
+    enc_col(mut terrain, Tile { x: 4, z: 4 }, Column { ground: LandCell { kind: .Bed, headroom: 4, depth: 2 } })
+    terrain.entities.push(PositionedEntity { at: Tile { x: 2, z: 1 }, kind: .Bee })
+    terrain.entities.push(PositionedEntity { at: Tile { x: 2, z: 2 }, kind: .Bee })
+    terrain.entities.push(PositionedEntity { at: Tile { x: 8, z: 8 }, kind: .Bee })
+    let catalog = enc_catalog()
+    // Four living orchard fruit sites sharing one root (3,2) must count as 1 orchard crop.
+    let s1 = enc_site(catalog, "enc:oak", 1, Tile { x: 3, z: 2 }, false)
+    let s2 = enc_site(catalog, "enc:oak", 2, Tile { x: 3, z: 2 }, false)
+    s2.fruit = Spot { at: Tile { x: 4, z: 2 }, height: 2 }
+    let s3 = enc_site(catalog, "enc:oak", 3, Tile { x: 3, z: 2 }, false)
+    s3.fruit = Spot { at: Tile { x: 2, z: 2 }, height: 2 }
+    let s4 = enc_site(catalog, "enc:oak", 4, Tile { x: 3, z: 2 }, false)
+    s4.fruit = Spot { at: Tile { x: 3, z: 3 }, height: 2 }
+    let garden = Garden {
+        next_key: 12, next_row: 1,
+        sites: [
+            move s1, move s2, move s3, move s4,
+            // Blocked by insufficient soil depth (0 < tree root_depth): excluded.
+            enc_site(catalog, "enc:oak", 5, Tile { x: 1, z: 1 }, false),
+            // Behind walls: excluded.
+            enc_site(catalog, "enc:berry", 6, Tile { x: 4, z: 4 }, false),
+            enc_site(catalog, "enc:grape", 7, Tile { x: 2, z: 4 }, false),
+            enc_site(catalog, "enc:shade", 8, Tile { x: 1, z: 4 }, false),
+            enc_site(catalog, "enc:mushroom", 9, Tile { x: 3, z: 1 }, false),
+            enc_site(catalog, "enc:rice", 10, Tile { x: 2, z: 3 }, false),
+        ],
+    }
+    let field = match survey_field(terrain, garden, catalog, Tile { x: 5, z: 0 }) {
+        .Ok(f) => move f,
+        .Err(_) => assert false,
+    }
+    assert field.blocked.contains(5u64)
+    let yard = match field.zones.apiary_at(Tile { x: 2, z: 2 }) {
+        .Some(z) => z,
+        .None => assert false,
+    }
+    assert yard.forage.flowers == 2u32
+    assert yard.forage.orchard_crops == 1u32 && yard.forage.herb_bush_crops == 0u32
+    assert yard.forage.vine_canopy_crops == 2u32
+    assert yard.forage.fungus_crops == 1u32 && yard.forage.wet_crops == 1u32
+    assert yard.forage.total() == 7u32 && yard.forage.variety_count() == 5u32
+    assert yard.forage.kinds_mask() == (FORAGE_FLOWER | FORAGE_ORCHARD | FORAGE_VINE_CANOPY | FORAGE_FUNGUS | FORAGE_WET)
+    assert yard.bees == 2u32 && yard.smoked && !yard.sheltered
+    let loft = match field.zones.apiary_at(Tile { x: 8, z: 8 }) {
+        .Some(z) => z,
+        .None => assert false,
+    }
+    assert loft.forage.total() == 0u32 && loft.bees == 1u32 && !loft.smoked && loft.sheltered
+    assert field.zones.apiary_at(Tile { x: 0, z: 0 }) is .None
+}
+
+test "miniature transfer excludes momentary entities" {
+    let terrain = test_square_terrain(6)
+    terrain.entities.push(PositionedEntity { at: Tile { x: 2, z: 2 }, kind: .Pig })
+    terrain.entities.push(PositionedEntity { at: Tile { x: 3, z: 3 }, kind: .Goat })
+    let book = Almanac { crops: enc_catalog(), recipes: RecipeBook { recipes: [] }, rules: test_rules() }
+    let custody = match Custody.new("plot-1", "owner-1") {
+        .Ok(c) => move c,
+        .Err(_) => assert false,
+    }
+    let plot = Plot {
+        id: "plot-1", name: "Enc", owner: "owner-1", dim: 0, y: 64,
+        area: terrain.area, gate: Tile { x: 3, z: 0 }, custody: move custody,
+    }
+    match plot.miniature_field(terrain, book) {
+        .Err(why) => assert why == "Move living animals out of the transfer volume",
+        .Ok(_) => assert false,
+    }
+    let terms = TransferTerms {
+        enabled: true, owner: "owner-1", selected: "mini.v1",
+        host: TransferHost {
+            provider: "mini.v1", version: 1, id: "array-1",
+            rules: "test:rules", resource: "rf", per_tick: 10, max_ticks: 40,
+        },
+    }
+    let image = plot.capture_image(terrain, terms)
+    let .Ok(back) = try std.json.decode<MiniatureImage>(image) else {
+        assert false
+        return
+    }
+    assert back.terrain.entities.is_empty() && back.terrain.area == terrain.area
+    terrain.entities.clear()
+    assert plot.miniature_field(terrain, book).is_ok()
+}
+
+test "zone math caps comfort health and forage mask" {
+    assert FORAGE_FLOWER == 1u8 && FORAGE_ORCHARD == 2u8 && FORAGE_HERB_BUSH == 4u8
+    assert FORAGE_VINE_CANOPY == 8u8 && FORAGE_FUNGUS == 16u8 && FORAGE_WET == 32u8
+    assert Column { ground: LandCell {} }.anchor is .None
+    let patch = ForageProfile { flowers: 2u32, orchard_crops: 1u32, vine_canopy_crops: 2u32, fungus_crops: 1u32, wet_crops: 1u32 }
+    assert patch.total() == 7u32 && patch.variety_count() == 5u32
+    assert patch.kinds_mask() == (FORAGE_FLOWER | FORAGE_ORCHARD | FORAGE_VINE_CANOPY | FORAGE_FUNGUS | FORAGE_WET)
+    assert ForageProfile {}.total() == 0u32 && ForageProfile {}.kinds_mask() == 0u8
+    let herd = PastureZone { anchor: Tile { x: 1, z: 1 }, cows: 1u32, sheep: 2u32, chickens: 3u32, pigs: 4u32, goats: 5u32 }
+    assert herd.animals() == 15u32
+    assert PastureZone { anchor: Tile { x: 1, z: 1 } }.comfort_pct() == 50u32
+    assert PastureZone { anchor: Tile { x: 1, z: 1 }, enclosed: true }.comfort_pct() == 100u32
+    assert PastureZone { anchor: Tile { x: 1, z: 1 }, enclosed: true, tiles: 0u32, sheep: 1u32 }.comfort_pct() == 40u32
+    assert PastureZone { anchor: Tile { x: 1, z: 1 }, enclosed: true, tiles: 9u32, sheep: 1u32, water_tiles: 1u32 }.comfort_pct() == 90u32
+    assert PastureZone { anchor: Tile { x: 1, z: 1 }, enclosed: true, tiles: 9u32, sheep: 10u32 }.comfort_pct() == 47u32
+    assert PastureZone { anchor: Tile { x: 1, z: 1 }, enclosed: true, tiles: 8u32, sheep: 1u32, roofed_tiles: 4u32 }.comfort_pct() == 85u32
+    assert PastureZone { anchor: Tile { x: 1, z: 1 }, enclosed: true, tiles: 8u32, sheep: 1u32, roofed_tiles: 2u32 }.comfort_pct() == 80u32
+    assert PondZone { anchor: Tile { x: 1, z: 1 }, cod: 1u32, salmon: 2u32, tropical_fish: 3u32 }.fish_total() == 6u32
+    assert PondZone { anchor: Tile { x: 1, z: 1 } }.health_pct() == 0u32
+    assert PondZone { anchor: Tile { x: 1, z: 1 }, water_tiles: 8u32, avg_depth_x10: 25u32, aquatic_plants: 4u32, cod: 1u32 }.health_pct() == 100u32
+    assert PondZone { anchor: Tile { x: 1, z: 1 }, water_tiles: 2u32, avg_depth_x10: 10u32, cod: 2u32 }.health_pct() == 27u32
+}
+
+test "silvopasture grazing suppresses weeds" {
+    let catalog = enc_catalog()
+    let book = Almanac { crops: enc_catalog(), recipes: RecipeBook { recipes: [] }, rules: test_rules() }
+    let pen = enc_pen_terrain(true)
+    let grazed_field = match survey_field(pen, enc_weed_garden(catalog), catalog, Tile { x: 3, z: 0 }, AgronomyRules { weeds: true, weed_interval_ticks: 800 }) {
+        .Ok(f) => move f,
+        .Err(_) => assert false,
+    }
+    let pen_zone = match grazed_field.zones.pasture_at(Tile { x: 2, z: 2 }) {
+        .Some(z) => z,
+        .None => assert false,
+    }
+    assert pen_zone.comfort_pct() == 66u32
+    let .Some(root_idx) = grazed_field.terrain.area.index_at(Tile { x: 3, z: 3 }) else { assert false }
+    assert grazed_field.zones.grazed(root_idx)
+    let changes = Vec.new<Change>()
+    let garden = enc_weed_garden(catalog)
+    advance_ecology(mut garden, grazed_field, book, mut changes)
+    assert garden.sites[0].weed_clock == 240u32
+    let open = enc_pen_terrain(false)
+    let plain_field = match survey_field(open, enc_weed_garden(catalog), catalog, Tile { x: 3, z: 0 }, AgronomyRules { weeds: true, weed_interval_ticks: 800 }) {
+        .Ok(f) => move f,
+        .Err(_) => assert false,
+    }
+    assert !plain_field.zones.grazed(root_idx)
+    let garden2 = enc_weed_garden(catalog)
+    advance_ecology(mut garden2, plain_field, book, mut changes)
+    assert garden2.sites[0].weed_clock == 400u32
+    let calm_field = match survey_field(open, enc_weed_garden(catalog), catalog, Tile { x: 3, z: 0 }, AgronomyRules {}) {
+        .Ok(f) => move f,
+        .Err(_) => assert false,
+    }
+    let garden3 = enc_weed_garden(catalog)
+    advance_ecology(mut garden3, calm_field, book, mut changes)
+    assert garden3.sites[0].weed_clock == 0u32
+}

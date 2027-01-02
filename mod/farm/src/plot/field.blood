@@ -11,6 +11,11 @@ pub struct Column {
     pub light: Option<u32> = .None
     pub station: str = ""
     pub market: bool = false
+    pub anchor: StationAnchor = .None
+    pub water_depth: u8 = 0
+    pub aquatic_plant: bool = false
+    pub barn_roof: bool = false
+    pub smoked: bool = false
 }
 
 @derive(std.Json)
@@ -19,6 +24,7 @@ pub struct Terrain {
     pub columns: Vec<Column>
     pub inputs: EstateInputs = EstateInputs {}
     pub climate: Reading = Reading {}
+    pub entities: Vec<PositionedEntity> = []
 }
 
 /// Derived routing, microclimate and processing data. A growth stage change
@@ -31,10 +37,12 @@ pub struct Field {
     pub markets: Vec<Tile> = []
     pub stations: Vec<str> = []
     pub blocked: Set<u64> = Set.new<u64>()
-    /// Tile indices within Manhattan distance 2 of a living nitrogen fixer, excluding fixer tiles.
+    /// Tile indices enriched by living nitrogen fixers (within Manhattan
+    /// distance 2) or rice-fish aquaponics (paddies connected to stocked ponds).
     pub enriched: Set<u64> = Set.new<u64>()
     pub issue: str = ""
     pub agronomy: AgronomyRules = AgronomyRules {}
+    pub zones: ZoneMap = ZoneMap {}
 }
 
 pub fn survey_field(terrain: Terrain, g: Garden, catalog: CropCatalog, gate: Tile, agronomy: AgronomyRules = AgronomyRules {}) -> Result<Field, str> {
@@ -109,11 +117,13 @@ pub fn survey_field(terrain: Terrain, g: Garden, catalog: CropCatalog, gate: Til
     }
     let issue = match land.survey(gate) { .Some(problem) => problem.hint(), .None => "" }
     let coverage = land.conditions()
+    let zones = build_zones(terrain, land, coverage, g, catalog, blocked)
+    for idx in zones.aquaponic_tiles.items_view() { enriched.insert(idx) }
     .Ok(Field {
         land: move land, coverage: move coverage, terrain: terrain.clone(),
         crates: move crates, markets: move markets, stations: move stations,
         blocked: move blocked, enriched: move enriched, issue: move issue,
-        agronomy
+        agronomy, zones: move zones
     })
 }
 

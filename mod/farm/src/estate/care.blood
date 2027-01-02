@@ -100,7 +100,7 @@ priv fn estate_due(last: Option<u64>, period: u32, now: u64) -> bool {
     now > before && now - before >= period.to_u64()
 }
 
-priv fn working_hives(r: EstateRules, seen: EstateInputs) -> u32 {
+pub fn working_hives(r: EstateRules, seen: EstateInputs) -> u32 {
     if r.bees_per_hive == 0 || r.flowers_per_hive == 0 { return 0 }
     let colonies = std.num.min(seen.apiaries, seen.bees / r.bees_per_hive)
     std.num.min(colonies, seen.flowers / r.flowers_per_hive)
@@ -117,7 +117,8 @@ priv const ESTATE_STATION_PLACES: u32 = 4
 
 // Four of each species per serviced station, at most sixteen per branch.
 // Cap the station count before multiplying, including for malformed readings.
-priv fn serviced_animals(stations: u32, water: u32, cost: u32) -> u32 {
+pub fn serviced_animals(stations: u32, water: u32, cost: u32) -> u32 {
+    if cost == 0 { return 0 }
     let active = std.num.min(stations, water / cost)
     std.num.min(ESTATE_BATCH_LIMIT / ESTATE_STATION_PLACES, active) * ESTATE_STATION_PLACES
 }

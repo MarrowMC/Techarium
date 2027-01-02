@@ -15,7 +15,8 @@ priv fn flower(id: str) -> bool {
         "minecraft:poppy" | "minecraft:dandelion" | "minecraft:allium" | "minecraft:blue_orchid"
         | "minecraft:azure_bluet" | "minecraft:cornflower" | "minecraft:oxeye_daisy"
         | "minecraft:lily_of_the_valley" | "minecraft:torchflower" | "minecraft:peony"
-        | "minecraft:lilac" | "minecraft:rose_bush" | "minecraft:sunflower" => true,
+        | "minecraft:lilac" | "minecraft:rose_bush" | "minecraft:sunflower"
+        | "minecraft:wither_rose" | "minecraft:pink_petals" => true,
         _ => id.ends_with("_tulip"),
     }
 }
@@ -34,6 +35,46 @@ fn glass(id: str) -> bool {
 }
 
 fn gate_block(id: str) -> bool { id == "techarium:gate" || id.ends_with("_fence_gate") }
+
+priv fn lit_campfire_state(raw: str) -> bool {
+    let base = base_name(raw)
+    if base != "minecraft:campfire" && base != "minecraft:soul_campfire" { return false }
+    std.text.contains(raw, "lit=true")
+}
+
+priv fn roof_fixture(id: str) -> bool {
+    id == "techarium:hedge" || id == "techarium:crate" || id == "techarium:survey_stake"
+        || id == "minecraft:lantern" || id == "minecraft:soul_lantern"
+        || id == "minecraft:iron_bars" || id == "minecraft:chain" || id == "minecraft:tinted_glass"
+        || id.ends_with("_torch") || id.ends_with("_fence") || id.ends_with("_wall")
+        || id.ends_with("_fence_gate") || id.ends_with("_pane") || id.ends_with("_carpet")
+        || id.ends_with("_banner") || id.ends_with("_sign") || id.ends_with("_button")
+        || id.ends_with("_sapling")
+}
+
+priv fn aquatic_plant_block(id: str) -> bool {
+    match id {
+        "minecraft:lily_pad" | "minecraft:seagrass" | "minecraft:tall_seagrass"
+        | "minecraft:kelp" | "minecraft:kelp_plant" => true,
+        _ => false,
+    }
+}
+
+// In Minecraft, seagrass and kelp blocks are always submerged full water sources.
+priv fn water_column_block(id: str) -> bool {
+    id == "minecraft:water" || id == "minecraft:seagrass" || id == "minecraft:tall_seagrass"
+        || id == "minecraft:kelp" || id == "minecraft:kelp_plant"
+}
+
+priv fn anchor_at(id: str) -> farm.StationAnchor {
+    match id {
+        "techarium:trough" => .Trough,
+        "techarium:fishery" => .Fishery,
+        "techarium:apiary" | "minecraft:beehive" | "minecraft:bee_nest" => .Apiary,
+        "techarium:nursery" => .Nursery,
+        _ => .None,
+    }
+}
 
 priv fn kind_at(id: str, floor: str, inside: bool) -> farm.LandKind {
     if gate_block(id) { return if inside { .Door } else { .Gate } }
@@ -75,6 +116,7 @@ priv fn survey_column(v: Volume, i: u64, p: farm.Tile, mut counts: farm.EstateIn
     }
     let shade = false
     let lamp = false
+    let barn_roof = false
     for h in 1i32..=6 {
         let name = v.layer(i, h)
         if h <= up || empty_block(name) { continue }
@@ -90,12 +132,57 @@ priv fn survey_column(v: Volume, i: u64, p: farm.Tile, mut counts: farm.EstateIn
             if glass(name) {
                 if h - up >= 2 { cell.roof = true }
             } else if name == "techarium:grow_light" { lamp = true }
-            else { shade = true }
+            else {
+                shade = true
+                if h - up >= 2 && !roof_fixture(name) { barn_roof = true }
+            }
         } else { continue }
         cell.headroom = std.num.min(cell.headroom, (h - up).to_u8())
     }
+    let anchor = anchor_at(id)
+    let water_depth = 0u8
+    if floor == "techarium:water_bed" {
+        if empty_block(id) || plant_piece(id) || id == "minecraft:water" {
+            water_depth = 1u8
+        }
+    } else if up == 0 {
+        let start = if water_column_block(surface) {
+            0i32
+        } else if (empty_block(surface) || surface == "minecraft:lily_pad") && water_column_block(v.layer(i, -1)) {
+            -1i32
+        } else {
+            1i32
+        }
+        if start <= 0 {
+            for step in 0i32..=3 {
+                let dy = start - step
+                if dy < -3 { break }
+                if !water_column_block(v.layer(i, dy)) { break }
+                water_depth += 1u8
+            }
+        }
+    } else if water_column_block(id) {
+        water_depth = 1u8
+    }
+    let aquatic_plant = false
+    for dy in -3i32..=1 {
+        if dy >= -3 && aquatic_plant_block(v.layer(i, dy)) {
+            aquatic_plant = true
+            break
+        }
+    }
+    let smoked = false
+    if anchor is .Apiary {
+        for depth in 1i32..=2 {
+            let dy = up - depth
+            if dy >= -3 && lit_campfire_state(v.raw_layer(i, dy)) {
+                smoked = true
+                break
+            }
+        }
+    }
     if kind is .Blocked { cell.headroom = 0 }
-    if kind is .Water { counts.water += 1 }
+    if kind is .Water || water_depth > 0u8 { counts.water += 1 }
     if kind is .Flowers { counts.flowers += 1 }
     if kind is .Hive { counts.apiaries += 1 }
     if id == "techarium:trough" { counts.troughs += 1 }
@@ -103,33 +190,59 @@ priv fn survey_column(v: Volume, i: u64, p: farm.Tile, mut counts: farm.EstateIn
     if id == "techarium:nursery" { counts.nurseries += 1 }
     farm.Column {
         ground: cell, soil: move floor, shade, station: station_name(id), market: id == "techarium:seed_market",
-        light: if lamp { .Some(15) } else { .None }
+        light: if lamp { .Some(15) } else { .None },
+        anchor, water_depth, aquatic_plant, barn_roof, smoked,
     }
 }
 
-priv fn animals(v: Volume, mut inputs: farm.EstateInputs) needs { marrow.WorldRead } {
-    if inputs.troughs == 0 && inputs.apiaries == 0 && inputs.fisheries == 0 { return }
+priv fn animals(v: Volume, mut inputs: farm.EstateInputs, mut entities: Vec<farm.PositionedEntity>) needs { marrow.WorldRead } {
     let a = v.area
-    let low = marrow.Vec3d { x: (a.min_x + 1).to_f64(), y: (v.y - 1).to_f64(), z: (a.min_z + 1).to_f64() }
-    let high = marrow.Vec3d { x: a.max_x.to_f64(), y: (v.y + 5).to_f64(), z: a.max_z.to_f64() }
+    // Cover deep sunken ponds (v.y - 3) through full orchard canopy headroom (v.y + 6).
+    let low = marrow.Vec3d { x: (a.min_x + 1).to_f64(), y: (v.y - 3).to_f64(), z: (a.min_z + 1).to_f64() }
+    let high = marrow.Vec3d { x: a.max_x.to_f64(), y: (v.y + 7).to_f64(), z: a.max_z.to_f64() }
     let ids = [ai.ENTITY_NULL; 256]
     let n = marrow.WorldRead.entity_query_box(v.dim, low, high, mut ids)
     for j in 0..std.num.min(n, 256u32).to_u64() {
         let .Some(e) = marrow.WorldRead.entity_get(ids[j]) else { continue }
         if e.dim != v.dim || e.health <= 0.0 || (e.flags & marrow.ENTITY_FLAG_DEAD) != 0 { continue }
         if e.pos.x < low.x || e.pos.x >= high.x || e.pos.z < low.z || e.pos.z >= high.z { continue }
+        let at = farm.Tile { x: std.f64.floor(e.pos.x).to_i32(), z: std.f64.floor(e.pos.z).to_i32() }
         let h = e.type_hash
-        if h == std.hash.xxh64("minecraft:cow", 0) { inputs.cows += 1 }
-        else if h == std.hash.xxh64("minecraft:sheep", 0) { inputs.sheep += 1 }
-        else if h == std.hash.xxh64("minecraft:chicken", 0) { inputs.chickens += 1 }
-        else if h == std.hash.xxh64("minecraft:bee", 0) { inputs.bees += 1 }
-        else if h == std.hash.xxh64("minecraft:cod", 0) || h == std.hash.xxh64("minecraft:salmon", 0)
-            || h == std.hash.xxh64("minecraft:tropical_fish", 0) { inputs.fish += 1 }
+        if h == std.hash.xxh64("minecraft:cow", 0) {
+            inputs.cows += 1
+            entities.push(farm.PositionedEntity { at, kind: .Cow, variant: 0u8 })
+        } else if h == std.hash.xxh64("minecraft:sheep", 0) {
+            inputs.sheep += 1
+            entities.push(farm.PositionedEntity { at, kind: .Sheep, variant: 0u8 })
+        } else if h == std.hash.xxh64("minecraft:chicken", 0) {
+            inputs.chickens += 1
+            entities.push(farm.PositionedEntity { at, kind: .Chicken, variant: 0u8 })
+        } else if h == std.hash.xxh64("minecraft:bee", 0) {
+            inputs.bees += 1
+            let variant = if marrow.WorldRead.bee_info(ids[j]) is .Some(info) {
+                if info.has_nectar { 1u8 } else { 0u8 }
+            } else { 0u8 }
+            entities.push(farm.PositionedEntity { at, kind: .Bee, variant })
+        } else if h == std.hash.xxh64("minecraft:cod", 0) {
+            inputs.fish += 1
+            entities.push(farm.PositionedEntity { at, kind: .Cod, variant: 0u8 })
+        } else if h == std.hash.xxh64("minecraft:salmon", 0) {
+            inputs.fish += 1
+            entities.push(farm.PositionedEntity { at, kind: .Salmon, variant: 0u8 })
+        } else if h == std.hash.xxh64("minecraft:tropical_fish", 0) {
+            inputs.fish += 1
+            entities.push(farm.PositionedEntity { at, kind: .TropicalFish, variant: 0u8 })
+        } else if h == std.hash.xxh64("minecraft:pig", 0) {
+            entities.push(farm.PositionedEntity { at, kind: .Pig, variant: 0u8 })
+        } else if h == std.hash.xxh64("minecraft:goat", 0) {
+            entities.push(farm.PositionedEntity { at, kind: .Goat, variant: 0u8 })
+        }
     }
 }
 
 fn terrain_for(v: Volume, gate: farm.Tile, rules: farm.Rules) -> farm.Terrain needs { marrow.WorldRead, marrow.Core } {
     let inputs = farm.EstateInputs {}
+    let entities = Vec.new<farm.PositionedEntity>()
     let columns = Vec.with_capacity<farm.Column>(v.area.count())
     let controllers = Vec.new<farm.Tile>()
     for i in 0..v.area.count() {
@@ -146,7 +259,7 @@ fn terrain_for(v: Volume, gate: farm.Tile, rules: farm.Rules) -> farm.Terrain ne
             }
         }
     }
-    if rules.allow_estate { animals(v, mut inputs) }
+    if rules.allow_estate { animals(v, mut inputs, mut entities) }
     let climate = query_climate(rules, v.dim, gate, v.y)
-    farm.Terrain { area: v.area, columns: move columns, inputs, climate: move climate }
+    farm.Terrain { area: v.area, columns: move columns, inputs, entities: move entities, climate: move climate }
 }
